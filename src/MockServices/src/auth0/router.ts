@@ -83,7 +83,7 @@ function mintUserTokens(
     email: user.email,
     email_verified: true,
     name: user.name,
-    nickname: user.name,
+    nickname: auth0Nickname(user),
     picture: user.picture,
     updated_at: new Date().toISOString()
   };
@@ -354,6 +354,12 @@ function requireManagementToken(req: express.Request, res: express.Response): bo
  * live PT access/refresh tokens — this is how the SF backend obtains PT tokens today.
  * TODO(fidelity): mirror a captured real Management API response field-for-field (spec §7).
  */
+/** Real Auth0 defaults nickname to the username when the connection has one (share-key users get a
+ * random generated username), otherwise to the local part of the email address. */
+function auth0Nickname(user: MockUser): string {
+  return user.username ?? user.email.split('@')[0];
+}
+
 function managementProfile(user: MockUser): Record<string, unknown> {
   const [provider, ...rest] = user.authId.split('|');
   const identities: Record<string, unknown>[] = [
@@ -383,7 +389,7 @@ function managementProfile(user: MockUser): Record<string, unknown> {
     email: user.email,
     email_verified: true,
     name: user.name,
-    nickname: user.name,
+    nickname: auth0Nickname(user),
     picture: user.picture,
     identities,
     user_metadata: user.userMetadata,
