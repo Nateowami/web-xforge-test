@@ -242,6 +242,31 @@ describe('TextChooserDialogComponent', () => {
     flush();
   }));
 
+  it('includes the whole combined verse in the reference when a combined verse is selected', fakeAsync(async () => {
+    const env = new TestEnvironment(
+      { start: 0, end: TestEnvironment.segmentLen('13-14') },
+      'verse_1_13-14',
+      'verse_1_13-14'
+    );
+    env.fireSelectionChange();
+    expect(env.selectedText).toEqual('verses thirteen and fourteen (Matthew 1:13-14)');
+    env.click(env.saveButton);
+    expect(await env.resultPromise).toEqual({
+      verses: { bookNum: 40, chapterNum: 1, verseNum: 13, verse: '13-14' },
+      text: 'verses thirteen and fourteen',
+      startClipped: false,
+      endClipped: false
+    });
+    flush();
+  }));
+
+  it('ends the verse range at the end of a combined verse', fakeAsync(() => {
+    const env = new TestEnvironment({ start: 0, end: 3 }, 'verse_1_12', 'verse_1_13-14');
+    env.fireSelectionChange();
+    expect(env.selectedText).toEqual('next verse verses… (Matthew 1:12-14)');
+    env.closeDialog();
+  }));
+
   it('shows the correct verse range when first or last segment has only white space selected', fakeAsync(async () => {
     const env = new TestEnvironment({ start: TestEnvironment.segmentLen(7) - 1, end: 1 }, 'verse_1_7', 'verse_1_9');
     env.fireSelectionChange();
@@ -417,7 +442,7 @@ class TestEnvironment {
     textsByBookId: TestEnvironment.textsByBookId
   };
 
-  static segmentLen(verseNumber: number): number {
+  static segmentLen(verseNumber: number | string): number {
     return TestEnvironment.delta!.filter(
       op => op.attributes != null && op.attributes.segment === 'verse_1_' + verseNumber
     )[0].insert!.length as number;
@@ -613,6 +638,8 @@ class TestEnvironment {
     delta.insert(' of Bethlehem.', { segment: 'verse_1_11' });
     delta.insert({ verse: { number: '12', style: 'v' } });
     delta.insert('next verse', { segment: 'verse_1_12' });
+    delta.insert({ verse: { number: '13-14', style: 'v' } });
+    delta.insert('verses thirteen and fourteen', { segment: 'verse_1_13-14' });
     return delta;
   }
 
