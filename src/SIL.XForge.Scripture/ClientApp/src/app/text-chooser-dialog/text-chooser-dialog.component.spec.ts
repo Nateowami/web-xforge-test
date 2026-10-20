@@ -267,6 +267,24 @@ describe('TextChooserDialogComponent', () => {
     env.closeDialog();
   }));
 
+  it('keeps the verse string of a combined verse that is not a range', fakeAsync(async () => {
+    const env = new TestEnvironment(
+      { start: 0, end: TestEnvironment.segmentLen('15,17') },
+      'verse_1_15,17',
+      'verse_1_15,17'
+    );
+    env.fireSelectionChange();
+    expect(env.selectedText).toEqual('verses fifteen and seventeen (Matthew 1:15,17)');
+    env.click(env.saveButton);
+    expect(await env.resultPromise).toEqual({
+      verses: { bookNum: 40, chapterNum: 1, verseNum: 15, verse: '15,17' },
+      text: 'verses fifteen and seventeen',
+      startClipped: false,
+      endClipped: false
+    });
+    flush();
+  }));
+
   it('shows the correct verse range when first or last segment has only white space selected', fakeAsync(async () => {
     const env = new TestEnvironment({ start: TestEnvironment.segmentLen(7) - 1, end: 1 }, 'verse_1_7', 'verse_1_9');
     env.fireSelectionChange();
@@ -640,6 +658,8 @@ class TestEnvironment {
     delta.insert('next verse', { segment: 'verse_1_12' });
     delta.insert({ verse: { number: '13-14', style: 'v' } });
     delta.insert('verses thirteen and fourteen', { segment: 'verse_1_13-14' });
+    delta.insert({ verse: { number: '15,17', style: 'v' } });
+    delta.insert('verses fifteen and seventeen', { segment: 'verse_1_15,17' });
     return delta;
   }
 
