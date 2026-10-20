@@ -51,6 +51,22 @@ describe('OwnerComponent', () => {
     expect(avatar.user?.displayName).toBe('Current User');
   }));
 
+  it('displays the no owner name when there is no owner', fakeAsync(() => {
+    const template = '<app-owner noOwnerName="System"></app-owner>';
+    const env = new TestEnvironment(template);
+    tick();
+    env.fixture.detectChanges();
+    expect(env.userName).toBe('System');
+  }));
+
+  it('displays Unknown owner name for a missing user even if a no owner name is given', fakeAsync(() => {
+    const template = '<app-owner ownerRef="no-longer-known-user-id" noOwnerName="System"></app-owner>';
+    const env = new TestEnvironment(template);
+    tick();
+    env.fixture.detectChanges();
+    expect(env.userName).toBe('checking.unknown_author');
+  }));
+
   it('displays avatar', () => {
     const template = '<app-owner #checkingOwner ownerRef="user01" [includeAvatar]="true"></app-owner>';
     const env = new TestEnvironment(template);
