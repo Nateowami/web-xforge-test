@@ -235,6 +235,7 @@ export class DraftImportWizardComponent implements OnInit {
         // SF project exists, just add user to it
         try {
           await this.projectService.onlineAddCurrentUser(this.targetProjectId);
+          this.markProjectConnected(paratextProject, this.targetProjectId);
         } catch (error) {
           if (error instanceof CommandError && error.code === CommandErrorCode.NotFound) {
             // The project was deleted, so just connect to it
@@ -270,12 +271,30 @@ export class DraftImportWizardComponent implements OnInit {
       sourceParatextId: null,
       checkingEnabled: false
     });
+    const paratextProject = this.projects.find(p => p.paratextId === paratextId);
+    if (paratextProject != null) this.markProjectConnected(paratextProject, this.targetProjectId);
 
     // updateConnectStatus() will handle the sync finishing and move to the next step after "connecting"
     this.stepper?.next();
 
     const projectDoc = await this.projectService.get(this.targetProjectId);
     this.targetProjectDoc$.next(projectDoc);
+  }
+
+  /**
+   * Returns from the "connected" step to project selection. The project is connected now, so the connection steps are
+   * removed from the wizard instead of being shown again.
+   */
+  backToProjectSelection(): void {
+    if (this.stepper == null) return;
+    this.stepper.selectedIndex = 0;
+    this.needsConnection = false;
+  }
+
+  /** Records the connection in the project list, so selecting the project again does not ask to connect it again. */
+  private markProjectConnected(paratextProject: ParatextProject, projectId: string): void {
+    paratextProject.projectId = projectId;
+    paratextProject.isConnected = true;
   }
 
   retryProjectConnection(): void {
