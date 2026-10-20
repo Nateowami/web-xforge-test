@@ -79,6 +79,7 @@ export class TextChooserDialogComponent {
   private readonly verseSegmentSelector = 'usx-segment[data-segment^=verse_]';
   // Notes, alternate verse numbers (\va) and published verse numbers (\vp) are not part of the scripture text
   private readonly ignoredElementSelector = 'usx-note, usx-char[data-style~=va], usx-char[data-style~=vp]';
+  private wordSegmenter: Intl.Segmenter | undefined;
 
   constructor(
     private readonly dialogRef: MatDialogRef<TextChooserDialogComponent>,
@@ -442,7 +443,8 @@ export class TextChooserDialogComponent {
     if (typeof Intl.Segmenter !== 'function') {
       return [];
     }
-    const segments = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text);
+    this.wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' });
+    const segments = this.wordSegmenter.segment(text);
     return [...Array.from(segments, segment => segment.index), text.length];
   }
 
