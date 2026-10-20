@@ -273,6 +273,8 @@
                   [isRightToLeft]="isTargetRightToLeft"
                   [fontSize]="fontSize"
                   [timestamp]="draftTimestamp"
+                  [segmentRef]="target?.segmentRef"
+                  [highlightSegment]="targetFocused"
                   (applyInProgress)="isApplyDraftInProgress = $event"
                 >
                 </app-editor-draft>
