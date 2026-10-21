@@ -44,7 +44,8 @@ export enum FeedbackType {
 
 export enum FeedbackSourcePage {
   None = 'none',
-  GenerateDraftPage = 'generate_draft_page'
+  GenerateDraftPage = 'generate_draft_page',
+  CommunityCheckingPage = 'community_checking_page'
 }
 
 export enum FeedbackPermission {
@@ -62,6 +63,8 @@ export interface UserFeedbackDialogResult {
 export interface UserFeedbackDialogData {
   /** Whether the user can choose which project the feedback is about. Defaults to false. */
   requireProjectReference?: boolean;
+  /** The page the user opened the dialog from. */
+  source: FeedbackSourcePage;
 }
 
 @Component({
@@ -157,7 +160,7 @@ export class UserFeedbackDialogComponent implements OnInit {
     const feedback: string = this.feedbackForm.controls.feedback.value;
     const feedbackParams: UserFeedbackParams = {
       type: FeedbackType.HowSfImpactedProject,
-      source: FeedbackSourcePage.GenerateDraftPage,
+      source: this.data?.source ?? FeedbackSourcePage.GenerateDraftPage,
       permission,
       feedback
     };

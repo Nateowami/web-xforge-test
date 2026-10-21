@@ -152,6 +152,19 @@ describe('UserFeedbackDialogComponent', () => {
     });
   }));
 
+  it('records the page the dialog was opened from', fakeAsync(() => {
+    const env = new TestEnvironment({ source: FeedbackSourcePage.CommunityCheckingPage });
+
+    let result: UserFeedbackDialogResult | undefined;
+    env.dialogRef.afterClosed().subscribe(r => (result = r));
+
+    env.setFeedbackText('Great feature!');
+    env.selectPermission(FeedbackPermission.Private);
+    env.clickSubmit();
+
+    expect(result?.feedbackParams.source).toEqual(FeedbackSourcePage.CommunityCheckingPage);
+  }));
+
   it('does not reference the active project when project field is hidden', fakeAsync(() => {
     const projectDoc = {
       id: 'project01',
@@ -298,8 +311,9 @@ interface TestEnvironmentArgs {
   activeProjectParatextId?: string;
   projectDocs?: SFProjectProfileDoc[];
   isOnline?: boolean;
-  /** Passed to the dialog as data. When undefined, no dialog data is provided. */
+  /** Passed to the dialog as data. When this and source are undefined, no dialog data is provided. */
   requireProjectReference?: boolean;
+  source?: FeedbackSourcePage;
 }
 
 class TestEnvironment {
@@ -325,7 +339,10 @@ class TestEnvironment {
     this.fixture = TestBed.createComponent(ChildViewContainerComponent);
     this.dialogRef = TestBed.inject(MatDialog).open(UserFeedbackDialogComponent, {
       viewContainerRef: this.fixture.componentInstance.childViewContainer,
-      data: args.requireProjectReference == null ? undefined : { requireProjectReference: args.requireProjectReference }
+      data:
+        args.requireProjectReference == null && args.source == null
+          ? undefined
+          : { requireProjectReference: args.requireProjectReference, source: args.source }
     });
     this.component = this.dialogRef.componentInstance;
     tick();
