@@ -1,10 +1,13 @@
 import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { HubConnection, HubConnectionState } from '@microsoft/signalr';
 import { BehaviorSubject, Observable, Subscription } from 'rxjs';
-import { instance, mock } from 'ts-mockito';
+import { anything, instance, mock, resetCalls, verify } from 'ts-mockito';
 import { AuthService } from 'xforge-common/auth.service';
+import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { CONNECTION_IDLE_TIMEOUT_MS, NotificationServiceBase } from './notification-service-base';
+
+const mockedErrorReportingService = mock(ErrorReportingService);
 
 class FakeConnection {
   state: HubConnectionState = HubConnectionState.Disconnected;
@@ -68,7 +71,7 @@ class TestNotificationService extends NotificationServiceBase {
   readonly fakeConnection = new FakeConnection();
 
   constructor(onlineService: OnlineStatusService) {
-    super(instance(mock(AuthService)), onlineService);
+    super(instance(mock(AuthService)), onlineService, instance(mockedErrorReportingService));
     this.connection = this.fakeConnection as unknown as HubConnection;
   }
 
@@ -95,6 +98,7 @@ describe('NotificationServiceBase', () => {
     } as OnlineStatusService;
     service = new TestNotificationService(onlineService);
     connection = service.fakeConnection;
+    resetCalls(mockedErrorReportingService);
     spyOn(console, 'warn');
   });
 
@@ -299,14 +303,63 @@ describe('NotificationServiceBase', () => {
     tick(CONNECTION_IDLE_TIMEOUT_MS);
   }));
 
-  it('does not error when subscribing to a project fails', fakeAsync(() => {
-    connection.invokeError = new Error('Server timeout elapsed without receiving a message from the server.');
+  it('resolves whenListening with whether notifications will be received', fakeAsync(() => {
+    const subscription = service.testNotifications$('project01').subscribe();
+    let listening: boolean | undefined;
+    void service.whenListening('project01').then(result => (listening = result));
+    flushMicrotasks();
+    expect(listening).toBe(true);
+    subscription.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
+
+    connection.startError = new Error('Unable to connect to the server with any of the available transports.');
+    const subscription2 = service.testNotifications$('project01').subscribe();
+    void service.whenListening('project01').then(result => (listening = result));
+    flushMicrotasks();
+    expect(listening).toBe(false);
+    subscription2.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
+  }));
+
+  it('does not start or subscribe while SignalR is reconnecting', fakeAsync(() => {
+    connection.state = HubConnectionState.Reconnecting;
+    const subscription = service.testNotifications$('project01').subscribe();
+    let listening: boolean | undefined;
+    void service.whenListening('project01').then(result => (listening = result));
+    flushMicrotasks();
+
+    expect(listening).toBe(false);
+    expect(connection.startCount).toBe(0);
+    expect(connection.invoked).toEqual([]);
+    subscription.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
+  }));
+
+  it('does not error or report when the connection closes while subscribing', fakeAsync(() => {
+    connection.invokeError = new Error('Invocation canceled due to the underlying connection being closed.');
     let errored = false;
     const subscription = service.testNotifications$('project01').subscribe({ error: () => (errored = true) });
+    let listening: boolean | undefined;
+    void service.whenListening('project01').then(result => (listening = result));
     flushMicrotasks();
 
     expect(errored).toBe(false);
+    expect(listening).toBe(false);
     expect(console.warn).toHaveBeenCalled();
+    verify(mockedErrorReportingService.silentError(anything(), anything())).never();
+    subscription.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
+  }));
+
+  it('silently reports when the server rejects the subscription', fakeAsync(() => {
+    connection.invokeError = new Error("An unexpected error occurred invoking 'subscribeToProject' on the server.");
+    const subscription = service.testNotifications$('project01').subscribe();
+    let listening: boolean | undefined;
+    void service.whenListening('project01').then(result => (listening = result));
+    flushMicrotasks();
+
+    expect(listening).toBe(false);
+    verify(mockedErrorReportingService.silentError(anything(), anything())).atLeast(1);
     subscription.unsubscribe();
     tick(CONNECTION_IDLE_TIMEOUT_MS);
   }));
