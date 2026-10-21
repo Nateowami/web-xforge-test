@@ -422,13 +422,18 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
       .subscribe(draftApplyState => this.updateDraftApplyState(projectId, draftApplyState));
 
     try {
-      await this.draftNotificationService.whenListening(projectId);
+      const hasProgressUpdates: boolean = await this.draftNotificationService.whenListening(projectId);
       await this.projectService.onlineApplyPreTranslationToProject(
         this.textDocId.projectId,
         scriptureRange,
         this.textDocId.projectId,
         new Date(this.selectedRevision.timestamp)
       );
+      if (!hasProgressUpdates) {
+        // No SignalR notification will say when the draft has been applied. The chapter text and the project doc still
+        // update through the realtime server when the background job has applied the draft.
+        this.noticeService.show(this.i18n.translateStatic('editor_draft_tab.applying_draft_without_progress'));
+      }
     } catch (err) {
       draftApplyProgress.unsubscribe();
       if (err instanceof CommandError && err.code === CommandErrorCode.Forbidden) {
