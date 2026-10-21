@@ -1,10 +1,12 @@
 import { AsyncPipe } from '@angular/common';
-import { Component, DestroyRef, Input } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnInit, Output } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatIconButton } from '@angular/material/button';
 import { MatDialogRef } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
-import { firstValueFrom } from 'rxjs';
+import { MatTooltip } from '@angular/material/tooltip';
+import { TranslocoModule } from '@ngneat/transloco';
+import { firstValueFrom, Observable } from 'rxjs';
 import { ActivatedProjectUserConfigService } from 'xforge-common/activated-project-user-config.service';
 import { DialogService } from 'xforge-common/dialog.service';
 import { I18nService } from 'xforge-common/i18n.service';
@@ -14,6 +16,7 @@ import { SFProjectUserConfigDoc } from '../../core/models/sf-project-user-config
 import { SFProjectService } from '../../core/sf-project.service';
 import { NoticeComponent } from '../notice/notice.component';
 import {
+  FeedbackSourcePage,
   UserFeedbackDialogComponent,
   UserFeedbackDialogData,
   UserFeedbackDialogResult
@@ -24,16 +27,18 @@ import {
  */
 @Component({
   selector: 'app-user-feedback',
-  imports: [AsyncPipe, MatIcon, MatIconButton, NoticeComponent],
+  imports: [AsyncPipe, MatIcon, MatIconButton, MatTooltip, NoticeComponent, TranslocoModule],
   templateUrl: './user-feedback.component.html',
   styleUrls: ['./user-feedback.component.scss']
 })
-export class UserFeedbackComponent {
+export class UserFeedbackComponent implements OnInit {
   @Input() requireReferenceProject = false;
+  /** The page the notice is shown on, which determines the message and is recorded with the feedback. */
+  @Input() source: FeedbackSourcePage = FeedbackSourcePage.GenerateDraftPage;
+  @Output() submitted = new EventEmitter<void>();
+  @Output() dismissed = new EventEmitter<void>();
 
-  readonly feedbackPrompt = this.i18n.interpolate('user_feedback.has_drafting_helped_project_send_feedback', {
-    siteName: this.brandingService.siteName
-  });
+  feedbackPrompt?: Observable<{ text: string; id?: number }[]>;
 
   private projectUserConfigDoc?: SFProjectUserConfigDoc;
 
@@ -54,7 +59,19 @@ export class UserFeedbackComponent {
     return environment.issueEmail;
   }
 
+  ngOnInit(): void {
+    // Built once the source input is set, as the message depends on it
+    this.feedbackPrompt = this.i18n.interpolate(
+      this.source === FeedbackSourcePage.CommunityCheckingPage
+        ? 'user_feedback.has_community_checking_helped_project_send_feedback'
+        : 'user_feedback.has_drafting_helped_project_send_feedback',
+      { siteName: this.brandingService.siteName }
+    );
+  }
+
   async onDismiss(): Promise<void> {
+    this.dismissed.emit();
+    if (this.source !== FeedbackSourcePage.GenerateDraftPage) return;
     await this.projectUserConfigDoc?.submitJson0Op(op =>
       op.set(puc => puc.draftFeedbackDismissalDate!, new Date().toISOString())
     );
@@ -64,12 +81,13 @@ export class UserFeedbackComponent {
     const dialogRef: MatDialogRef<UserFeedbackDialogComponent, UserFeedbackDialogResult | undefined> =
       this.dialogService.openMatDialog<UserFeedbackDialogComponent, UserFeedbackDialogData>(
         UserFeedbackDialogComponent,
-        { disableClose: true, data: { requireProjectReference: this.requireReferenceProject } }
+        { disableClose: true, data: { requireProjectReference: this.requireReferenceProject, source: this.source } }
       );
     const feedback: UserFeedbackDialogResult | undefined = await firstValueFrom(dialogRef.afterClosed());
     if (feedback != null) {
       try {
         await this.projectService.onlineAddUserFeedback(feedback.sfProjectId, feedback.feedbackParams);
+        this.submitted.emit();
         void this.dialogService.message('user_feedback.thank_you_for_your_feedback', 'user_feedback.close');
       } catch {
         void this.dialogService.message('user_feedback.error_occurred', 'user_feedback.close');

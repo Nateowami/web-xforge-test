@@ -493,4 +493,9 @@ export class SFProjectService extends ProjectService<SFProject, SFProjectDoc> {
       await this.onlineSetDraftingEngine(projectId, availability.selectedEngine);
     }
   }
+
+  /** Determines whether to ask the current user for feedback on the community checking page of the project. */
+  async onlineShouldShowCheckingFeedbackNotice(projectId: string): Promise<boolean> {
+    return await this.onlineInvoke<boolean>('shouldShowCheckingFeedbackNotice', { projectId });
+  }
 }
