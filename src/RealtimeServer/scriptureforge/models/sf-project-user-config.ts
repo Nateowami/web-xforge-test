@@ -38,4 +38,6 @@ export interface SFProjectUserConfig extends ProjectData {
   draftFeedbackDismissalDate?: string;
   /** ISO date string of when the user last submitted draft feedback. */
   draftFeedbackSubmissionDate?: string;
+  /** When the user last dismissed the feedback notice (an ISO 8601 date), keyed by the page the notice was on. */
+  feedbackNoticeDismissedDates?: { [source: string]: string };
 }
