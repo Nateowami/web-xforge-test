@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { Observable } from 'rxjs';
 import { AuthService } from 'xforge-common/auth.service';
+import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { ProgressState } from '../sync/sync-progress/sync-progress.component';
 import { DraftApplyState } from '../translate/draft-generation/draft-import-wizard/draft-import-wizard.component';
@@ -14,8 +15,12 @@ import { NotificationServiceBase } from './notification-service-base';
   providedIn: 'root'
 })
 export class ProjectNotificationService extends NotificationServiceBase {
-  constructor(authService: AuthService, onlineService: OnlineStatusService) {
-    super(authService, onlineService);
+  constructor(
+    authService: AuthService,
+    onlineService: OnlineStatusService,
+    errorReportingService: ErrorReportingService
+  ) {
+    super(authService, onlineService, errorReportingService);
     this.connection = new HubConnectionBuilder()
       .withUrl('/project-notifications', this.options)
       .withAutomaticReconnect()
