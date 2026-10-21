@@ -12,6 +12,8 @@ class FakeConnection {
   stopCount = 0;
   readonly invoked: string[] = [];
   holdStops = false;
+  /** When set, invoke() calls this and fails with the error it throws. */
+  invokeError?: () => Error;
   private stopResolvers: (() => void)[] = [];
   private readonly handlers = new Map<string, Set<(...args: any[]) => void>>();
 
@@ -36,6 +38,7 @@ class FakeConnection {
 
   async invoke(method: string, ...args: string[]): Promise<void> {
     this.invoked.push(`${method}:${args.join(',')}`);
+    if (this.invokeError != null) throw this.invokeError();
   }
 
   on(methodName: string, handler: (...args: any[]) => void): void {
@@ -255,5 +258,42 @@ describe('NotificationServiceBase', () => {
 
     expect(listening).toBe(true);
     expect(connection.startCount).toBe(0);
+  }));
+
+  it('suppresses a subscribeToProject error when the connection drops while offline', fakeAsync(() => {
+    connection.invokeError = () => {
+      online$.next(false);
+      return new Error('Server timeout elapsed without receiving a message from the server.');
+    };
+    let error: unknown;
+    const subscription = service.testNotifications$('project01').subscribe({ error: err => (error = err) });
+    flushMicrotasks();
+
+    expect(connection.invoked).toEqual(['subscribeToProject:project01']);
+    expect(error).toBeUndefined();
+    subscription.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
+  }));
+
+  it('suppresses a subscribeToProject error when the invocation is canceled because the connection closed', fakeAsync(() => {
+    connection.invokeError = () => new Error('Invocation canceled due to the underlying connection being closed.');
+    let error: unknown;
+    const subscription = service.testNotifications$('project01').subscribe({ error: err => (error = err) });
+    flushMicrotasks();
+
+    expect(error).toBeUndefined();
+    subscription.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
+  }));
+
+  it('emits other subscribeToProject errors while online', fakeAsync(() => {
+    connection.invokeError = () => new Error('Unauthorized');
+    let error: unknown;
+    const subscription = service.testNotifications$('project01').subscribe({ error: err => (error = err) });
+    flushMicrotasks();
+
+    expect((error as Error)?.message).toBe('Unauthorized');
+    subscription.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
   }));
 });
