@@ -5,6 +5,7 @@ import {
   finalize,
   firstValueFrom,
   from,
+  map,
   Observable,
   ReplaySubject,
   share,
@@ -13,6 +14,7 @@ import {
   timer
 } from 'rxjs';
 import { AuthService } from 'xforge-common/auth.service';
+import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 
 /**
@@ -51,7 +53,8 @@ export abstract class NotificationServiceBase {
 
   constructor(
     private authService: AuthService,
-    private readonly onlineService: OnlineStatusService
+    private readonly onlineService: OnlineStatusService,
+    private readonly errorReportingService: ErrorReportingService
   ) {}
 
   get appOnline(): boolean {
@@ -61,11 +64,15 @@ export abstract class NotificationServiceBase {
   /**
    * Resolves once notifications for the project will be received. Call this before starting an operation that sends
    * notifications, so that none are missed. Subscribe to the notifications first, so that the connection stays open.
+   *
+   * @param projectId The project identifier.
+   * @returns false if the connection could not be made, so features waiting on a notification to finish must not rely
+   * on it.
    */
-  async whenListening(projectId: string): Promise<void> {
+  async whenListening(projectId: string): Promise<boolean> {
     // When offline, the connection will not start until the app is back online, so do not wait for it
-    if (!this.appOnline) return;
-    await firstValueFrom(this.subscribeToProject$(projectId));
+    if (!this.appOnline) return true;
+    return await firstValueFrom(this.subscribeToProject$(projectId));
   }
 
   /**
@@ -75,7 +82,10 @@ export abstract class NotificationServiceBase {
    */
   reconnected$(projectId: string): Observable<void> {
     // The first emission is for the initial subscription, rather than for coming back online
-    return this.subscribeToProject$(projectId).pipe(skip(1));
+    return this.subscribeToProject$(projectId).pipe(
+      skip(1),
+      map(() => undefined)
+    );
   }
 
   /**
@@ -99,9 +109,9 @@ export abstract class NotificationServiceBase {
 
   /**
    * Starts the connection if needed, and subscribes to the project's notifications. This is repeated whenever the app
-   * comes back online. Emits each time the project has been subscribed to.
+   * comes back online. Emits each time the project has been subscribed to, with whether notifications will be received.
    */
-  private subscribeToProject$(projectId: string): Observable<void> {
+  private subscribeToProject$(projectId: string): Observable<boolean> {
     return this.online$.pipe(
       switchMap(() => from(this.startConnection().then(() => this.subscribeToProject(projectId))))
     );
@@ -129,18 +139,37 @@ export abstract class NotificationServiceBase {
     this.stopPromise = this.connection.stop();
   }
 
-  private async subscribeToProject(projectId: string): Promise<void> {
+  /**
+   * Subscribes to the notifications for a project.
+   *
+   * @param projectId The project identifier.
+   * @returns true if notifications for the project will be received.
+   */
+  private async subscribeToProject(projectId: string): Promise<boolean> {
     if (this.connection.state !== HubConnectionState.Connected) {
-      // If not connected, skip the invocation
-      return;
+      // If not connected (including while SignalR is reconnecting), skip the invocation
+      return false;
     }
 
     try {
       await this.connection.invoke('subscribeToProject', projectId);
-    } catch (err) {
-      // As with startConnection(), a failure here (usually the connection closing) only means there will be no live
-      // updates
-      console.warn('Unable to subscribe to SignalR notifications for the project', err);
+      return true;
+    } catch (err: any) {
+      if (
+        this.connection.state !== HubConnectionState.Connected ||
+        err?.message === "Cannot send data if the connection is not in the 'Connected' State." ||
+        err?.message?.includes('Invocation canceled due to the underlying connection being closed')
+      ) {
+        // As with startConnection(), the connection closing only means there will be no live updates
+        console.warn('Unable to subscribe to SignalR notifications for the project', err);
+      } else {
+        // The server rejected the subscription, which is a bug rather than a connectivity problem
+        this.errorReportingService.silentError(
+          'Unable to subscribe to SignalR notifications for the project',
+          ErrorReportingService.normalizeError(err)
+        );
+      }
+      return false;
     }
   }
 }
