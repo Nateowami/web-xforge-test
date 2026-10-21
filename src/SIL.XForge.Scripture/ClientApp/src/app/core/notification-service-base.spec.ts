@@ -12,11 +12,17 @@ class FakeConnection {
   stopCount = 0;
   readonly invoked: string[] = [];
   holdStops = false;
+  /** If set, starting the connection fails with this error, as when the hub cannot be reached. */
+  startError?: Error;
+  /** If set, subscribing to a project fails with this error. */
+  invokeError?: Error;
   private stopResolvers: (() => void)[] = [];
   private readonly handlers = new Map<string, Set<(...args: any[]) => void>>();
 
   async start(): Promise<void> {
     this.startCount++;
+    // A failed start leaves the connection disconnected
+    if (this.startError != null) throw this.startError;
     this.state = HubConnectionState.Connected;
   }
 
@@ -35,6 +41,7 @@ class FakeConnection {
   }
 
   async invoke(method: string, ...args: string[]): Promise<void> {
+    if (this.invokeError != null) throw this.invokeError;
     this.invoked.push(`${method}:${args.join(',')}`);
   }
 
@@ -88,6 +95,7 @@ describe('NotificationServiceBase', () => {
     } as OnlineStatusService;
     service = new TestNotificationService(onlineService);
     connection = service.fakeConnection;
+    spyOn(console, 'warn');
   });
 
   it('starts the connection once for multiple subscribers', fakeAsync(() => {
@@ -255,5 +263,51 @@ describe('NotificationServiceBase', () => {
 
     expect(listening).toBe(true);
     expect(connection.startCount).toBe(0);
+  }));
+  it('does not error when the connection cannot be started', fakeAsync(() => {
+    connection.startError = new Error(
+      "Failed to complete negotiation with the server: Error: Gateway Timeout: Status code '504'"
+    );
+    let errored = false;
+    const subscription = service.testNotifications$('project01').subscribe({ error: () => (errored = true) });
+    let listening = false;
+    void service.whenListening('project01').then(() => (listening = true));
+    flushMicrotasks();
+
+    expect(errored).toBe(false);
+    expect(listening).toBe(true);
+    expect(console.warn).toHaveBeenCalled();
+    // Subscribing to the project is skipped, as the connection was not started
+    expect(connection.invoked).toEqual([]);
+    subscription.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
+  }));
+
+  it('tries to connect again after a failed start', fakeAsync(() => {
+    connection.startError = new Error('Unable to connect to the server with any of the available transports.');
+    const subscription1 = service.testNotifications$('project01').subscribe();
+    flushMicrotasks();
+    expect(connection.state).toBe(HubConnectionState.Disconnected);
+
+    connection.startError = undefined;
+    const subscription2 = service.testNotifications$('project02').subscribe();
+    flushMicrotasks();
+    expect(connection.startCount).toBe(2);
+    expect(connection.invoked).toEqual(['subscribeToProject:project02']);
+    subscription1.unsubscribe();
+    subscription2.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
+  }));
+
+  it('does not error when subscribing to a project fails', fakeAsync(() => {
+    connection.invokeError = new Error('Server timeout elapsed without receiving a message from the server.');
+    let errored = false;
+    const subscription = service.testNotifications$('project01').subscribe({ error: () => (errored = true) });
+    flushMicrotasks();
+
+    expect(errored).toBe(false);
+    expect(console.warn).toHaveBeenCalled();
+    subscription.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
   }));
 });
