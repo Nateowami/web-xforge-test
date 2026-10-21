@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { HubConnectionBuilder } from '@microsoft/signalr';
 import { Observable, takeWhile } from 'rxjs';
 import { AuthService } from 'xforge-common/auth.service';
+import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { NotificationServiceBase } from '../../core/notification-service-base';
 import { DraftApplyState, DraftApplyStatus } from './draft-import-wizard/draft-import-wizard.component';
@@ -13,8 +14,12 @@ import { DraftApplyState, DraftApplyStatus } from './draft-import-wizard/draft-i
   providedIn: 'root'
 })
 export class DraftNotificationService extends NotificationServiceBase {
-  constructor(authService: AuthService, onlineService: OnlineStatusService) {
-    super(authService, onlineService);
+  constructor(
+    authService: AuthService,
+    onlineService: OnlineStatusService,
+    errorReportingService: ErrorReportingService
+  ) {
+    super(authService, onlineService, errorReportingService);
     this.connection = new HubConnectionBuilder()
       .withUrl('/draft-notifications', this.options)
       .withAutomaticReconnect()
