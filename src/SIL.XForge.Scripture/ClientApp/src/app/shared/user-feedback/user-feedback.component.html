@@ -12,7 +12,13 @@
       }
     </div>
 
-    <button mat-icon-button type="button" class="dismiss-button" (click)="onDismiss()">
+    <button
+      mat-icon-button
+      type="button"
+      class="dismiss-button"
+      [matTooltip]="'user_feedback.dismiss' | transloco"
+      (click)="onDismiss()"
+    >
       <mat-icon>close</mat-icon>
     </button>
   </div>
