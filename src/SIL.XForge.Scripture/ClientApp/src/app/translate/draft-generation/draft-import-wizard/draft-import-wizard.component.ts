@@ -361,6 +361,8 @@ export class DraftImportWizardComponent implements OnInit {
   importProgress: ImportProgress[] = [];
   importError?: string;
   importComplete = false;
+  /** The import was started, but its progress and result cannot be shown as SignalR could not connect. */
+  importStartedWithoutProgress = false;
   importStepTriggered = false;
 
   // Step 7: Sync confirmation and completion
@@ -842,7 +844,7 @@ export class DraftImportWizardComponent implements OnInit {
         .pipe(quietTakeUntilDestroyed(this.destroyRef))
         .subscribe(() => void checkJobStatus())
     );
-    await this.draftNotificationService.whenListening(sourceProjectId);
+    const hasProgressUpdates: boolean = await this.draftNotificationService.whenListening(sourceProjectId);
 
     // Build a scripture range and timestamp to import. Scope to the chapters that were actually drafted for each
     // selected book, so a partial-book draft imports only its chapters instead of attempting (and failing) every
@@ -866,6 +868,12 @@ export class DraftImportWizardComponent implements OnInit {
       );
       // The connection may have been restored before the job was started
       if (reconnectedBeforeJobStarted) await checkJobStatus();
+      if (!hasProgressUpdates && this.isImporting) {
+        // Only a SignalR notification ends the import, so stop waiting and tell the user it continues in the background
+        draftApplyProgress.unsubscribe();
+        this.isImporting = false;
+        this.importStartedWithoutProgress = true;
+      }
     } catch (error) {
       draftApplyProgress.unsubscribe();
       if (error instanceof CommandError && error.code === CommandErrorCode.NotFound) {
@@ -1078,6 +1086,7 @@ export class DraftImportWizardComponent implements OnInit {
     this.importProgress = [];
     this.importError = undefined;
     this.importComplete = false;
+    this.importStartedWithoutProgress = false;
     this.importStepTriggered = false;
     this.selectedBooksWithLowConfidence = 0;
   }

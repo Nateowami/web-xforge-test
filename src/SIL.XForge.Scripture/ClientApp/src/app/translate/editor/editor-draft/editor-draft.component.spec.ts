@@ -118,6 +118,7 @@ describe('EditorDraftComponent', () => {
     buildNotification$ = new Subject<unknown>();
     when(mockProjectNotificationService.buildProgress$('targetProjectId')).thenReturn(buildNotification$);
     when(mockDraftNotificationService.draftApplyProgress$('targetProjectId')).thenReturn(NEVER);
+    when(mockDraftNotificationService.whenListening(anything())).thenResolve(true);
 
     fixture = TestBed.createComponent(EditorDraftComponent);
     component = fixture.componentInstance;
@@ -713,6 +714,38 @@ describe('EditorDraftComponent', () => {
         )
       ).once();
       expect(component.isDraftApplied).toBe(true);
+      flush();
+    }));
+
+    it('should not stay in the applying state if SignalR cannot connect', fakeAsync(() => {
+      const testProjectDoc: SFProjectProfileDoc = {
+        data: createTestProjectProfile()
+      } as SFProjectProfileDoc;
+      when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), anything())).thenReturn(
+        of(draftHistory)
+      );
+      when(mockActivatedProjectService.changes$).thenReturn(of(testProjectDoc));
+      when(mockDraftHandlingService.canApplyDraft(anything(), anything(), anything(), anything())).thenReturn(true);
+      spyOn<any>(component, 'getTargetOps').and.returnValue(of([]));
+      fixture.detectChanges();
+      tick(EDITOR_READY_TIMEOUT);
+
+      // No SignalR notifications will arrive for the apply
+      when(mockDraftNotificationService.whenListening(anything())).thenResolve(false);
+      when(
+        mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
+      ).thenResolve('jobId');
+      component.applyDraft();
+      tick();
+      fixture.detectChanges();
+
+      verify(
+        mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
+      ).once();
+      expect(component.draftCheckState).toBe('draft-present');
+      expect(fixture.nativeElement.querySelector('mat-progress-bar')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.apply-draft-button-container button').disabled).toBe(false);
+      verify(mockNoticeService.show(anything())).once();
       flush();
     }));
 
