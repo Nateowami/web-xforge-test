@@ -42,4 +42,7 @@ public class SFProjectUserConfig : ProjectData
     public string? UnreadDraftResult { get; set; }
     public DateTime? DraftFeedbackDismissalDate { get; set; }
     public DateTime? DraftFeedbackSubmissionDate { get; set; }
+
+    /// <summary>When the user last dismissed the feedback notice, keyed by the <see cref="FeedbackSourcePage"/>.</summary>
+    public Dictionary<string, DateTime>? FeedbackNoticeDismissedDates { get; set; }
 }
