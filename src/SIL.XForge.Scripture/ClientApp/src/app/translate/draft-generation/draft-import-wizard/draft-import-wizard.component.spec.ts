@@ -555,6 +555,38 @@ describe('DraftImportWizardComponent', () => {
     expect(env.component.booksWithExistingText).toEqual([]);
     expect(env.component.showOverwriteConfirmation).toBe(false);
   }));
+
+  it('still shows the low confidence warning after going back from a failed import', fakeAsync(() => {
+    configureDraft('GEN;EXO', true);
+    const env = new TestEnvironment();
+    env.wait();
+
+    env.selectProject('paratext04');
+    env.clickNextButton(1);
+    expect(env.lowConfidenceWarning()?.textContent).toContain('2 books');
+    env.clickNextButton(4);
+    env.clickOverwriteCheckbox();
+    env.clickNextButton(5);
+
+    // The import fails, so the user goes back to the book selection
+    env.component.updateDraftApplyState('project01', {
+      bookNum: 0,
+      chapterNum: 0,
+      status: DraftApplyStatus.Failed,
+      message: 'Permission denied',
+      totalChapters: 0
+    } as DraftApplyState);
+    env.wait();
+    env.component.clearImport();
+    env.wait();
+    env.isStepVisible(5);
+    env.component.stepper!.previous();
+    env.wait();
+    env.isStepVisible(4);
+
+    expect(env.lowConfidenceWarning()?.textContent).toContain('2 books');
+    env.component.cancel();
+  }));
 });
 
 class TestEnvironment {
