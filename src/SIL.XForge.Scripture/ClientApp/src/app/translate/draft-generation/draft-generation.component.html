@@ -121,7 +121,13 @@
 
   @if (!isOnline) {
     <section>
-      <app-notice class="offline-notice" type="error" icon="cloud_off">{{ t("offline_message") }}</app-notice>
+      @if (lastKnownDraftInProgress) {
+        <app-notice class="offline-notice" type="error" icon="cloud_off">{{
+          t("offline_draft_in_progress_message")
+        }}</app-notice>
+      } @else {
+        <app-notice class="offline-notice" type="error" icon="cloud_off">{{ t("offline_message") }}</app-notice>
+      }
     </section>
   } @else {
     @if (!draftEnabled) {
