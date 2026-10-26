@@ -5,6 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { SystemRole } from 'realtime-server/lib/esm/common/models/system-role';
 import { DraftResult } from 'realtime-server/lib/esm/scriptureforge/models/draft-result';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
+import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { BehaviorSubject, of, Subject } from 'rxjs';
 import { anything, mock, when } from 'ts-mockito';
@@ -102,6 +103,10 @@ describe('NavigationComponent', () => {
       return this.fixture.debugElement.query(By.css('#admin-pages-menu-list'));
     }
 
+    get draftStatusSpinner(): DebugElement | null {
+      return this.fixture.debugElement.query(By.css('mat-spinner.status-icon'));
+    }
+
     get servalAdminNavItem(): DebugElement | null {
       return this.fixture.debugElement.query(By.css('#serval-admin-nav-item'));
     }
@@ -179,6 +184,29 @@ describe('NavigationComponent', () => {
     env.emitProjectChange(projectDoc);
     expect(env.adminPagesList).toBeNull();
 
+    flush();
+  }));
+
+  it('hides the draft in progress spinner when offline', fakeAsync(() => {
+    const env = new TestEnvironment();
+    const onlineStatusService = TestBed.inject(OnlineStatusService) as TestOnlineStatusService;
+    env.canGenerateDraft$.next(true);
+    env.emitProjectChange({
+      id: 'project01',
+      data: createTestProjectProfile({
+        userRoles: { user01: SFProjectRole.ParatextAdministrator },
+        translateConfig: { draftConfig: { draftInProgress: true } }
+      })
+    } as SFProjectProfileDoc);
+    expect(env.draftStatusSpinner).not.toBeNull();
+
+    onlineStatusService.setIsOnline(false);
+    env.fixture.detectChanges();
+    expect(env.draftStatusSpinner).toBeNull();
+
+    onlineStatusService.setIsOnline(true);
+    env.fixture.detectChanges();
+    expect(env.draftStatusSpinner).not.toBeNull();
     flush();
   }));
 
