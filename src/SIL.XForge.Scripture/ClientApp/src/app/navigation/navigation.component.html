@@ -24,7 +24,9 @@
           <mat-icon class="mirror-rtl">auto_awesome</mat-icon>
           {{ t("generate_draft") }}
           @if (draftInProgress) {
-            <mat-spinner class="status-icon" [diameter]="20" [strokeWidth]="3"></mat-spinner>
+            @if (isAppOnline) {
+              <mat-spinner class="status-icon" [diameter]="20" [strokeWidth]="3"></mat-spinner>
+            }
           } @else if (unreadDraftResult() === draftResult.Completed) {
             <span class="completed-indicator">●</span>
           } @else if (lastDraftFailed) {
