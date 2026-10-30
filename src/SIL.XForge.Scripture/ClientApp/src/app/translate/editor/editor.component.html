@@ -90,6 +90,7 @@
                   [chapter]="chapter"
                   [segmentRef]="target?.segmentRef"
                   [highlightSegment]="targetFocused"
+                  (textUpdated)="onSourceUpdated($event.delta != null)"
                 ></app-editor-resource>
               }
               @case ("project-source") {
