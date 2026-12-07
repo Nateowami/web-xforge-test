@@ -255,16 +255,19 @@ export class ShareDialogComponent extends ShareBaseComponent {
     };
     // The invitation is read by the recipient, so write it in the language chosen for the invitation link
     const locale: Locale = this.shareLocaleCode;
-    const [title, text] = await Promise.all([
-      this.i18n.translateInLocale(locale, 'share_control.share_title', params),
-      this.i18n.translateInLocale(
-        locale,
-        this.shareLinkType === ShareLinkType.Anyone
-          ? 'share_control.share_text_anyone'
-          : 'share_control.share_text_single',
-        params
-      )
-    ]);
+    if (!this.i18n.isLocaleLoaded(locale)) {
+      // Normally setLocale() has already loaded it. Only when it has not (the user tapped Share while it was still
+      // downloading) may this wait use up the user activation that navigator.share() needs.
+      await this.i18n.loadLocale(locale);
+    }
+    const title: string = this.i18n.translateInLocale(locale, 'share_control.share_title', params);
+    const text: string = this.i18n.translateInLocale(
+      locale,
+      this.shareLinkType === ShareLinkType.Anyone
+        ? 'share_control.share_text_anyone'
+        : 'share_control.share_text_single',
+      params
+    );
     this.navigator
       .share({ title, url: this.shareableLink, text })
       .then(async () => {
@@ -283,7 +286,7 @@ export class ShareDialogComponent extends ShareBaseComponent {
     this._error = undefined;
     // Load the invitation language's translations now, so that shareLink() does not have to wait for a download
     // before calling navigator.share(), which browsers only allow shortly after the user clicks.
-    this.i18n.translateInLocale(locale, 'share_control.share_title').catch(() => {});
+    void this.i18n.loadLocale(locale);
   }
 
   setRole(role: SFProjectRole): void {
