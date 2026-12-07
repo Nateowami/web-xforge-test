@@ -384,6 +384,23 @@ describe('DraftImportWizardComponent', () => {
     }));
   });
 
+  it('hides the ready to import notice while offline', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.wait();
+    env.selectProject('paratext03');
+    expect(env.readyToImportNotice).not.toBeNull();
+    expect(env.connectToInternetNotice).toBeNull();
+
+    env.setOnline(false);
+    expect(env.readyToImportNotice).toBeNull();
+    expect(env.connectToInternetNotice).not.toBeNull();
+
+    env.setOnline(true);
+    expect(env.readyToImportNotice).not.toBeNull();
+    expect(env.connectToInternetNotice).toBeNull();
+    env.component.close();
+  }));
+
   it('can populate project select with previously selected project', fakeAsync(() => {
     const env = new TestEnvironment();
     env.wait();
@@ -621,8 +638,26 @@ class TestEnvironment {
     this.wait();
   }
 
+  get readyToImportNotice(): HTMLElement | null {
+    return this.findNotice('Ready to import');
+  }
+
+  get connectToInternetNotice(): HTMLElement | null {
+    return this.findNotice('Connect to the internet');
+  }
+
+  setOnline(isOnline: boolean): void {
+    (TestBed.inject(OnlineStatusService) as TestOnlineStatusService).setIsOnline(isOnline);
+    this.wait();
+  }
+
   lowConfidenceWarning(): HTMLElement | null {
     return this.fixture.nativeElement.querySelector(`[data-test-id="low-confidence-warning"]`);
+  }
+
+  private findNotice(text: string): HTMLElement | null {
+    const notices: HTMLElement[] = Array.from(this.fixture.nativeElement.querySelectorAll('form app-notice'));
+    return notices.find(notice => notice.textContent?.includes(text)) ?? null;
   }
 
   selectProject(paratextId: string): void {
