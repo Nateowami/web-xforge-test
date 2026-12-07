@@ -1,5 +1,5 @@
 import { AsyncPipe, NgClass } from '@angular/common';
-import { AfterViewInit, Component, DestroyRef, Input, OnChanges, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, EventEmitter, Input, OnChanges, Output, ViewChild } from '@angular/core';
 import { MatOption } from '@angular/material/autocomplete';
 import { MatButton } from '@angular/material/button';
 import { MatFormField } from '@angular/material/form-field';
@@ -97,6 +97,8 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   @Input() isRightToLeft!: boolean;
   @Input() fontSize?: string;
   @Input() timestamp?: Date;
+  /** Emits the draft revision being displayed, both when it is first chosen and when the user selects another. */
+  @Output() revisionSelect = new EventEmitter<Revision>();
 
   @ViewChild(TextComponent) draftText!: TextComponent;
 
@@ -262,6 +264,9 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   onSelectionChanged(e: MatSelectChange): void {
     this.selectedRevision = e.value;
     this.selectedRevisionSubject.next(this.selectedRevision);
+    if (this.selectedRevision != null) {
+      this.revisionSelect.emit(this.selectedRevision);
+    }
   }
 
   populateDraftTextInit(): void {
@@ -289,6 +294,9 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
                     const date = this.timestamp ?? new Date();
                     // Don't emit this.selectedRevision$, as the merge will handle this
                     this.selectedRevision = this.findClosestRevision(date, this.draftRevisions);
+                    if (this.selectedRevision != null) {
+                      this.revisionSelect.emit(this.selectedRevision);
+                    }
                     return { textDocId, timestamp: this.selectedRevision?.timestamp };
                   } else {
                     return { textDocId };
