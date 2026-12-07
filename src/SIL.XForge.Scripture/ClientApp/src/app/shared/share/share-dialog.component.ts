@@ -253,17 +253,20 @@ export class ShareDialogComponent extends ShareBaseComponent {
       projectName: this.projectDoc.data.name,
       siteName: this.brandingService.siteName
     };
+    // The invitation is read by the recipient, so write it in the language chosen for the invitation link
+    const locale: Locale = this.shareLocaleCode;
+    const [title, text] = await Promise.all([
+      this.i18n.translateInLocale(locale, 'share_control.share_title', params),
+      this.i18n.translateInLocale(
+        locale,
+        this.shareLinkType === ShareLinkType.Anyone
+          ? 'share_control.share_text_anyone'
+          : 'share_control.share_text_single',
+        params
+      )
+    ]);
     this.navigator
-      .share({
-        title: this.i18n.translateStatic('share_control.share_title', params),
-        url: this.shareableLink,
-        text: this.i18n.translateStatic(
-          this.shareLinkType === ShareLinkType.Anyone
-            ? 'share_control.share_text_anyone'
-            : 'share_control.share_text_single',
-          params
-        )
-      })
+      .share({ title, url: this.shareableLink, text })
       .then(async () => {
         await this.reserveShareLink();
       })
@@ -278,6 +281,9 @@ export class ShareDialogComponent extends ShareBaseComponent {
   setLocale(locale: Locale): void {
     this.shareLocaleCode = locale;
     this._error = undefined;
+    // Load the invitation language's translations now, so that shareLink() does not have to wait for a download
+    // before calling navigator.share(), which browsers only allow shortly after the user clicks.
+    this.i18n.translateInLocale(locale, 'share_control.share_title').catch(() => {});
   }
 
   setRole(role: SFProjectRole): void {
