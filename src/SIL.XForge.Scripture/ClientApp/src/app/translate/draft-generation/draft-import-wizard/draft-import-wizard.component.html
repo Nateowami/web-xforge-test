@@ -45,7 +45,10 @@
           <app-notice type="error">{{ t("cannot_edit_project") }}</app-notice>
         }
 
-        @if (projectSelectionForm.valid && !isLoadingProject && (targetProjectDoc$ | async); as projectDoc) {
+        @if (
+          isAppOnline && projectSelectionForm.valid && !isLoadingProject && (targetProjectDoc$ | async);
+          as projectDoc
+        ) {
           @if (projectDoc?.data != null) {
             <app-notice [icon]="'verified'">
               {{
