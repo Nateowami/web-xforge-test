@@ -164,6 +164,13 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
         quietTakeUntilDestroyed(this.destroyRef)
       )
       .subscribe(projectId => this.refreshBuildHistory(projectId));
+
+    // When the locale changes, emit the displayed revision again, so the parent can reformat its date
+    this.i18n.locale$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.selectedRevision != null) {
+        this.revisionSelect.emit(this.selectedRevision);
+      }
+    });
   }
 
   get bookId(): string {
