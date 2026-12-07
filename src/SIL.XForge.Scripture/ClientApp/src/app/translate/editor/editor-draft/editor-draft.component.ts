@@ -100,6 +100,8 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   @Input() isRightToLeft!: boolean;
   @Input() fontSize?: string;
   @Input() timestamp?: Date;
+  /** Emits the draft revision being displayed, both when it is first chosen and when the user selects another. */
+  @Output() revisionSelect = new EventEmitter<Revision>();
 
   @Output() applyInProgress: EventEmitter<boolean> = new EventEmitter();
 
@@ -280,6 +282,9 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   onSelectionChanged(e: MatSelectChange): void {
     this.selectedRevision = e.value;
     this.selectedRevisionSubject.next(this.selectedRevision);
+    if (this.selectedRevision != null) {
+      this.revisionSelect.emit(this.selectedRevision);
+    }
   }
 
   populateDraftTextInit(): void {
@@ -307,6 +312,9 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
                     const date = this.timestamp ?? new Date();
                     // Don't emit this.selectedRevision$, as the merge will handle this
                     this.selectedRevision = this.findClosestRevision(date, this.draftRevisions);
+                    if (this.selectedRevision != null) {
+                      this.revisionSelect.emit(this.selectedRevision);
+                    }
                     return { textDocId, timestamp: this.selectedRevision?.timestamp };
                   } else {
                     this.selectedRevision = undefined;
