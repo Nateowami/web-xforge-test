@@ -406,6 +406,30 @@ describe('DraftImportWizardComponent', () => {
     env.component.close();
   }));
 
+  it('clears the cannot edit warning when text that is not a project is typed after selecting a project', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.wait();
+    when(mockTextDocService.userHasGeneralEditRight(anything())).thenReturn(false);
+
+    env.selectProject('paratext04');
+    expect(env.component.canEditProject).toBe(false);
+    expect(env.errorNotices).toContain('You do not have permission to edit this project');
+    expect(env.nextButton(1).disabled).toBe(true);
+
+    env.typeInProjectSelect('invalidProject');
+    expect(env.component.selectedParatextProject).toBeUndefined();
+    expect(env.component.projectSelectionForm.valid).toBe(false);
+    expect(env.errorNotices).not.toContain('You do not have permission to edit this project');
+    expect(env.nextButton(1).disabled).toBe(false);
+
+    // Trying to continue asks the user to select a project
+    env.nextButton(1).click();
+    env.wait();
+    expect(env.errorNotices).toContain('Please select the project you want to add the draft to');
+    env.isStepVisible(1);
+    env.component.close();
+  }));
+
   it('Shows the low confidence warning for a draft of a single book', fakeAsync(() => {
     // Configure draft to be just one book with low confidence
     configureDraft('GEN', true);
@@ -623,6 +647,24 @@ class TestEnvironment {
 
   lowConfidenceWarning(): HTMLElement | null {
     return this.fixture.nativeElement.querySelector(`[data-test-id="low-confidence-warning"]`);
+  }
+
+  /** The text of the error notices shown. */
+  get errorNotices(): string {
+    return Array.from<HTMLElement>(this.fixture.nativeElement.querySelectorAll('app-notice[type="error"]'))
+      .map(e => e.textContent)
+      .join('\n');
+  }
+
+  nextButton(step: number): HTMLButtonElement {
+    return this.fixture.nativeElement.querySelector(`.button-strip button[data-test-id="step-${step}-next"]`);
+  }
+
+  /** Simulates typing in the project select, which gives the control a string rather than a project. */
+  typeInProjectSelect(text: string): void {
+    const projectSelect: DebugElement = this.fixture.debugElement.query(By.css('app-project-select'));
+    (projectSelect.componentInstance as ProjectSelectComponent).paratextIdControl.setValue(text);
+    this.wait();
   }
 
   selectProject(paratextId: string): void {
