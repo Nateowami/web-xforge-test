@@ -1143,6 +1143,11 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     this.changeDetector.detectChanges();
   }
 
+  onDraftTabRevisionSelect(tab: EditorTabInfo, revision: Revision): void {
+    tab.tooltip = this.getDraftTabTooltip(revision.timestamp);
+    this.changeDetector.detectChanges();
+  }
+
   /**
    * Initializes the tab state from persisted tabs plus non-persisted tabs (source and target projects),
    * then listens for tab state changes to update the persisted tabs or add the blank tab.
@@ -1395,6 +1400,10 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     }
   }
 
+  private getDraftTabTooltip(timestamp: string | undefined): string {
+    return `Draft - ${this.editorHistoryService.formatTimestamp(timestamp, true)}`;
+  }
+
   private async updateDraftTabVisibility(): Promise<void> {
     const chapter: Chapter | undefined = this.text?.chapters.find(c => c.number === this.chapter);
     const hasDraft: boolean = this.projectService.hasDraft(this.projectDoc?.data, this.bookNum, this.chapter);
@@ -1431,10 +1440,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
         this.tabState.addTab(
           'source',
           this.editorTabFactory.createTab('draft', {
-            tooltip: `Draft - ${this.editorHistoryService.formatTimestamp(
-              draftBuild?.additionalInfo?.dateFinished,
-              true
-            )}`
+            tooltip: this.getDraftTabTooltip(draftBuild?.additionalInfo?.dateFinished)
           }),
           urlDraftActive
         );
