@@ -187,6 +187,8 @@ export class DraftImportWizardComponent implements OnInit {
   projectLoadingFailed = false;
   sourceProjectId?: string;
   triedToAdvanceTooSoon = false;
+  /** Incremented on each project selection, so an earlier selection still loading can tell it has been replaced. */
+  private projectSelectionCount = 0;
   draftHasLowConfidence = false;
   bookNameWithLowConfidence: string = '';
   booksWithLowConfidence: string[] = [];
@@ -531,6 +533,7 @@ export class DraftImportWizardComponent implements OnInit {
   }
 
   async projectSelected(paratextId: string | undefined): Promise<void> {
+    const selection = ++this.projectSelectionCount;
     if (paratextId == null) {
       this.targetProjectDoc$.next(undefined);
       this.projectSelectionForm.patchValue({ targetParatextId: undefined });
@@ -552,6 +555,7 @@ export class DraftImportWizardComponent implements OnInit {
 
     // Store the selected project
     await this.projectUserConfigDoc?.submitJson0Op(op => op.set(puc => puc.selectedDraftTargetParatextId, paratextId));
+    if (selection !== this.projectSelectionCount) return;
 
     this.projectSelectionForm.patchValue({ targetParatextId: paratextId });
     this.selectedParatextProject = paratextProject;
@@ -570,6 +574,7 @@ export class DraftImportWizardComponent implements OnInit {
         this.isLoadingProject = true;
         try {
           const projectDoc = await this.projectService.get(this.targetProjectId);
+          if (selection !== this.projectSelectionCount) return;
           await this.loadTargetProjectAndValidate(projectDoc);
         } finally {
           this.isLoadingProject = false;
