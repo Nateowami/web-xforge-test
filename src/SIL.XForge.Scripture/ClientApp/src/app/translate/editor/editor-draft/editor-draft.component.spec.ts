@@ -450,6 +450,33 @@ describe('EditorDraftComponent', () => {
     flush();
   }));
 
+  it('should emit the displayed revision when first chosen and when the selection changes', fakeAsync(() => {
+    const testProjectDoc: SFProjectProfileDoc = {
+      data: createTestProjectProfile()
+    } as SFProjectProfileDoc;
+    when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), anything())).thenReturn(
+      of(draftHistory)
+    );
+    when(mockActivatedProjectService.changes$).thenReturn(of(testProjectDoc));
+    spyOn<any>(component, 'getTargetOps').and.returnValue(of(targetDelta.ops!));
+    const emitted: Revision[] = [];
+    component.revisionSelect.subscribe(revision => emitted.push(revision));
+    // Open the older draft by its timestamp, as the draft preview does
+    fixture.componentInstance.timestamp = new Date(draftHistory[1].timestamp);
+
+    fixture.detectChanges();
+    tick(EDITOR_READY_TIMEOUT);
+    expect(emitted).toEqual([draftHistory[1]]);
+
+    // SUT
+    component.onSelectionChanged({ value: draftHistory[0] } as MatSelectChange);
+    fixture.detectChanges();
+    tick(EDITOR_READY_TIMEOUT);
+
+    expect(emitted).toEqual([draftHistory[1], draftHistory[0]]);
+    flush();
+  }));
+
   it('should show the low confidence warning if selected revision has low confidence', fakeAsync(() => {
     const testProjectDoc: SFProjectProfileDoc = {
       data: createTestProjectProfile()

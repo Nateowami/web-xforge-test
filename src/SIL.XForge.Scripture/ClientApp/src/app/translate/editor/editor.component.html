@@ -271,6 +271,7 @@
                   [isRightToLeft]="isTargetRightToLeft"
                   [fontSize]="fontSize"
                   [timestamp]="draftTimestamp"
+                  (revisionSelect)="onDraftTabRevisionSelect(tab, $event)"
                 >
                 </app-editor-draft>
               }
