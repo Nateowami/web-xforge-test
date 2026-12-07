@@ -410,23 +410,73 @@ describe('DraftImportWizardComponent', () => {
     const env = new TestEnvironment();
     env.wait();
     when(mockTextDocService.userHasGeneralEditRight(anything())).thenReturn(false);
+    const selectProjectMessage = 'Please select the project you want to add the draft to';
+    const cannotEditMessage = 'You do not have permission to edit this project';
 
+    // The steps in SF-4004: try to continue with text that is not a project, which asks for a project
+    env.typeInProjectSelect('invalidProject');
+    env.nextButton(1).click();
+    env.wait();
+    expect(env.errorNotices).toContain(selectProjectMessage);
+
+    // Select a project the user cannot edit
     env.selectProject('paratext04');
     expect(env.component.canEditProject).toBe(false);
-    expect(env.errorNotices).toContain('You do not have permission to edit this project');
+    expect(env.errorNotices).toContain(cannotEditMessage);
     expect(env.nextButton(1).disabled).toBe(true);
 
+    // Typing text that is not a project again asks for a project straight away, as the user already tried to continue
     env.typeInProjectSelect('invalidProject');
     expect(env.component.selectedParatextProject).toBeUndefined();
     expect(env.component.projectSelectionForm.valid).toBe(false);
-    expect(env.errorNotices).not.toContain('You do not have permission to edit this project');
+    expect(env.errorNotices).not.toContain(cannotEditMessage);
+    expect(env.errorNotices).toContain(selectProjectMessage);
     expect(env.nextButton(1).disabled).toBe(false);
+    env.isStepVisible(1);
+    env.component.close();
+  }));
 
-    // Trying to continue asks the user to select a project
+  it('shows the select project message after clicking next once a typed project is no longer selected', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.wait();
+    when(mockTextDocService.userHasGeneralEditRight(anything())).thenReturn(false);
+
+    env.selectProject('paratext04');
+    env.typeInProjectSelect('invalidProject');
+    expect(env.errorNotices).not.toContain('Please select the project you want to add the draft to');
+
     env.nextButton(1).click();
     env.wait();
     expect(env.errorNotices).toContain('Please select the project you want to add the draft to');
     env.isStepVisible(1);
+    env.component.close();
+  }));
+
+  it('ignores a project that finishes loading after the project box was cleared', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.wait();
+    when(mockTextDocService.userHasGeneralEditRight(anything())).thenReturn(false);
+    let resolveProject: (() => void) | undefined;
+    when(mockProjectService.get(anything())).thenCall(
+      (id: string) =>
+        new Promise(resolve => {
+          resolveProject = () =>
+            resolve(TestBed.inject(TestRealtimeService).subscribe(SFProjectProfileDoc.COLLECTION, id));
+        })
+    );
+
+    // The user selects a project they cannot edit, then types before that project has loaded
+    env.selectProject('paratext04');
+    expect(resolveProject).toBeDefined();
+    env.typeInProjectSelect('invalidProject');
+    resolveProject!();
+    env.wait();
+
+    expect(env.component.projectSelectionForm.valid).toBe(false);
+    expect(env.component.selectedParatextProject).toBeUndefined();
+    expect(env.component.canEditProject).toBe(true);
+    expect(env.component.targetProjectDoc$.value).toBeUndefined();
+    expect(env.errorNotices).not.toContain('You do not have permission to edit this project');
     env.component.close();
   }));
 
