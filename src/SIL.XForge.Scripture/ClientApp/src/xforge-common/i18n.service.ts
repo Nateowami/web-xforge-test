@@ -4,7 +4,7 @@ import { HashMap, Translation, TranslocoConfig, TranslocoLoader, TranslocoServic
 import { Canon, VerseRef } from '@sillsdev/scripture';
 import { merge } from 'lodash-es';
 import { CookieService } from 'ngx-cookie-service';
-import { BehaviorSubject, Observable, of, zip } from 'rxjs';
+import { BehaviorSubject, firstValueFrom, Observable, of, zip } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { groupContiguousBookNumbers } from '../app/shared/scripture-range-display';
@@ -316,6 +316,14 @@ export class I18nService {
    */
   translateStatic(key: I18nKey, params: object = {}): string {
     return this.transloco.translate(key, params);
+  }
+
+  /**
+   * Returns a translation for the given I18nKey in the given locale, rather than in the current interface locale.
+   * The locale's translations are loaded first if they have not been already.
+   */
+  translateInLocale(locale: Locale, key: I18nKey, params: object = {}): Promise<string> {
+    return firstValueFrom(this.transloco.selectTranslate<string>(key, params, locale.canonicalTag));
   }
 
   translateAndInsertTags(key: I18nKey, params: object = {}): string {
