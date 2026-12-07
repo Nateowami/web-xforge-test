@@ -5,6 +5,7 @@ import { Location } from '@angular/common';
 import { DebugElement, NgZone } from '@angular/core';
 import { ComponentFixture, discardPeriodicTasks, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { MatDialog, MatDialogConfig, MatDialogRef } from '@angular/material/dialog';
+import { MatSelectChange } from '@angular/material/select';
 import { MatTooltipHarness } from '@angular/material/tooltip/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -104,6 +105,7 @@ import { DraftNotificationService } from '../draft-generation/draft-notification
 import { DraftOptionsService } from '../draft-generation/draft-options.service';
 import { DraftPreviewBooksComponent } from '../draft-generation/draft-preview-books/draft-preview-books.component';
 import { EditorDraftComponent } from './editor-draft/editor-draft.component';
+import { EditorHistoryService } from './editor-history/editor-history.service';
 import { HistoryRevisionFormatPipe } from './editor-history/history-chooser/history-revision-format.pipe';
 import { EditorComponent } from './editor.component';
 import { LynxInsightEditorObjectsComponent } from './lynx/insights/lynx-insight-editor-objects/lynx-insight-editor-objects.component';
@@ -4056,6 +4058,54 @@ describe('EditorComponent', () => {
         await tooltipHarness.show();
         expect(await tooltipHarness.getTooltipText()).toBe(targetProjectDoc.data?.name!);
         tooltipHarness.hide();
+        env.dispose();
+      }));
+
+      it('should show the date of the displayed draft revision in the draft tab tooltip', fakeAsync(() => {
+        const latestDraft = '2026-11-16T12:16:00Z';
+        const olderDraft = '2026-10-12T19:53:00Z';
+        const env = new TestEnvironment();
+        delete env.testProjectProfile.translateConfig.source;
+        env.setupProject();
+        when(mockedPermissionsService.canAccessDrafts(anything(), anything())).thenReturn(true);
+        when(mockedSFProjectService.hasDraft(anything(), anything(), anything())).thenReturn(true);
+        when(mockedDraftGenerationService.getLastCompletedBuild(anything())).thenReturn(
+          of({ additionalInfo: { dateFinished: latestDraft } } as BuildDto)
+        );
+        when(mockedDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), anything())).thenReturn(
+          of([
+            { source: 'Draft', timestamp: latestDraft },
+            { source: 'Draft', timestamp: olderDraft }
+          ])
+        );
+        when(
+          mockedDraftGenerationService.getGeneratedDraftBookDeltaOperations(
+            anything(),
+            anything(),
+            anything(),
+            anything()
+          )
+        ).thenReturn(of(new Map()));
+        // As when opening an older draft from the draft preview, which links to it by timestamp
+        when(mockedActivatedRoute.snapshot).thenReturn({
+          queryParams: { 'draft-active': 'true', 'draft-timestamp': olderDraft }
+        } as any);
+        env.routeWithParams({ projectId: 'project01', bookId: 'LUK', chapter: '1' });
+        env.wait();
+        env.wait();
+        const editorHistoryService = TestBed.inject(EditorHistoryService);
+
+        const draftTab = env.component.tabState.getTabGroup('source')?.tabs.find(tab => tab.type === 'draft');
+        expect(draftTab?.tooltip).toBe(`Draft - ${editorHistoryService.formatTimestamp(olderDraft, true)}`);
+
+        // Choosing another revision in the draft tab updates the tooltip too
+        const draftComponent: EditorDraftComponent = env.fixture.debugElement.query(
+          By.directive(EditorDraftComponent)
+        ).componentInstance;
+        draftComponent.onSelectionChanged({ value: { source: 'Draft', timestamp: latestDraft } } as MatSelectChange);
+        env.wait();
+        expect(draftTab?.tooltip).toBe(`Draft - ${editorHistoryService.formatTimestamp(latestDraft, true)}`);
+
         env.dispose();
       }));
     });
