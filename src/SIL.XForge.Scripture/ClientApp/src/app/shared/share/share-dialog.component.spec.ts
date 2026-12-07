@@ -1,6 +1,7 @@
 import { DebugElement, ErrorHandler } from '@angular/core';
 import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { MatDialog, MatDialogConfig, MatDialogRef } from '@angular/material/dialog';
+import { TranslocoTestingModule } from '@ngneat/transloco';
 import { Operation } from 'realtime-server/lib/esm/common/models/project-rights';
 import { createTestUser } from 'realtime-server/lib/esm/common/models/user-test-data';
 import { CheckingAnswerExport } from 'realtime-server/lib/esm/scriptureforge/models/checking-config';
@@ -9,6 +10,7 @@ import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-
 import { firstValueFrom } from 'rxjs';
 import { anything, instance, mock, verify, when } from 'ts-mockito';
 import { NAVIGATOR } from 'xforge-common/browser-globals';
+import { en } from 'xforge-common/i18n.service';
 import { Locale } from 'xforge-common/models/i18n-locale';
 import { UserDoc } from 'xforge-common/models/user-doc';
 import { NoticeService } from 'xforge-common/notice.service';
@@ -17,7 +19,7 @@ import { provideTestOnlineStatus } from 'xforge-common/test-online-status-provid
 import { TestOnlineStatusService } from 'xforge-common/test-online-status.service';
 import { provideTestRealtime } from 'xforge-common/test-realtime-providers';
 import { TestRealtimeService } from 'xforge-common/test-realtime.service';
-import { ChildViewContainerComponent, configureTestingModule, getTestTranslocoModule } from 'xforge-common/test-utils';
+import { ChildViewContainerComponent, configureTestingModule } from 'xforge-common/test-utils';
 import { UserService } from 'xforge-common/user.service';
 import { BrandingService } from '../../core/branding.service';
 import { SFProjectProfileDoc } from '../../core/models/sf-project-profile-doc';
@@ -34,6 +36,15 @@ const mockedUserService = mock(UserService);
 const mockedBrandingService = mock(BrandingService);
 const mockedErrorHandler = mock(ErrorHandler);
 
+// A second language, so tests can tell the invitation language apart from the interface language (English)
+const fr = {
+  share_control: {
+    share_title: 'FR title {{ projectName }} {{ siteName }}',
+    share_text_anyone: 'FR anyone {{ projectName }} {{ siteName }}',
+    share_text_single: 'FR single {{ projectName }} {{ siteName }}'
+  }
+};
+
 enum TestUsers {
   CommunityChecker = 'user01',
   Admin = 'user02',
@@ -42,7 +53,18 @@ enum TestUsers {
 
 describe('ShareDialogComponent', () => {
   configureTestingModule(() => ({
-    imports: [getTestTranslocoModule()],
+    imports: [
+      TranslocoTestingModule.forRoot({
+        langs: { en, fr },
+        translocoConfig: {
+          availableLangs: ['en', 'fr'],
+          reRenderOnLangChange: true,
+          fallbackLang: 'en',
+          defaultLang: 'en'
+        },
+        preloadLangs: true
+      })
+    ],
     providers: [
       provideTestOnlineStatus(),
       provideTestRealtime(SF_TYPE_REGISTRY),
@@ -176,6 +198,30 @@ describe('ShareDialogComponent', () => {
       text: "You've been invited to join the Share Project project on Scripture Forge.\nJust click the link below, choose how to log in, and you will be ready to start."
     };
     expect(env.shareData).toEqual(expectedShareData);
+  }));
+
+  it('writes the shared invitation in the invitation language, not the interface language', fakeAsync(() => {
+    env = new TestEnvironment({ projectId: 'project123' });
+    env.component.setLocale(env.frenchLocale);
+    env.shareButton.click();
+    env.wait();
+    expect(env.shareData).toEqual({
+      title: 'FR title Share Project Scripture Forge',
+      url: 'https://scriptureforge.org/join/linkSharing01/fr',
+      text: 'FR anyone Share Project Scripture Forge'
+    });
+    expect(env.fetchElement('h1').textContent).toContain('Share Share Project');
+  }));
+
+  it('writes a recipient-only invitation in the invitation language', fakeAsync(() => {
+    env = new TestEnvironment({ userId: TestUsers.Admin });
+    env.component.setLinkType(ShareLinkType.Recipient);
+    env.component.setLocale(env.frenchLocale);
+    env.wait();
+    env.shareButton.click();
+    env.wait();
+    expect(env.shareData?.title).toEqual('FR title Share Project Scripture Forge');
+    expect(env.shareData?.text).toEqual('FR single Share Project Scripture Forge');
   }));
 
   it('has no language selected by default', fakeAsync(() => {
@@ -400,6 +446,7 @@ class TestEnvironment {
     OnlineStatusService
   ) as TestOnlineStatusService;
   readonly locale: Locale;
+  readonly frenchLocale: Locale;
   private _clipboardText?: string;
   private _shareData?: ShareData;
   private share = (shareData?: ShareData | undefined): Promise<void> => {
@@ -437,6 +484,9 @@ class TestEnvironment {
     const locale = mock<Locale>();
     when(locale.canonicalTag).thenReturn('en');
     this.locale = instance(locale);
+    const frenchLocale = mock<Locale>();
+    when(frenchLocale.canonicalTag).thenReturn('fr');
+    this.frenchLocale = instance(frenchLocale);
     if (shareAPIEnabled) {
       when(mockedNavigator.share).thenReturn(this.share);
     } else {
