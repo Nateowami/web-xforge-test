@@ -19,6 +19,7 @@ import { DialogService } from 'xforge-common/dialog.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { ExternalUrlService } from 'xforge-common/external-url.service';
 import { I18nService } from 'xforge-common/i18n.service';
+import { Locale } from 'xforge-common/models/i18n-locale';
 import { NoticeService } from 'xforge-common/notice.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { provideTestOnlineStatus } from 'xforge-common/test-online-status-providers';
@@ -62,6 +63,7 @@ describe('EditorDraftComponent', () => {
   let testOnlineStatus: TestOnlineStatusService;
   const buildProgress$ = new BehaviorSubject<BuildDto | undefined>(undefined);
   let buildNotification$: Subject<unknown>;
+  let locale$: BehaviorSubject<Locale>;
 
   configureTestingModule(() => ({
     imports: [
@@ -116,6 +118,8 @@ describe('EditorDraftComponent', () => {
     when(mockSFProjectService.hasDraft(anything())).thenReturn(true);
     when(mockSFProjectService.hasDraft(anything(), anything(), anything(), anything())).thenReturn(true);
     buildNotification$ = new Subject<unknown>();
+    locale$ = new BehaviorSubject<Locale>(I18nService.getLocale('en')!);
+    when(mockI18nService.locale$).thenReturn(locale$);
     when(mockProjectNotificationService.buildProgress$('targetProjectId')).thenReturn(buildNotification$);
     when(mockDraftNotificationService.draftApplyProgress$('targetProjectId')).thenReturn(NEVER);
 
@@ -474,6 +478,31 @@ describe('EditorDraftComponent', () => {
     tick(EDITOR_READY_TIMEOUT);
 
     expect(emitted).toEqual([draftHistory[1], draftHistory[0]]);
+    flush();
+  }));
+
+  it('should emit the displayed revision again when the locale changes', fakeAsync(() => {
+    const testProjectDoc: SFProjectProfileDoc = {
+      data: createTestProjectProfile()
+    } as SFProjectProfileDoc;
+    when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), anything())).thenReturn(
+      of(draftHistory)
+    );
+    when(mockActivatedProjectService.changes$).thenReturn(of(testProjectDoc));
+    spyOn<any>(component, 'getTargetOps').and.returnValue(of(targetDelta.ops!));
+    const emitted: Revision[] = [];
+    component.revisionSelect.subscribe(revision => emitted.push(revision));
+    fixture.componentInstance.timestamp = new Date(draftHistory[1].timestamp);
+
+    fixture.detectChanges();
+    tick(EDITOR_READY_TIMEOUT);
+    expect(emitted).toEqual([draftHistory[1]]);
+
+    // SUT
+    locale$.next(I18nService.getLocale('es')!);
+    tick();
+
+    expect(emitted).toEqual([draftHistory[1], draftHistory[1]]);
     flush();
   }));
 
