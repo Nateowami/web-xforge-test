@@ -318,12 +318,29 @@ export class I18nService {
     return this.transloco.translate(key, params);
   }
 
+  /** Whether the translations for the given locale have been loaded, so translateInLocale() can use them. */
+  isLocaleLoaded(locale: Locale): boolean {
+    return Object.keys(this.transloco.getTranslation(locale.canonicalTag)).length > 0;
+  }
+
+  /**
+   * Loads the translations for the given locale, if they have not been already. Never rejects: if loading fails,
+   * translateInLocale() falls back to English.
+   */
+  async loadLocale(locale: Locale): Promise<void> {
+    try {
+      await firstValueFrom(this.transloco.load(locale.canonicalTag), { defaultValue: undefined });
+    } catch {
+      // Nothing to do: translations that could not be loaded fall back to English, which is always loaded
+    }
+  }
+
   /**
    * Returns a translation for the given I18nKey in the given locale, rather than in the current interface locale.
-   * The locale's translations are loaded first if they have not been already.
+   * The locale's translations should be loaded first (see loadLocale()), or the English translation is returned.
    */
-  translateInLocale(locale: Locale, key: I18nKey, params: object = {}): Promise<string> {
-    return firstValueFrom(this.transloco.selectTranslate<string>(key, params, locale.canonicalTag));
+  translateInLocale(locale: Locale, key: I18nKey, params: object = {}): string {
+    return this.transloco.translate(key, params, locale.canonicalTag);
   }
 
   translateAndInsertTags(key: I18nKey, params: object = {}): string {

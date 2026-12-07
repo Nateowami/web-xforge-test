@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoService } from '@ngneat/transloco';
 import { VerseRef } from '@sillsdev/scripture';
 import { CookieService } from 'ngx-cookie-service';
-import { of } from 'rxjs';
+import { EMPTY, of, throwError } from 'rxjs';
 import { anything, deepEqual, instance, mock, verify, when } from 'ts-mockito';
 import { configureTestingModule } from 'xforge-common/test-utils';
 import { DOCUMENT } from './browser-globals';
@@ -176,6 +176,39 @@ describe('I18nService', () => {
     service.setLocale('ar');
     // Expect right-to-left mark before chapter num, ':', and '-' characters
     expect(service.localizeReference(new VerseRef('GEN 1:2-3'))).toBe('Genesis \u200F1\u200F:2\u200F-3');
+  });
+
+  it('should translate in a given locale rather than the interface locale', () => {
+    when(mockedTranslocoService.getActiveLang()).thenReturn('en');
+    when(mockedTranslocoService.translate<string>('app.settings', deepEqual({ name: 'x' }), 'fr')).thenReturn(
+      'Paramètres x'
+    );
+    const service = getI18nService();
+    expect(service.translateInLocale(I18nService.getLocale('fr')!, 'app.settings', { name: 'x' })).toEqual(
+      'Paramètres x'
+    );
+  });
+
+  it('should load the translations of a given locale', async () => {
+    const french = I18nService.getLocale('fr')!;
+    when(mockedTranslocoService.getTranslation('fr')).thenReturn({});
+    when(mockedTranslocoService.load('fr')).thenReturn(of({ 'app.settings': 'Paramètres' }));
+    const service = getI18nService();
+    expect(service.isLocaleLoaded(french)).toBe(false);
+    await service.loadLocale(french);
+    verify(mockedTranslocoService.load('fr')).once();
+
+    when(mockedTranslocoService.getTranslation('fr')).thenReturn({ 'app.settings': 'Paramètres' });
+    expect(service.isLocaleLoaded(french)).toBe(true);
+  });
+
+  it('should not reject when the translations of a locale fail to load', async () => {
+    when(mockedTranslocoService.load('fr')).thenReturn(throwError(() => new Error('offline')));
+    const service = getI18nService();
+    await expectAsync(service.loadLocale(I18nService.getLocale('fr')!)).toBeResolved();
+    // Transloco completes without a value when the language fails but English (the fallback) is already loaded
+    when(mockedTranslocoService.load('fr')).thenReturn(EMPTY);
+    await expectAsync(service.loadLocale(I18nService.getLocale('fr')!)).toBeResolved();
   });
 
   describe('getLanguageDisplayName', () => {
