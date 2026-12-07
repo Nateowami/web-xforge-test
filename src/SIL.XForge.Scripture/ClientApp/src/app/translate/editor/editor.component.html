@@ -274,6 +274,7 @@
                   [fontSize]="fontSize"
                   [timestamp]="draftTimestamp"
                   (applyInProgress)="isApplyDraftInProgress = $event"
+                  (revisionSelect)="onDraftTabRevisionSelect(tab, $event)"
                 >
                 </app-editor-draft>
               }
