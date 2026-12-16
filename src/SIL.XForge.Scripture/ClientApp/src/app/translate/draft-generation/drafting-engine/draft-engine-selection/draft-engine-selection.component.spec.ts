@@ -125,6 +125,8 @@ describe('DraftEngineSelectionComponent', () => {
     env.fixture.detectChanges();
 
     expect(env.offlineNotice).not.toBeNull();
+    // Styled as an error, like the other notices that block an action while offline
+    expect(env.offlineNotice!.classList).toContain('error');
     expect(env.saveButton.disabled).toBeTrue();
     await env.component.save();
     tick();
