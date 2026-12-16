@@ -46,6 +46,11 @@
 
 .partial-book-drafting-table {
   display: inline-grid;
+  // On a narrow screen the book name column and a full-width chapter input don't fit side by side. Keep the table
+  // within the page and let the input column give up width instead of running off the right edge. The input column
+  // still grows to fit its content (the input or a long error message) when there is room.
+  max-width: 100%;
+  grid-template-columns: auto minmax(0, max-content);
   gap: 16px;
   align-items: baseline;
   .book-name {
@@ -87,6 +92,7 @@ app-copyright-banner {
 .chapter-input {
   @include mat.form-field-density(-5);
   width: 15em;
+  max-width: 100%;
 }
 
 .chapter-error {
