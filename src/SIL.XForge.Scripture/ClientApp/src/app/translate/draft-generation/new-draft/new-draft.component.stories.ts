@@ -1,7 +1,7 @@
 import { ErrorHandler } from '@angular/core';
 import { Router } from '@angular/router';
 import { Canon } from '@sillsdev/scripture';
-import { Meta, StoryObj } from '@storybook/angular';
+import { componentWrapperDecorator, Meta, StoryObj } from '@storybook/angular';
 import userEvent from '@testing-library/user-event';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
@@ -461,6 +461,23 @@ export const SelectChaptersToDraft: Story = {
     await userEvent.type(input, '51-60'); // GEN only has 50 chapters in the source
     await userEvent.tab(); // blur triggers validation
     await waitFor(() => expect(canvasElement.querySelector('.chapter-error')).not.toBeNull());
+  }
+};
+
+/** SelectChaptersToDraft at phone width. The chapter table must shrink to fit rather than push the chapter input past
+ * the right edge of the screen (SF-4024). */
+export const SelectChaptersToDraftOnMobile: Story = {
+  // The screenshot script and the test runner render every story in a 1280px-wide page, so the viewport global alone
+  // would not narrow this layout. A fixed-width wrapper does, wherever the story is rendered. 300px is the content
+  // width the app leaves on a 320px phone; "Genesis" plus the full-width input needs 314px, so it overflows unfixed.
+  decorators: [componentWrapperDecorator(story => `<div class="phone-width" style="width: 300px">${story}</div>`)],
+  globals: { viewport: { value: 'mobile1' } },
+  play: async context => {
+    await SelectChaptersToDraft.play!(context);
+    const { canvasElement } = context;
+    const container: DOMRect = canvasElement.querySelector('.phone-width')!.getBoundingClientRect();
+    const table: DOMRect = canvasElement.querySelector('.partial-book-drafting-table')!.getBoundingClientRect();
+    expect(table.right).toBeLessThanOrEqual(container.right);
   }
 };
 
