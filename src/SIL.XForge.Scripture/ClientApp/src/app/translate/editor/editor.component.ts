@@ -46,6 +46,7 @@ import {
 import { ParatextUserProfile } from 'realtime-server/lib/esm/scriptureforge/models/paratext-user-profile';
 import { SF_PROJECT_RIGHTS, SFProjectDomain } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-rights';
 import { isParatextRole, SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
+import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { TextAnchor } from 'realtime-server/lib/esm/scriptureforge/models/text-anchor';
 import { TextType } from 'realtime-server/lib/esm/scriptureforge/models/text-data';
 import { Chapter, TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
@@ -402,7 +403,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     // Navigate straight to the chapter the user last viewed in the book. A route without a chapter would also open it
     // (see loadProjectUserConfig), but ResumeBaseService would then record chapter 1 as the user's location, and the
     // Translate link in the navigation menu would lead there.
-    const lastChapter: number | undefined = this.projectUserConfigDoc?.lastChapterNum(book);
+    const lastChapter: number | undefined = this.rememberedChapter(book);
     void this.router.navigate([
       'projects',
       this.projectId,
@@ -1770,8 +1771,8 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
       chapterFromUrl ?? this.projectDoc?.data?.texts.find(t => t.bookNum === bookNum)?.chapters[0].number ?? 1;
 
     // Without a chapter in the route, return to the chapter the user last viewed in this book
-    const lastChapter: number | undefined = this.projectUserConfigDoc?.lastChapterNum(bookNum);
-    if (chapterFromUrl == null && lastChapter != null && this.chapters.includes(lastChapter)) {
+    const lastChapter: number | undefined = chapterFromUrl == null ? this.rememberedChapter(bookNum) : undefined;
+    if (lastChapter != null && this.chapters.includes(lastChapter)) {
       chapter = lastChapter;
     }
 
@@ -1787,6 +1788,17 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     this.toggleNoteThreadVerses(true);
     await this.updateDraftTabVisibility();
     await this.updateBiblicalTermsTabVisibility();
+  }
+
+  /** The chapter the user last viewed in the given book, if known. */
+  private rememberedChapter(bookNum: number): number | undefined {
+    const config: SFProjectUserConfig | undefined = this.projectUserConfigDoc?.data;
+    // The user's current location wins for its own book, as it did before chapters were remembered per book. Users
+    // whose per-book map is still empty therefore keep that behaviour.
+    if (config?.selectedBookNum === bookNum && config.selectedChapterNum != null) {
+      return config.selectedChapterNum;
+    }
+    return this.projectUserConfigDoc?.lastChapterNum(bookNum);
   }
 
   /**
