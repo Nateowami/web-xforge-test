@@ -250,6 +250,12 @@ export class LynxInsightEditorObjectsComponent implements OnChanges, OnInit, OnD
       return;
     }
 
+    // An insight selected in the insights panel opens its overlay once the chapter's insights are rendered.
+    // Until then, a cursor left in the editor (the panel click does not move it) must not replace that insight.
+    if (this.insightState.isActionOverlayActive()) {
+      return;
+    }
+
     const ids = insights
       .filter(insight => selection?.length === 0 && overlaps(insight.range, selection))
       .map(insight => insight.id);
