@@ -542,6 +542,43 @@ describe('TextComponent', () => {
     TestEnvironment.waitForPresenceTimer();
   }));
 
+  it('keeps the cursor in its blank segment when a note is embedded in that segment', fakeAsync(() => {
+    const chapterNum = 2;
+    const textDocOps: RichText.DeltaOperation[] = [
+      { insert: { chapter: { number: chapterNum.toString(), style: 'c' } } },
+      { insert: { blank: true }, attributes: { segment: 'p_1' } },
+      { insert: { verse: { number: '1', style: 'v' } } },
+      { insert: { blank: true }, attributes: { segment: `verse_${chapterNum}_1` } },
+      { insert: { verse: { number: '2', style: 'v' } } },
+      { insert: { blank: true }, attributes: { segment: `verse_${chapterNum}_2` } },
+      { insert: { verse: { number: '3', style: 'v' } } },
+      { insert: { blank: true }, attributes: { segment: `verse_${chapterNum}_3` } },
+      { insert: '\n', attributes: { para: { style: 'p' } } }
+    ];
+    const env = new TestEnvironment({ chapterNum, textDoc: textDocOps });
+    env.component.highlightSegment = true;
+    env.waitForEditor();
+
+    env.component.editor!.focus();
+    env.component.editor!.setSelection(env.component.getSegmentRange('verse_2_2')!.index, 0, 'user');
+    tick();
+    env.fixture.detectChanges();
+    expect(env.component.segmentRef).toEqual('verse_2_2');
+    const cursorIndex: number = env.component.editor!.getSelection()!.index;
+
+    env.embedThreadAt('MAT 2:2', { start: 0, length: 0 });
+    tick();
+    env.fixture.detectChanges();
+
+    const selection: QuillRange | null = env.component.editor!.getSelection();
+    expect(selection?.index).toEqual(cursorIndex + 1);
+    expect(env.component.segmentRef).toEqual('verse_2_2');
+    expect(env.isSegmentHighlighted(2, 2)).toBe(true);
+    expect(env.isSegmentHighlighted(2, 3)).toBe(false);
+
+    TestEnvironment.waitForPresenceTimer();
+  }));
+
   it('pastes text with proper attributes', fakeAsync(() => {
     const env = new TestEnvironment();
     env.fixture.detectChanges();
