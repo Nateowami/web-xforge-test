@@ -470,14 +470,6 @@ export class DraftImportWizardComponent implements OnInit {
     }
   }
 
-  /**
-   * Typing in the project box after a project was chosen leaves no project selected, but the project select only emits
-   * `projectSelect` for actual selections. Treat it as a cleared selection so notices about the previous project go.
-   */
-  projectInputChanged(paratextId: string | undefined): void {
-    if (paratextId == null) void this.projectSelected(undefined);
-  }
-
   async projectSelected(paratextId: string | undefined): Promise<void> {
     const selection = ++this.projectSelectionCount;
     if (paratextId == null) {
