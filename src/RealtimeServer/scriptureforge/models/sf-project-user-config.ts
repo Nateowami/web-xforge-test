@@ -15,6 +15,11 @@ export interface SFProjectUserConfig extends ProjectData {
   selectedQuestionRef?: string;
   selectedBookNum?: number;
   selectedChapterNum?: number;
+  /**
+   * The chapter the user last viewed in the Translate editor in each book, keyed by book number, so that choosing a
+   * book again returns to that chapter.
+   */
+  lastChapterNumByBook?: { [bookNum: string]: number };
   selectedBiblicalTermsCategory?: string;
   selectedBiblicalTermsFilter?: string;
   isTargetTextRight: boolean;
