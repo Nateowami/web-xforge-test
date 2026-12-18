@@ -26,8 +26,7 @@ import { DialogService } from './dialog.service';
 import { ErrorReportingService } from './error-reporting.service';
 import { LocalSettingsService } from './local-settings.service';
 import { LocationService } from './location.service';
-import { FileOfflineData } from './models/file-offline-data';
-import { RealtimeOfflineData } from './models/realtime-offline-data';
+import { hasUnsentOfflineChanges } from './offline-changes';
 import { OfflineStore } from './offline-store';
 import { OnlineStatusService } from './online-status.service';
 import { SharedbRealtimeRemoteStore } from './sharedb-realtime-remote-store';
@@ -299,31 +298,10 @@ export class AuthService {
     }
   }
 
-  /**
-   * Checks the offline store for changes that have not yet been sent to the server, which would be lost when the offline
-   * store is deleted on log out. Pending ops are written to the offline store as soon as they are submitted, so this
-   * includes changes to docs that are not currently loaded. If the offline store cannot be read, this returns true so
-   * that the user is warned but can still log out.
-   */
+  /** If the offline store cannot be read, this returns true so that the user is warned but can still log out. */
   private async hasUnsavedChanges(): Promise<boolean> {
     try {
-      for (const docType of this.typeRegistry.docTypes) {
-        // A doc with no version was created locally and the server has not yet acknowledged its creation
-        const hasUnsavedDoc: boolean = await this.offlineStore.some<RealtimeOfflineData>(
-          docType.COLLECTION,
-          doc => doc.v == null || doc.pendingOps?.length > 0
-        );
-        if (hasUnsavedDoc) return true;
-      }
-      for (const fileType of this.typeRegistry.fileTypes) {
-        // These are the uploads and deletions that FileService will send to the server when it comes back online
-        const hasUnsavedFile: boolean = await this.offlineStore.some<FileOfflineData>(
-          fileType,
-          file => file.projectRef != null && (file.deleteRef != null || file.onlineUrl == null)
-        );
-        if (hasUnsavedFile) return true;
-      }
-      return false;
+      return await hasUnsentOfflineChanges(this.offlineStore, this.typeRegistry);
     } catch (error) {
       this.reportingService.silentError(
         'Unable to check the offline store for unsaved changes on log out',
