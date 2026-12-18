@@ -572,10 +572,50 @@ describe('TextComponent', () => {
 
     const selection: QuillRange | null = env.component.editor!.getSelection();
     expect(selection?.index).toEqual(cursorIndex + 1);
+    expect(selection?.length).toEqual(0);
     expect(env.component.segmentRef).toEqual('verse_2_2');
     expect(env.isSegmentHighlighted(2, 2)).toBe(true);
     expect(env.isSegmentHighlighted(2, 3)).toBe(false);
 
+    TestEnvironment.waitForPresenceTimer();
+  }));
+
+  it('lets a change made while a note is embedded move the cursor as usual', fakeAsync(() => {
+    const chapterNum = 2;
+    const textDocOps: RichText.DeltaOperation[] = [
+      { insert: { chapter: { number: chapterNum.toString(), style: 'c' } } },
+      { insert: { blank: true }, attributes: { segment: 'p_1' } },
+      { insert: { verse: { number: '1', style: 'v' } } },
+      { insert: { blank: true }, attributes: { segment: `verse_${chapterNum}_1` } },
+      { insert: { verse: { number: '2', style: 'v' } } },
+      { insert: { blank: true }, attributes: { segment: `verse_${chapterNum}_2` } },
+      { insert: { verse: { number: '3', style: 'v' } } },
+      { insert: { blank: true }, attributes: { segment: `verse_${chapterNum}_3` } },
+      { insert: '\n', attributes: { para: { style: 'p' } } }
+    ];
+    const env = new TestEnvironment({ chapterNum, textDoc: textDocOps });
+    env.waitForEditor();
+
+    const editor: Quill = env.component.editor!;
+    editor.focus();
+    editor.setSelection(env.component.getSegmentRange('verse_2_2')!.index, 0, 'user');
+    tick();
+    env.fixture.detectChanges();
+    const cursorIndex: number = editor.getSelection()!.index;
+
+    // A 'text-change' listener that inserts text ahead of the cursor while the note icon's change is being handled.
+    // It is silent so the component does not react to it, which is why the selection is checked straight away: the
+    // view model does not know about the text, and the next update would move the cursor again.
+    const chapterStart: number = env.component.getSegmentRange('p_1')!.index;
+    editor.once('text-change', () => editor.insertText(chapterStart, 'a', 'silent'));
+    env.embedThreadAt('MAT 2:1', { start: 0, length: 0 });
+
+    // One index for the note icon and one for the inserted text
+    const selection: QuillRange | null = editor.getSelection();
+    expect(selection?.index).toEqual(cursorIndex + 2);
+    expect(selection?.length).toEqual(0);
+
+    tick();
     TestEnvironment.waitForPresenceTimer();
   }));
 
