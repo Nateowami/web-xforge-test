@@ -79,6 +79,7 @@ import { RealtimeQuery } from 'xforge-common/models/realtime-query';
 import { UserDoc } from 'xforge-common/models/user-doc';
 import { NoticeService } from 'xforge-common/notice.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
+import { ScopedDialogService } from 'xforge-common/scoped-dialog.service';
 import { UserService } from 'xforge-common/user.service';
 import { filterNullish, quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { browserLinks, getLinkHTML, isBlink, issuesEmailTemplate, objectId } from 'xforge-common/utils';
@@ -209,7 +210,9 @@ const UNSUPPORTED_LANGUAGE_CODES = [
     TabStateService<EditorTabGroupType, EditorTabInfo>,
     { provide: TabFactoryService, useClass: EditorTabFactoryService },
     { provide: TabMenuService, useClass: EditorTabMenuService },
-    { provide: TabAddRequestService, useClass: EditorTabAddRequestService }
+    { provide: TabAddRequestService, useClass: EditorTabAddRequestService },
+    // Close the dialogs opened in the editor when it is destroyed, so that none stay open over the next page
+    { provide: DialogService, useClass: ScopedDialogService }
   ],
   imports: [
     AsyncPipe,
@@ -273,8 +276,6 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
   private readonly sourceWordTokenizer: RangeTokenizer;
   private readonly targetWordTokenizer: RangeTokenizer;
   private bottomSheetRef?: MatBottomSheetRef;
-  /** Dialogs opened by the editor that are not closed yet. */
-  private readonly openDialogRefs = new Set<MatDialogRef<unknown>>();
   private currentUserDoc?: UserDoc;
   projectDoc?: SFProjectProfileDoc;
   private projectUserConfigDoc?: SFProjectUserConfigDoc;
@@ -880,10 +881,6 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     this.metricsSession?.dispose();
     this.onTargetDeleteSub?.unsubscribe();
     this.bottomSheet?.dismiss();
-    // Router navigation does not trigger MatDialog's closeOnNavigation, so close the editor's dialogs when it is left
-    for (const dialogRef of this.openDialogRefs) {
-      dialogRef.close();
-    }
     this.resizeObserver?.disconnect();
     this.noteThreadQuery?.dispose();
   }
@@ -1639,6 +1636,8 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
 
     this.onTargetDeleteSub = textDoc.delete$.subscribe(() => {
       void this.dialogService.message(this.i18n.translate('editor.text_has_been_deleted')).then(() => {
+        // The message is also closed when the editor is left some other way, such as the project being deleted
+        if (this.destroyRef.destroyed) return;
         void this.router.navigateByUrl('/projects/' + this.projectDoc!.id + '/translate', { replaceUrl: true });
       });
     });
@@ -1800,8 +1799,6 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     const selection: Range | null | undefined = this.target?.editor?.getSelection();
     const targetScrollTop: number | undefined = this.targetScrollContainer?.scrollTop;
     const dialogRef: MatDialogRef<T, R> = this.dialogService.openMatDialog(component, dialogConfig);
-    this.openDialogRefs.add(dialogRef);
-    dialogRef.afterClosed().subscribe(() => this.openDialogRefs.delete(dialogRef));
 
     if (selection == null || !this.canEdit) {
       return dialogRef;
