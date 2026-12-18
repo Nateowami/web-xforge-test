@@ -8,7 +8,6 @@ import {
   OnChanges,
   OnInit,
   Output,
-  SimpleChanges,
   ViewChild
 } from '@angular/core';
 import { MatProgressBar } from '@angular/material/progress-bar';
@@ -24,6 +23,7 @@ import { Revision } from '../../../core/paratext.service';
 import { SFProjectService } from '../../../core/sf-project.service';
 import { NoticeComponent } from '../../../shared/notice/notice.component';
 import { TextComponent } from '../../../shared/text/text.component';
+import { RevisionState } from '../tabs/editor-tabs.types';
 import { EditorHistoryService } from './editor-history.service';
 import { HistoryChooserComponent, RevisionSelectEvent } from './history-chooser/history-chooser.component';
 @Component({
@@ -54,8 +54,8 @@ export class EditorHistoryComponent implements OnChanges, OnInit, AfterViewInit 
   @Input() isRightToLeft!: boolean;
   @Input() fontSize?: string;
   @Input() diffText?: TextComponent;
-  /** The timestamp of the revision to show when the history is first loaded, instead of the latest revision. */
-  @Input() initialRevisionTimestamp?: string;
+  /** Passed to the history chooser, which remembers the selected revision in it. */
+  @Input() revisionState: RevisionState = {};
   @Output() revisionSelect = new EventEmitter<Revision | undefined>();
 
   @ViewChild(HistoryChooserComponent) historyChooser?: HistoryChooserComponent;
@@ -73,12 +73,7 @@ export class EditorHistoryComponent implements OnChanges, OnInit, AfterViewInit 
     private readonly projectService: SFProjectService
   ) {}
 
-  ngOnChanges(changes: SimpleChanges): void {
-    // The initial revision is only used on the first load, so a change to it does not change the loaded revision
-    if (changes.initialRevisionTimestamp != null && Object.keys(changes).length === 1) {
-      return;
-    }
-
+  ngOnChanges(): void {
     // Clear any loaded revision if chapter changes
     this.loadedRevision = undefined;
 
