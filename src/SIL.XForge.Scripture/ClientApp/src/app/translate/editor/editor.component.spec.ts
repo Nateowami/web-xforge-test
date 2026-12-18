@@ -233,7 +233,6 @@ describe('EditorComponent', () => {
     env.setProjectUserConfig({
       selectedBookNum: 40,
       selectedChapterNum: 2,
-      lastChapterNumByBook: { 40: 2 },
       selectedSegment: 'verse_2_1',
       selectedSegmentChecksum: 12345
     });
@@ -369,6 +368,17 @@ describe('EditorComponent', () => {
     env.dispose();
   }));
 
+  it('prefers the current location over the remembered chapter when the route has no chapter', fakeAsync(() => {
+    const env = new TestEnvironment();
+    // The user moved to Luke 3 outside the editor (e.g. in Community Checking) after viewing Luke 2 in the editor
+    env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 3, lastChapterNumByBook: { 42: 2 } });
+    env.routeWithParams({ projectId: 'project01', bookId: 'LUK' });
+    env.wait();
+    expect(env.component.chapter).toBe(3);
+    expect(env.getProjectUserConfigDoc().data!.lastChapterNumByBook).toEqual({ 42: 3 });
+    env.dispose();
+  }));
+
   describe('Show editor tabs in single pane setting', () => {
     it('shows the source tab if showEditorTabsInSinglePane is undefined', fakeAsync(() => {
       const navigationParams: Params = { projectId: 'project01', bookId: 'MRK' };
@@ -426,12 +436,7 @@ describe('EditorComponent', () => {
 
     it('start with previously selected segment', fakeAsync(() => {
       const env = new TestEnvironment();
-      env.setProjectUserConfig({
-        selectedBookNum: 40,
-        selectedChapterNum: 2,
-        lastChapterNumByBook: { 40: 2 },
-        selectedSegment: 'verse_2_1'
-      });
+      env.setProjectUserConfig({ selectedBookNum: 40, selectedChapterNum: 2, selectedSegment: 'verse_2_1' });
       env.wait();
       expect(env.bookName).toEqual('Matthew');
       expect(env.component.chapter).toBe(2);
@@ -739,7 +744,7 @@ describe('EditorComponent', () => {
     it('user can edit a chapter with permission', fakeAsync(() => {
       const env = new TestEnvironment();
       env.setCurrentUser('user03');
-      env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 2, lastChapterNumByBook: { 42: 2 } });
+      env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 2 });
       env.routeWithParams({ projectId: 'project01', bookId: 'LUK' });
       env.wait();
       expect(env.bookName).toEqual('Luke');
@@ -1144,7 +1149,7 @@ describe('EditorComponent', () => {
     it('prevents editing and informs user when text doc is corrupted', fakeAsync(() => {
       const env = new TestEnvironment();
       env.setupProject();
-      env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 3, lastChapterNumByBook: { 42: 3 } });
+      env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 3 });
       env.routeWithParams({ projectId: 'project01', bookId: 'LUK' });
       env.wait();
       expect(env.component.hasEditRight).toBe(true);
@@ -4166,7 +4171,7 @@ describe('EditorComponent', () => {
           }
         });
         env.setCurrentUser('user03');
-        env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 2, lastChapterNumByBook: { 42: 2 } });
+        env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 2 });
         env.routeWithParams({ projectId: 'project01', bookId: 'LUK' });
         env.wait();
 
@@ -4190,7 +4195,7 @@ describe('EditorComponent', () => {
           }
         });
         env.setCurrentUser('user03');
-        env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 2, lastChapterNumByBook: { 42: 2 } });
+        env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 2 });
         env.routeWithParams({ projectId: 'project01', bookId: 'LUK' });
         env.wait();
 
@@ -4219,7 +4224,6 @@ describe('EditorComponent', () => {
         env.setProjectUserConfig({
           selectedBookNum: 42,
           selectedChapterNum: 2,
-          lastChapterNumByBook: { 42: 2 },
           lynxInsightState: {
             autoCorrectionsEnabled: true,
             assessmentsEnabled: true
@@ -4251,7 +4255,6 @@ describe('EditorComponent', () => {
         env.setProjectUserConfig({
           selectedBookNum: 42,
           selectedChapterNum: 2,
-          lastChapterNumByBook: { 42: 2 },
           lynxInsightState: {
             autoCorrectionsEnabled: false,
             assessmentsEnabled: false
@@ -4283,7 +4286,6 @@ describe('EditorComponent', () => {
         env.setProjectUserConfig({
           selectedBookNum: 42,
           selectedChapterNum: 2,
-          lastChapterNumByBook: { 42: 2 },
           lynxInsightState: {
             autoCorrectionsEnabled: true,
             assessmentsEnabled: true
@@ -4315,7 +4317,6 @@ describe('EditorComponent', () => {
         env.setProjectUserConfig({
           selectedBookNum: 42,
           selectedChapterNum: 2,
-          lastChapterNumByBook: { 42: 2 },
           lynxInsightState: {
             autoCorrectionsEnabled: false,
             assessmentsEnabled: true
@@ -4347,7 +4348,6 @@ describe('EditorComponent', () => {
         env.setProjectUserConfig({
           selectedBookNum: 42,
           selectedChapterNum: 2,
-          lastChapterNumByBook: { 42: 2 },
           lynxInsightState: {
             autoCorrectionsEnabled: true,
             assessmentsEnabled: false
