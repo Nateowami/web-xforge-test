@@ -279,12 +279,15 @@ describe('TextComponent', () => {
     when(mockedProjectService.getProfile(anything())).thenReturn(new Promise<SFProjectProfileDoc>(() => {}));
     env.hostComponent.id = env.matTextDocId;
     env.fixture.detectChanges();
+    let loadedCount = 0;
+    env.component.loaded.subscribe(() => loadedCount++);
     resolveFirstProfile(env.realtimeService.subscribe(SFProjectProfileDoc.COLLECTION, 'project01'));
     flushMicrotasks();
 
     // The first check's result is for a chapter the user has left, so it must not replace 'loading' with "This chapter
-    // does not exist".
+    // does not exist", nor report that the text has loaded.
     expect(env.component.placeholder).toEqual('text.loading');
+    expect(loadedCount).toBe(0);
     discardPeriodicTasks();
   }));
 
@@ -1677,64 +1680,33 @@ describe('TextComponent', () => {
     expect(wasLoaded).toBeUndefined();
   }));
 
-  it('knows if project has book with chapter', fakeAsync(() => {
+  it('shows the text when the project has the book and chapter', fakeAsync(() => {
     const env: TestEnvironment = new TestEnvironment();
     env.fixture.detectChanges();
     env.id = new TextDocId('project01', 40, 1);
-    tick();
-    env.fixture.detectChanges();
+    env.waitForEditor();
 
-    let result: boolean | undefined;
-    env.component.projectHasText().then(res => {
-      result = res;
-    });
-    tick();
-    expect(result).toBe(true);
+    expect(env.component.contentShowing).toBe(true);
   }));
 
-  it('knows if project does not have chapter', fakeAsync(() => {
+  it('says the chapter does not exist when the project has the book but not the chapter', fakeAsync(() => {
     const env: TestEnvironment = new TestEnvironment();
     env.fixture.detectChanges();
     env.id = new TextDocId('project01', 40, 99); // Non-existent chapter
-    tick();
-    env.fixture.detectChanges();
+    env.waitForEditor();
 
-    let result: boolean | undefined;
-    env.component.projectHasText().then(res => {
-      result = res;
-    });
-    tick();
-
-    expect(result).toBe(false);
+    expect(env.component.contentShowing).toBe(false);
+    expect(env.component.placeholder).toEqual('text.chapter_does_not_exist');
   }));
 
-  it('knows if project does not have book', fakeAsync(() => {
+  it('says the book does not exist when the project does not have the book', fakeAsync(() => {
     const env: TestEnvironment = new TestEnvironment();
     env.fixture.detectChanges();
     env.id = new TextDocId('project01', 3, 1); // Non-existent book
-    tick();
-    env.fixture.detectChanges();
+    env.waitForEditor();
 
-    let result: boolean | undefined;
-    env.component.projectHasText().then(res => {
-      result = res;
-    });
-    tick();
-
-    expect(result).toBe(false);
-  }));
-
-  it('error if id is null', fakeAsync(() => {
-    const env: TestEnvironment = new TestEnvironment();
-    env.fixture.detectChanges();
-    env.id = undefined;
-    tick();
-    env.fixture.detectChanges();
-
-    expect(() => {
-      env.component.projectHasText();
-      tick();
-    }).toThrowError();
+    expect(env.component.contentShowing).toBe(false);
+    expect(env.component.placeholder).toEqual('text.this_book_does_not_exist');
   }));
 
   it('should throw error if profile data is null', fakeAsync(() => {
@@ -1745,15 +1717,8 @@ describe('TextComponent', () => {
     env.fixture.detectChanges();
     env.id = new TextDocId('project01', 40, 1);
     expect(() => {
-      // projectHasText is called via onEditorCreated
+      // The project profile is fetched via onEditorCreated
       tick(EDITOR_READY_TIMEOUT);
-    }).toThrowError();
-    tick();
-    env.fixture.detectChanges();
-
-    expect(() => {
-      env.component.projectHasText();
-      tick();
     }).toThrowError();
   }));
 
