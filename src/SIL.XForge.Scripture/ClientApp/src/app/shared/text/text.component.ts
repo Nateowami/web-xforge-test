@@ -937,7 +937,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
    * and blank segments, as in a chapter with no text) the diff is ambiguous, and the selection is carried to the end
    * of the paragraph. Quill sets that selection, then emits 'editor-change' and only then 'text-change', all
    * synchronously, so correcting it on 'editor-change' means every 'text-change' listener, including
-   * onContentChanged, reads the corrected selection.
+   * onContentChanged, reads the corrected selection. The correction applies to the embed's change only: the
+   * 'text-change' listeners can make further changes inside insertEmbed, and those must move the selection as usual.
    */
   private insertEmbedKeepingSelection(editor: Quill, index: number, formatName: string, value: any): void {
     const selection: Range | null = editor.getSelection();
@@ -951,6 +952,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     const end: number = embedInsert.transformPosition(selection.index + selection.length, true);
     const restoreSelection = (eventName: string): void => {
       if (eventName === Quill.events.TEXT_CHANGE) {
+        editor.off(Quill.events.EDITOR_CHANGE, restoreSelection);
         editor.setSelection(start, end - start, 'silent');
       }
     };
