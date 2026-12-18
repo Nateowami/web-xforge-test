@@ -43,3 +43,5 @@ appsettings.user.json
 /src/SIL.XForge.Scripture/ClientApp/screenshots/
 # Local mock-services data (SF_MOCK_SERVICES=true) — site/shared dirs
 .sf-local-data/
+# Failure screenshot written to the current directory by src/MockServices/scripts/drive.mjs
+drive-failure.png
