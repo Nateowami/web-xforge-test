@@ -1,23 +1,16 @@
-import { IndexeddbOfflineStore } from 'xforge-common/indexeddb-offline-store';
+import { IndexeddbOfflineStore, OFFLINE_DB_VERSION } from 'xforge-common/indexeddb-offline-store';
 import { UserDoc } from 'xforge-common/models/user-doc';
-import { environment } from '../../../environments/environment';
-import { environment as prodEnvironment } from '../../../environments/environment.prod';
-import { environment as pwaTestEnvironment } from '../../../environments/environment.pwa-test';
-import { environment as stagingEnvironment } from '../../../environments/environment.staging';
+import { getOfflineDBSchema, OfflineDBSchema } from 'xforge-common/test-offline-db';
 import { SF_TYPE_REGISTRY } from './sf-type-registry';
 
-interface OfflineDBSchema {
-  [store: string]: { [index: string]: string | string[] };
-}
-
 /**
- * The offline database schema (object stores and their indexes) created for the registered types, and the offline
- * database version it was recorded at. Existing offline databases are only upgraded to a new schema when the
- * offline database version changes, so if the schema changes, increment offlineDBVersion in every environment file
- * and record the new schema and version here.
+ * The offline database schema (object stores and their indexes) created for the registered types, and the
+ * OFFLINE_DB_VERSION it was recorded at. Existing offline databases are only upgraded to a new schema when
+ * OFFLINE_DB_VERSION changes, so if the schema changes, increment OFFLINE_DB_VERSION and record the new schema and
+ * version here.
  */
-const OFFLINE_DB_VERSION = 9;
-const OFFLINE_DB_SCHEMA: OfflineDBSchema = {
+const RECORDED_VERSION = 9;
+const RECORDED_SCHEMA: OfflineDBSchema = {
   audio: {},
   biblical_terms: {
     projectRef: 'data.projectRef',
@@ -92,42 +85,14 @@ describe('SF_TYPE_REGISTRY', () => {
   it('creates the offline database schema recorded for the current offline database version', async () => {
     await store.getAllIds(UserDoc.COLLECTION);
 
-    expect(await getSchema())
+    expect(await getOfflineDBSchema())
       .withContext(
-        'The offline database schema has changed. Increment offlineDBVersion in every environment file so that ' +
-          'existing offline databases are upgraded, then record the new schema and version in this spec.'
+        'The offline database schema has changed. Increment OFFLINE_DB_VERSION in indexeddb-offline-store.ts so ' +
+          'that existing offline databases are upgraded, then record the new schema and version in this spec.'
       )
-      .toEqual(OFFLINE_DB_SCHEMA);
-    expect(environment.offlineDBVersion)
+      .toEqual(RECORDED_SCHEMA);
+    expect(OFFLINE_DB_VERSION)
       .withContext('Record the offline database schema for the new offline database version in this spec.')
-      .toEqual(OFFLINE_DB_VERSION);
-  });
-
-  it('uses the same offline database version in every environment', () => {
-    for (const env of [prodEnvironment, stagingEnvironment, pwaTestEnvironment]) {
-      expect(env.offlineDBVersion).toEqual(environment.offlineDBVersion);
-    }
+      .toEqual(RECORDED_VERSION);
   });
 });
-
-function getSchema(): Promise<OfflineDBSchema> {
-  return new Promise<OfflineDBSchema>((resolve, reject) => {
-    const request = window.indexedDB.open('xforge');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const db = request.result;
-      const schema: OfflineDBSchema = {};
-      const storeNames = Array.from(db.objectStoreNames);
-      const transaction = db.transaction(storeNames);
-      for (const storeName of storeNames) {
-        const objectStore = transaction.objectStore(storeName);
-        schema[storeName] = {};
-        for (const indexName of Array.from(objectStore.indexNames)) {
-          schema[storeName][indexName] = objectStore.index(indexName).keyPath;
-        }
-      }
-      db.close();
-      resolve(schema);
-    };
-  });
-}
