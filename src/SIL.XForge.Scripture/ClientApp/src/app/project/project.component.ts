@@ -3,14 +3,15 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Canon } from '@sillsdev/scripture';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
-import { lastValueFrom, Observable, Subscription } from 'rxjs';
-import { distinctUntilChanged, filter, first, map } from 'rxjs/operators';
+import { defer, Observable, of } from 'rxjs';
+import { distinctUntilChanged, filter, finalize, first, map, startWith, switchMap } from 'rxjs/operators';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { NoticeService } from 'xforge-common/notice.service';
 import { UserService } from 'xforge-common/user.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { environment } from '../../environments/environment';
 import { ResumeCheckingService } from '../checking/checking/resume-checking.service';
+import { SFProjectProfileDoc } from '../core/models/sf-project-profile-doc';
 import { PermissionsService } from '../core/permissions.service';
 import { SFProjectService } from '../core/sf-project.service';
 type TaskType = 'translate' | 'checking';
@@ -21,8 +22,6 @@ type TaskType = 'translate' | 'checking';
   styleUrls: ['./project.component.scss']
 })
 export class ProjectComponent extends DataLoadingComponent implements OnInit {
-  private projectChangesSub?: Subscription;
-
   constructor(
     private readonly route: ActivatedRoute,
     private readonly projectService: SFProjectService,
@@ -63,67 +62,74 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
       });
     });
 
-    navigateToProject$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(async projectId => {
-      if (userDoc.data?.sites[environment.siteId].projects?.includes(projectId)) {
-        void this.navigateToProject(projectId);
-      }
-    });
+    navigateToProject$
+      .pipe(
+        filter(projectId => userDoc.data?.sites[environment.siteId].projects?.includes(projectId) ?? false),
+        // switchMap drops the previous attempt (including one still waiting for the project to change) whenever the
+        // route project or user doc changes, so only the latest attempt can navigate.
+        switchMap(projectId => this.projectRoute$(projectId)),
+        quietTakeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(route => void this.router.navigate(route, { replaceUrl: true }));
   }
 
-  private async navigateToProject(projectId: string): Promise<void> {
-    this.projectChangesSub?.unsubscribe();
-    this.loadingStarted();
-
-    try {
-      const [projectUserConfigDoc, projectDoc] = await Promise.all([
+  /** Emits the route to open the project at, once there is a part of the project that the user can access. */
+  private projectRoute$(projectId: string): Observable<string[]> {
+    return defer(() => {
+      this.loadingStarted();
+      return Promise.all([
         this.projectService.getUserConfig(projectId, this.userService.currentUserId),
         this.projectService.getProfile(projectId)
       ]);
-
-      const projectUserConfig = projectUserConfigDoc.data;
-      const project = projectDoc.data;
-
-      if (project == null || projectUserConfig == null) {
-        return;
-      }
-
-      const selectedTask = projectUserConfig.selectedTask;
-      const isTranslateAccessible = this.permissions.canAccessTranslate(projectDoc);
-      const isCheckingAccessible = this.permissions.canAccessCommunityChecking(projectDoc);
-
-      const tasks: { task: TaskType; accessible: boolean }[] = [
-        // first listed task will be treated as default
-        { task: 'translate', accessible: isTranslateAccessible },
-        { task: 'checking', accessible: isCheckingAccessible }
-      ];
-      const task =
-        tasks.find(t => t.task === selectedTask && t.accessible)?.task ?? tasks.find(t => t.accessible)?.task;
-
-      if (task === 'translate') {
-        this.navigateToTranslate(projectId, project, projectUserConfig);
-      } else if (task === 'checking') {
-        await this.navigateToChecking(projectId);
-      } else {
-        // Nothing in the project is accessible right now (e.g. a community checker while checking is disabled), so
-        // try again when the project changes (e.g. checking is re-enabled). Calls can overlap, so drop any retry that
-        // another call subscribed while this one was loading.
-        this.projectChangesSub?.unsubscribe();
-        this.projectChangesSub = projectDoc.remoteChanges$
-          .pipe(first(), quietTakeUntilDestroyed(this.destroyRef))
-          .subscribe(() => void this.navigateToProject(projectId));
-      }
-    } finally {
-      this.loadingFinished();
-    }
+    }).pipe(
+      finalize(() => this.loadingFinished()),
+      switchMap(([projectUserConfigDoc, projectDoc]) =>
+        // Nothing may be accessible right now (e.g. a community checker while checking is disabled), so decide again
+        // whenever the project changes (e.g. checking is re-enabled).
+        projectDoc.remoteChanges$.pipe(
+          startWith(undefined),
+          map(() => this.resolveTask(projectDoc, projectUserConfigDoc.data)),
+          filter(task => task != null),
+          first()
+        )
+      ),
+      switchMap(({ task, project, projectUserConfig }) =>
+        task === 'translate'
+          ? of(this.translateRoute(projectId, project, projectUserConfig))
+          : this.resumeCheckingService.resumeLink$.pipe(
+              first(),
+              map(link => link ?? ['/projects', projectId, 'checking'])
+            )
+      )
+    );
   }
 
-  private navigateToTranslate(
+  private resolveTask(
+    projectDoc: SFProjectProfileDoc,
+    projectUserConfig: SFProjectUserConfig | undefined
+  ): { task: TaskType; project: SFProjectProfile; projectUserConfig: SFProjectUserConfig } | undefined {
+    const project = projectDoc.data;
+    if (project == null || projectUserConfig == null) {
+      return undefined;
+    }
+
+    const tasks: { task: TaskType; accessible: boolean }[] = [
+      // first listed task will be treated as default
+      { task: 'translate', accessible: this.permissions.canAccessTranslate(projectDoc) },
+      { task: 'checking', accessible: this.permissions.canAccessCommunityChecking(projectDoc) }
+    ];
+    const task =
+      tasks.find(t => t.task === projectUserConfig.selectedTask && t.accessible)?.task ??
+      tasks.find(t => t.accessible)?.task;
+    return task == null ? undefined : { task, project, projectUserConfig };
+  }
+
+  private translateRoute(
     projectId: string,
     project: SFProjectProfile,
-    projectUserConfig: SFProjectUserConfig,
-    task: TaskType = 'translate'
-  ): void {
-    const routePath = ['projects', projectId, task];
+    projectUserConfig: SFProjectUserConfig
+  ): string[] {
+    const routePath = ['projects', projectId, 'translate'];
     let bookNum: number | undefined = projectUserConfig.selectedBookNum;
     if (bookNum == null || !project.texts.some(t => t.bookNum === bookNum)) {
       bookNum = project.texts.slice().sort((a, b) => a.bookNum - b.bookNum)[0]?.bookNum;
@@ -141,13 +147,6 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
       }
     }
 
-    void this.router.navigate(routePath, { replaceUrl: true });
-  }
-
-  private async navigateToChecking(projectId: string, task: TaskType = 'checking'): Promise<void> {
-    const defaultCheckingLink: string[] = ['/projects', projectId, task];
-    const link = await lastValueFrom(this.resumeCheckingService.resumeLink$.pipe(first()));
-
-    void this.router.navigate(link ?? defaultCheckingLink, { replaceUrl: true });
+    return routePath;
   }
 }

@@ -14,7 +14,7 @@ import {
 } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { createTestProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config-test-data';
 import { of } from 'rxjs';
-import { anything, deepEqual, mock, verify, when } from 'ts-mockito';
+import { anything, deepEqual, mock, resetCalls, verify, when } from 'ts-mockito';
 import { AuthService } from 'xforge-common/auth.service';
 import { DialogService } from 'xforge-common/dialog.service';
 import { UserDoc } from 'xforge-common/models/user-doc';
@@ -200,6 +200,23 @@ describe('ProjectComponent', () => {
 
     env.setCheckingEnabled(true);
     verify(mockedRouter.navigate(deepEqual(['projects', 'project1', 'checking', 'JHN', '1']), anything())).once();
+    expect().nothing();
+  }));
+
+  it('navigates a translator only once after overlapping navigation attempts', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setProjectData({ memberProjectIdSuffixes: [1] });
+    env.fixture.detectChanges();
+    tick();
+    resetCalls(mockedRouter);
+
+    // Two user doc changes, the second before the first's navigation attempt has loaded the project
+    env.changeUserDoc();
+    env.changeUserDoc();
+    tick();
+
+    verify(mockedRouter.navigate(anything(), anything())).once();
+    verify(mockedRouter.navigate(deepEqual(['projects', 'project1', 'translate', 'MAT']), anything())).once();
     expect().nothing();
   }));
 
