@@ -19,4 +19,25 @@ export class SFProjectUserConfigDoc extends ProjectDataDoc<SFProjectUserConfig> 
       op.set(puc => puc.editorTabsOpen, tabs);
     });
   }
+
+  /** The chapter the user last viewed in the given book in the Translate editor, if any. */
+  lastChapterNum(bookNum: number): number | undefined {
+    return this.data?.lastChapterNumByBook?.[bookNum];
+  }
+
+  async setLastChapterNum(bookNum: number, chapterNum: number): Promise<void> {
+    if (this.data == null || this.lastChapterNum(bookNum) === chapterNum) {
+      return;
+    }
+
+    await this.submitJson0Op(op => {
+      if (this.data?.lastChapterNumByBook == null) {
+        op.set(puc => puc.lastChapterNumByBook!, { [bookNum]: chapterNum });
+      } else {
+        // Set only this book's entry, so another device recording a different book is not overwritten. The key must
+        // be a string: ShareDB op validation only matches string path items against the schema's patternProperties.
+        op.pathSet(['lastChapterNumByBook', String(bookNum)], chapterNum);
+      }
+    });
+  }
 }
