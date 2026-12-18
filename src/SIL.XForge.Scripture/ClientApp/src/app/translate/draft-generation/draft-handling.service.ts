@@ -35,12 +35,16 @@ export class DraftHandlingService {
    * @param timestamp A timestamp indicating what version of the doc to fetch. Returns latest version if omitted.
    * @param config The format configuration to access the draft. Providing this will return a draft from serval.
    * @returns The draft data as a map of chapter number to delta operation array.
+   *
+   * Drafts fetched without a config are cached until the project changes. This includes the latest version: the
+   * project changes whenever a build starts or finishes, so a newer draft is never hidden behind the cache. An empty
+   * result is not cached, because that is also what is returned offline or when the draft could not be retrieved.
    */
   async getBookDraft(
     textDocId: TextDocId,
     { timestamp, config }: { timestamp?: Date; config?: DraftUsfmConfig }
   ): Promise<Map<string, DeltaOperation[]>> {
-    if (config == null && timestamp != null) {
+    if (config == null) {
       const cachedDraft: Map<string, DeltaOperation[]> | undefined = this.bookDraftCache.get(
         this.getBookDraftKey(textDocId, timestamp)
       );
@@ -57,7 +61,7 @@ export class DraftHandlingService {
         config
       )
     );
-    if (config == null && timestamp != null) {
+    if (config == null && chapterDrafts.size > 0) {
       this.bookDraftCache.set(this.getBookDraftKey(textDocId, timestamp), chapterDrafts);
     }
 
@@ -100,11 +104,11 @@ export class DraftHandlingService {
   /**
    * Gets a key to use for caching the draft of a book.
    * @param textDocId The text doc identifier.
-   * @param timestamp The timestamp of the draft.
+   * @param timestamp The timestamp of the draft, or undefined for the latest draft.
    * @returns The string key to use for caching the draft of a book.
    */
-  private getBookDraftKey(textDocId: TextDocId, timestamp: Date): string {
-    const timestampKey: string = timestamp.toISOString();
+  private getBookDraftKey(textDocId: TextDocId, timestamp: Date | undefined): string {
+    const timestampKey: string = timestamp?.toISOString() ?? 'latest';
     return `${textDocId.projectId}:${textDocId.bookNum}:${timestampKey}`;
   }
 }
