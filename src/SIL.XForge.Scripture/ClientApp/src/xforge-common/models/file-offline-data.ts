@@ -47,3 +47,15 @@ export interface FileOfflineData extends OfflineData {
   filename?: string;
   deleteRef?: string;
 }
+
+/** Whether the file was deleted locally and the deletion has not yet been sent to the server. */
+export function isPendingFileDeletion(
+  fileData: FileOfflineData
+): fileData is FileOfflineData & { deleteRef: string; projectRef: string } {
+  return fileData.deleteRef != null && fileData.projectRef != null;
+}
+
+/** Whether the file was added locally and has not yet been uploaded to the server. */
+export function isPendingFileUpload(fileData: FileOfflineData): fileData is FileOfflineData & { projectRef: string } {
+  return fileData.onlineUrl == null && fileData.projectRef != null;
+}
