@@ -580,6 +580,47 @@ describe('TextComponent', () => {
     TestEnvironment.waitForPresenceTimer();
   }));
 
+  it('keeps the first character typed after a note is embedded in the blank segment with the cursor', fakeAsync(() => {
+    const chapterNum = 2;
+    const textDocOps: RichText.DeltaOperation[] = [
+      { insert: { chapter: { number: chapterNum.toString(), style: 'c' } } },
+      { insert: { blank: true }, attributes: { segment: 'p_1' } },
+      { insert: { verse: { number: '1', style: 'v' } } },
+      { insert: { blank: true }, attributes: { segment: `verse_${chapterNum}_1` } },
+      { insert: { verse: { number: '2', style: 'v' } } },
+      { insert: { blank: true }, attributes: { segment: `verse_${chapterNum}_2` } },
+      { insert: { verse: { number: '3', style: 'v' } } },
+      { insert: { blank: true }, attributes: { segment: `verse_${chapterNum}_3` } },
+      { insert: '\n', attributes: { para: { style: 'p' } } }
+    ];
+    const env = new TestEnvironment({ chapterNum, textDoc: textDocOps });
+    env.waitForEditor();
+
+    const editor: Quill = env.component.editor!;
+    editor.focus();
+    editor.setSelection(env.component.getSegmentRange('verse_2_2')!.index, 0, 'user');
+    tick();
+    env.fixture.detectChanges();
+
+    env.embedThreadAt('MAT 2:2', { start: 0, length: 0 });
+    tick();
+    env.fixture.detectChanges();
+
+    // Type the way the browser does, at the native caret. Chrome used to put the first character inside the note
+    // icon's text anchor, ahead of the blank, where removing the blank deleted the character instead.
+    for (const char of ['X', 'Y']) {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      document.execCommand('insertText', false, char);
+      editor.update('user');
+      tick();
+      env.fixture.detectChanges();
+    }
+    expect(env.component.getSegmentText('verse_2_2')).toEqual('XY');
+    expect(env.component.segmentRef).toEqual('verse_2_2');
+
+    TestEnvironment.waitForPresenceTimer();
+  }));
+
   it('lets a change made while a note is embedded move the cursor as usual', fakeAsync(() => {
     const chapterNum = 2;
     const textDocOps: RichText.DeltaOperation[] = [
