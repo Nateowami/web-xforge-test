@@ -1,7 +1,7 @@
 import { CdkScrollable } from '@angular/cdk/scrolling';
 import { AsyncPipe, NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, ElementRef, Inject, NgZone, OnDestroy, ViewChild } from '@angular/core';
-import { AbstractControl, FormControl, FormGroup, FormsModule, ReactiveFormsModule, ValidatorFn } from '@angular/forms';
+import { AbstractControl, FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { MatAnchor, MatButton, MatIconButton } from '@angular/material/button';
 import { MatCard, MatCardActions, MatCardContent, MatCardTitle } from '@angular/material/card';
 import { MatCheckbox } from '@angular/material/checkbox';
@@ -62,7 +62,7 @@ import {
   ScriptureChooserDialogComponent,
   ScriptureChooserDialogData
 } from '../../scripture-chooser-dialog/scripture-chooser-dialog.component';
-import { SFValidators } from '../../shared/sfvalidators';
+import { isVerseInTexts, SFValidators, verseRangeError } from '../../shared/sfvalidators';
 import { XmlUtils } from '../../shared/utils';
 import { CheckingQuestionsService } from '../checking/checking-questions.service';
 import {
@@ -783,11 +783,7 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
   /** Checks that a verse range is in one chapter and does not end before it starts, as the question dialog requires. */
   private isRangeInOrder(verseRef: VerseRef): boolean {
     const { startVerseRef, endVerseRef } = toStartAndEndVerseRefs(verseRef);
-    const referenceForm = new FormGroup({
-      scriptureStart: new FormControl(startVerseRef.toString()),
-      scriptureEnd: new FormControl(endVerseRef?.toString() ?? '')
-    });
-    return SFValidators.verseStartBeforeEnd(referenceForm) == null;
+    return endVerseRef == null || verseRangeError(startVerseRef, endVerseRef) == null;
   }
 
   /**
@@ -799,9 +795,8 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
     if (this.data.textsByBookId[verseRef.book] == null) {
       return true;
     }
-    const validator: ValidatorFn = SFValidators.verseStr(this.data.textsByBookId);
     const { startVerseRef, endVerseRef } = toStartAndEndVerseRefs(verseRef);
-    return [startVerseRef, endVerseRef].every(ref => ref == null || validator(new FormControl(ref.toString())) == null);
+    return [startVerseRef, endVerseRef].every(ref => ref == null || isVerseInTexts(ref, this.data.textsByBookId));
   }
 
   // TODO should consider verse ranges, rather than just starting verse
