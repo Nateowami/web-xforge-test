@@ -32,10 +32,13 @@ export class SFProjectUserConfigDoc extends ProjectDataDoc<SFProjectUserConfig> 
 
     await this.submitJson0Op(op => {
       if (this.data?.lastChapterNumByBook == null) {
+        // If two devices both create the map at once, json0 keeps only one of them and the other book's entry is lost.
+        // That costs at most one remembered chapter, so it is not worth a migration to create the map up front.
         op.set(puc => puc.lastChapterNumByBook!, { [bookNum]: chapterNum });
       } else {
-        // Set only this book's entry, so another device recording a different book is not overwritten. The key must
-        // be a string: ShareDB op validation only matches string path items against the schema's patternProperties.
+        // Once the map exists, set only this book's entry, so another device recording a different book is not
+        // overwritten. The key must be a string: ShareDB op validation only matches string path items against the
+        // schema's patternProperties.
         op.pathSet(['lastChapterNumByBook', String(bookNum)], chapterNum);
       }
     });
