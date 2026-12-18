@@ -1,7 +1,14 @@
-import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
-import { CommandError, CommandErrorCode, CommandService, JsonRpcError, JsonRpcResponse } from './command.service';
+import {
+  CommandError,
+  CommandErrorCode,
+  CommandService,
+  isServerUnreachableError,
+  JsonRpcError,
+  JsonRpcResponse
+} from './command.service';
 import { configureTestingModule } from './test-utils';
 
 describe('CommandService', () => {
@@ -100,6 +107,8 @@ describe('CommandService', () => {
         // CommandErrorCode.
         expect(commandError.code).toEqual(CommandErrorCode.Other);
         expect(commandError.data).toBeUndefined();
+        expect(commandError.httpStatus).toEqual(404);
+        expect(isServerUnreachableError(commandError)).toBe(false);
       });
     tick();
 
@@ -170,6 +179,8 @@ describe('CommandService', () => {
         );
         expect(commandError.code).toEqual(CommandErrorCode.Other);
         expect(commandError.data).toBeUndefined();
+        expect(commandError.httpStatus).toEqual(0);
+        expect(isServerUnreachableError(commandError)).toBe(true);
       });
     tick();
 
@@ -179,6 +190,36 @@ describe('CommandService', () => {
     tick();
     env.httpMock.verify();
   }));
+
+  it('reports a service worker gateway timeout as the server being unreachable', fakeAsync(() => {
+    // The service worker answers with 504 Gateway Timeout when it cannot reach the server.
+    const env = new TestEnvironment();
+    let commandError: CommandError | undefined;
+
+    // SUT
+    env.service.onlineInvoke<string>('place1', 'someMethod').catch((errorInfo: CommandError) => {
+      commandError = errorInfo;
+    });
+    tick();
+
+    const request = env.httpMock.expectOne({ url: 'command-api/place1', method: 'POST' });
+    request.flush('', { status: 504, statusText: 'Gateway Timeout' });
+    tick();
+
+    expect(commandError).toBeInstanceOf(CommandError);
+    expect(commandError!.httpStatus).toEqual(504);
+    expect(isServerUnreachableError(commandError)).toBe(true);
+    env.httpMock.verify();
+  }));
+
+  it('recognizes an unreachable server from an HttpErrorResponse', () => {
+    // Requests made outside CommandService, such as the anonymous REST calls, fail with a bare HttpErrorResponse.
+    expect(isServerUnreachableError(new HttpErrorResponse({ status: 0 }))).toBe(true);
+    expect(isServerUnreachableError(new HttpErrorResponse({ status: 504 }))).toBe(true);
+    expect(isServerUnreachableError(new HttpErrorResponse({ status: 500 }))).toBe(false);
+    expect(isServerUnreachableError(new CommandError(CommandErrorCode.NotFound, 'not found'))).toBe(false);
+    expect(isServerUnreachableError(new Error('other'))).toBe(false);
+  });
 
   // It would be nice to have a test that gets down to the fall-thru condition of a type of error that didn't match
   // what we expected. But the HttpTestingController isn't letting a request.error() be done that is not an
