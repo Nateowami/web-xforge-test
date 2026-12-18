@@ -1,5 +1,6 @@
 import { SimpleChange } from '@angular/core';
 import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
+import { MatSelectChange } from '@angular/material/select';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { TextInfoPermission } from 'realtime-server/lib/esm/scriptureforge/models/text-info-permission';
@@ -136,10 +137,10 @@ describe('HistoryChooserComponent', () => {
     expect(env.component.selectedRevision).toBeUndefined();
   }));
 
-  it('should select the initial revision on the first load only', fakeAsync(() => {
+  it('should select the remembered revision on the first load only', fakeAsync(() => {
     const env = new TestEnvironment();
     env.setRevisions(['latest', 'older']);
-    env.component.initialRevisionTimestamp = 'older';
+    env.component.revisionState = { revisionTimestamp: 'older' };
     env.triggerNgOnChanges();
     env.wait();
     expect(env.component.selectedRevision?.timestamp).toBe('older');
@@ -150,43 +151,42 @@ describe('HistoryChooserComponent', () => {
     expect(env.component.selectedRevision?.timestamp).toBe('latest');
   }));
 
-  it('should select the latest revision if the initial revision is not found', fakeAsync(() => {
+  it('should select the latest revision if the remembered revision is not found', fakeAsync(() => {
     const env = new TestEnvironment();
     env.setRevisions(['latest', 'older']);
-    env.component.initialRevisionTimestamp = 'missing';
+    env.component.revisionState = { revisionTimestamp: 'missing' };
     env.triggerNgOnChanges();
     env.wait();
     expect(env.component.selectedRevision?.timestamp).toBe('latest');
+    expect(env.component.revisionState.revisionTimestamp).toBe('latest');
   }));
 
-  it('should not select the initial revision after a first load of a chapter without history', fakeAsync(() => {
+  it('should not select the remembered revision after a first load of a chapter without history', fakeAsync(() => {
     const env = new TestEnvironment();
     env.setRevisions([], 1);
     env.setRevisions(['latest', 'older'], 2);
-    env.component.initialRevisionTimestamp = 'older';
+    env.component.revisionState = { revisionTimestamp: 'older' };
     env.triggerNgOnChanges();
     env.wait();
     expect(env.component.selectedRevision).toBeUndefined();
 
-    // Revision timestamps are per book, so the initial revision could match a revision in another chapter
+    // Revision timestamps are per book, so the remembered revision could match a revision in another chapter
     env.component.chapter = 2;
     env.component.ngOnChanges({ chapter: { currentValue: 2 } as SimpleChange });
     env.wait();
     expect(env.component.selectedRevision?.timestamp).toBe('latest');
   }));
 
-  it('should not reload the history when only the initial revision changes', fakeAsync(() => {
+  it('should remember the revision the user selects', fakeAsync(() => {
     const env = new TestEnvironment();
     env.setRevisions(['latest', 'older']);
     env.triggerNgOnChanges();
     env.wait();
-    expect(env.component.selectedRevision?.timestamp).toBe('latest');
+    expect(env.component.revisionState.revisionTimestamp).toBe('latest');
 
-    env.component.initialRevisionTimestamp = 'older';
-    env.component.ngOnChanges({ initialRevisionTimestamp: { currentValue: 'older' } as SimpleChange });
+    void env.component.onSelectionChanged({ value: { timestamp: 'older' } } as MatSelectChange);
     env.wait();
-    expect(env.component.selectedRevision?.timestamp).toBe('latest');
-    verify(mockedParatextService.getRevisions('project01', 'MAT', 1)).once();
+    expect(env.component.revisionState.revisionTimestamp).toBe('older');
   }));
 
   it('should not revert if the user clicks cancel', fakeAsync(() => {
