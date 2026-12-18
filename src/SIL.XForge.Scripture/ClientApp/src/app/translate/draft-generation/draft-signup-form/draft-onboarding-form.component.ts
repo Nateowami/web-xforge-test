@@ -156,16 +156,18 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
   }
 
   ngOnInit(): void {
-    this.loadingStarted();
-
-    // The check needs the server, so wait until the app is online rather than failing with an error dialog
+    // Both requests need the server. Offline they would fail once and never be retried (an error dialog for the
+    // check, empty source project pickers for the lists), so wait until the app is online.
     this.onlineStatus.onlineStatus$
       .pipe(
         filter(isOnline => isOnline),
         take(1),
         quietTakeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(() => void this.checkAndWarnIfAlreadySubmitted());
+      .subscribe(() => {
+        void this.checkAndWarnIfAlreadySubmitted();
+        void this.loadProjectsAndResources();
+      });
 
     // Get the current user and pre-fill the form
     this.userService
@@ -185,9 +187,6 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
     this.signupForm.controls.translationLanguageIsoCode.setValue(
       this.activatedProject.projectDoc?.data?.writingSystem.tag ?? ''
     );
-
-    // Load available projects and resources
-    void this.loadProjectsAndResources();
 
     // OnPush change detection does not notice connectivity changes on its own
     this.onlineStatus.onlineStatus$
@@ -373,6 +372,7 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
   }
 
   private async loadProjectsAndResources(): Promise<void> {
+    this.loadingStarted();
     try {
       const [projects, resources] = await Promise.all([
         this.paratextService.getProjects(),
