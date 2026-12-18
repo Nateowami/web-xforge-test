@@ -20,6 +20,7 @@ import { Subject } from 'rxjs';
 import { CommandService } from 'xforge-common/command.service';
 import { LocationService } from 'xforge-common/location.service';
 import { RealtimeQuery } from 'xforge-common/models/realtime-query';
+import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { ProjectService } from 'xforge-common/project.service';
 import { QueryParameters, QueryResults } from 'xforge-common/query-parameters';
 import { RealtimeService } from 'xforge-common/realtime.service';
@@ -57,7 +58,8 @@ export class SFProjectService extends ProjectService<SFProject, SFProjectDoc> {
     realtimeService: RealtimeService,
     commandService: CommandService,
     private readonly locationService: LocationService,
-    protected readonly retryingRequestService: RetryingRequestService
+    protected readonly retryingRequestService: RetryingRequestService,
+    private readonly onlineStatusService: OnlineStatusService
   ) {
     super(realtimeService, commandService, retryingRequestService, SF_PROJECT_ROLES);
   }
@@ -144,10 +146,21 @@ export class SFProjectService extends ProjectService<SFProject, SFProjectDoc> {
     return this.realtimeService.subscribe(SFProjectUserConfigDoc.COLLECTION, getSFProjectUserConfigDocId(id, userId));
   }
 
-  /** Whether the user config is in the offline store, i.e. whether it can be loaded without a connection. */
-  async isUserConfigStoredOffline(id: string, userId: string): Promise<boolean> {
-    const docId = getSFProjectUserConfigDocId(id, userId);
-    return (await this.realtimeService.offlineStore.get(SFProjectUserConfigDoc.COLLECTION, docId)) != null;
+  /**
+   * Returns the user config, or undefined if it cannot be loaded without waiting for the app to be online.
+   *
+   * Offline, subscribing to a doc that is not in the offline store only resolves once the app is back online. The user
+   * config is only stored offline once the user has opened the project, so callers that can work without it should use
+   * this instead of {@link getUserConfig}.
+   */
+  async getUserConfigIfAvailable(id: string, userId: string): Promise<SFProjectUserConfigDoc | undefined> {
+    if (!this.onlineStatusService.isOnline) {
+      const docId = getSFProjectUserConfigDocId(id, userId);
+      if ((await this.realtimeService.offlineStore.get(SFProjectUserConfigDoc.COLLECTION, docId)) == null) {
+        return undefined;
+      }
+    }
+    return await this.getUserConfig(id, userId);
   }
 
   async isProjectAdmin(projectId: string, userId: string): Promise<boolean> {
