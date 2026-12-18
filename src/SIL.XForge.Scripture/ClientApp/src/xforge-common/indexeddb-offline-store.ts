@@ -202,11 +202,22 @@ export class IndexeddbOfflineStore extends OfflineStore {
         return reject(new Error('IndexedDB is not available in this browser. Please use a different browser.'));
       }
       const request = window.indexedDB.open(DATABASE_NAME, OFFLINE_DB_VERSION);
-      request.onerror = () => reject(request.error);
+      request.onerror = () => {
+        // The database has already been upgraded to a later version by a newer version of the app
+        if (request.error?.name === 'VersionError') {
+          this.outdated.next();
+        }
+        reject(request.error);
+      };
       request.onsuccess = () => {
         const db = request.result;
-        // close on version change so we don't block the deletion of the database from a different tab/window
-        db.onversionchange = () => this.closeDB();
+        // close on version change so we don't block the deletion or upgrade of the database from a different tab/window
+        db.onversionchange = event => {
+          if (event.newVersion != null && event.newVersion > OFFLINE_DB_VERSION) {
+            this.outdated.next();
+          }
+          void this.closeDB();
+        };
         resolve(db);
       };
       request.onupgradeneeded = () => {
@@ -229,13 +240,21 @@ export class IndexeddbOfflineStore extends OfflineStore {
         }
       };
     });
-    return this.openDBPromise;
+    // Don't keep a failed open, so that the next call tries again
+    const openDBPromise = this.openDBPromise;
+    openDBPromise.catch(() => {
+      if (this.openDBPromise === openDBPromise) {
+        this.openDBPromise = undefined;
+      }
+    });
+    return openDBPromise;
   }
 
   private async closeDB(): Promise<void> {
     if (this.openDBPromise != null) {
-      const db = await this.openDBPromise;
-      db.close();
+      // There is nothing to close if the database failed to open
+      const db = await this.openDBPromise.catch(() => undefined);
+      db?.close();
       this.openDBPromise = undefined;
     }
   }
