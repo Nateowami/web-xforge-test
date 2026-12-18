@@ -12,7 +12,7 @@ import { TranslocoModule } from '@ngneat/transloco';
 import { Canon, VerseRef } from '@sillsdev/scripture';
 import { groupBy } from 'lodash-es';
 import { Range } from 'quill';
-import Delta, { Op } from 'quill-delta';
+import Delta from 'quill-delta';
 import {
   LynxInsightSortOrder,
   LynxInsightType,
@@ -736,7 +736,11 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
    * Processes a single insight to extract appropriate text snippet.
    * Breaks the snippet text into pre, insight, and post parts.
    */
-  private processInsightText(insight: LynxInsight, textDocData: TextData): LynxInsightWithText {
+  private processInsightText(
+    insight: LynxInsight,
+    textDocData: TextData,
+    segments: Map<string, LynxInsightRange> | undefined
+  ): LynxInsightWithText {
     const textGoalLength = this.lynxInsightConfig.panelLinkTextGoalLength;
 
     if (!textDocData?.ops?.length) {
@@ -752,16 +756,17 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
     // Pad up to the goal length (and at least 10 characters)
     const padding: number = Math.max(10, textGoalLength - insightText.length);
 
-    // Keep the padding within the segment (verse) of the insight, so the sample does not show text from other verses
+    // Keep the padding within the segment(s) (verses) of the insight, so the sample does not show text from other verses
     const insightEnd: number = insight.range.index + insight.range.length;
-    const startSegmentRange: Range | undefined = this.getSegmentRange(delta, insight.range.index);
-    const endSegmentRange: Range | undefined = this.getSegmentRange(
-      delta,
-      Math.max(insight.range.index, insightEnd - 1)
+    const segmentRefs: string[] =
+      segments == null ? [] : this.editorSegmentService.getSegmentRefs(insight.range, segments);
+    const startSegmentRange: LynxInsightRange | undefined = segments?.get(segmentRefs[0]);
+    const endSegmentRange: LynxInsightRange | undefined = segments?.get(segmentRefs[segmentRefs.length - 1]);
+    const minPreIndex: number = Math.min(startSegmentRange?.index ?? 0, insight.range.index);
+    const maxPostIndex: number = Math.max(
+      endSegmentRange != null ? endSegmentRange.index + endSegmentRange.length : delta.length(),
+      insightEnd
     );
-    const minPreIndex: number = startSegmentRange?.index ?? 0;
-    const maxPostIndex: number =
-      endSegmentRange != null ? endSegmentRange.index + endSegmentRange.length : delta.length();
 
     const preIndex: number = Math.max(minPreIndex, insight.range.index - padding);
     const prePadRange: Range = { index: preIndex, length: insight.range.index - preIndex };
@@ -771,7 +776,7 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
       preIndex > minPreIndex ? 'trim-word-start' : 'trim-none'
     ).trimStart();
 
-    const postLength: number = Math.max(0, Math.min(padding, maxPostIndex - insightEnd));
+    const postLength: number = Math.min(padding, maxPostIndex - insightEnd);
     const postPadRange: Range = { index: insightEnd, length: postLength };
     const postText: string = this.getText(
       delta,
@@ -783,32 +788,6 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
       ...insight,
       sampleTextParts: { preText, insightText, postText }
     };
-  }
-
-  /**
-   * Gets the range of the segment (e.g. 'verse_2_2') containing the character at the given index.
-   * @returns The segment range, or undefined if the character is not part of a segment.
-   */
-  private getSegmentRange(delta: Delta, index: number): Range | undefined {
-    let segmentRef: string | undefined;
-    let segmentStart: number = 0;
-    let opStart: number = 0;
-    for (const op of delta.ops) {
-      const opSegmentRef: string | undefined = op.attributes?.['segment'] as string | undefined;
-      if (opSegmentRef !== segmentRef) {
-        if (index < opStart) {
-          break;
-        }
-        segmentRef = opSegmentRef;
-        segmentStart = opStart;
-      }
-      opStart += Op.length(op);
-    }
-
-    if (segmentRef == null || index >= opStart) {
-      return undefined;
-    }
-    return { index: segmentStart, length: opStart - segmentStart };
   }
 
   /**
@@ -1205,7 +1184,11 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
         throw new Error('Text document data is undefined');
       }
 
-      const insightWithText = this.processInsightText(insight, textDocData);
+      const insightWithText = this.processInsightText(
+        insight,
+        textDocData,
+        this.textDocSegments.get(insight.textDocId.toString())
+      );
       const insightDescription = this.createInsightDescription(insightWithText);
 
       // Cache the insight description and update the UI
