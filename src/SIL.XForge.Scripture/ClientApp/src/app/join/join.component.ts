@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, ErrorHandler } from '@angular/core';
 import { FormControl, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButton } from '@angular/material/button';
+import { MatDialogRef } from '@angular/material/dialog';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
 import { MatProgressSpinner } from '@angular/material/progress-spinner';
@@ -15,6 +16,7 @@ import { CommandError, isNetworkError } from 'xforge-common/command.service';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { DialogService } from 'xforge-common/dialog.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
+import { GenericDialogRef } from 'xforge-common/generic-dialog/generic-dialog.component';
 import { en, I18nService } from 'xforge-common/i18n.service';
 import { LocationService } from 'xforge-common/location.service';
 import { NoticeService } from 'xforge-common/notice.service';
@@ -64,8 +66,10 @@ export class JoinComponent extends DataLoadingComponent {
   private joiningResponse?: AnonymousShareKeyResponse;
   /** Whether the share key has been checked or used, which reports its own outcome to the user. */
   private joinStarted = false;
-  /** Whether a logged in user is being told to connect to the internet and sent back to their projects. */
-  private redirectingOffline = false;
+  /** The "please connect" dialog shown to a logged in user who opened the link offline, while it is open. */
+  private offlineDialog?: MatDialogRef<unknown>;
+  /** Whether a logged in user who opened the link offline has closed that dialog and is being sent to their projects. */
+  private redirectedOffline = false;
 
   constructor(
     private readonly anonymousService: AnonymousService,
@@ -96,9 +100,11 @@ export class JoinComponent extends DataLoadingComponent {
       distinctUntilChanged()
     );
     checkLinkSharing$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(joining => {
-      if (this.redirectingOffline) {
+      if (this.redirectedOffline) {
         return;
       }
+      // The connection came back before the user closed the "please connect" dialog, so join after all
+      this.offlineDialog?.close();
       // Set locale only if not logged in
       if (this.authService.currentUserId == null) {
         this.i18nService.setLocale(joining.locale);
@@ -202,11 +208,18 @@ export class JoinComponent extends DataLoadingComponent {
     } else if (!this.onlineStatusService.isOnline && (await this.authService.isLoggedIn)) {
       // The connection can drop briefly while the app starts up. A join attempt made while online will show its own
       // result, so don't also tell the user to connect.
-      if (this.joinStarted || this.redirectingOffline) {
+      if (this.joinStarted || this.offlineDialog != null || this.redirectedOffline) {
         return;
       }
-      this.redirectingOffline = true;
-      await this.dialogService.message('join.please_connect_to_use_link');
+      const dialog: GenericDialogRef<void> = this.dialogService.openMessage('join.please_connect_to_use_link');
+      this.offlineDialog = dialog.dialogRef;
+      await dialog.result;
+      this.offlineDialog = undefined;
+      // A join has started if the dialog was closed because the connection came back
+      if (this.joinStarted) {
+        return;
+      }
+      this.redirectedOffline = true;
       void this.router.navigateByUrl('/projects', { replaceUrl: true });
     } else {
       this.name.disable();
@@ -227,8 +240,9 @@ export class JoinComponent extends DataLoadingComponent {
     }
     if (knownErrorCode != null) {
       await this.showJoinError(knownErrorCode);
-    } else if (!this.onlineStatusService.isOnline || isNetworkError(error)) {
-      // The connect dialog is not shown once a join has started, so this is where a lost connection is reported
+    } else if (isNetworkError(error)) {
+      // The connect dialog is not shown once a join has started, so this is where a lost connection is reported.
+      // The online flag is not consulted, since a real server error can arrive during a brief drop.
       await this.dialogService.message('join.please_connect_to_use_link');
     } else {
       this.errorHandler.handleError(error);
