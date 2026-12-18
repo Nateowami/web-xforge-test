@@ -1,7 +1,7 @@
 import { Dir } from '@angular/cdk/bidi';
 import { NgClass } from '@angular/common';
 import {
-  AfterViewChecked,
+  afterNextRender,
   AfterViewInit,
   ChangeDetectorRef,
   Component,
@@ -9,6 +9,7 @@ import {
   DOCUMENT,
   EventEmitter,
   Inject,
+  Injector,
   Input,
   OnDestroy,
   Output
@@ -102,7 +103,7 @@ export interface EmbedsByVerse {
   providers: [TextViewModel],
   imports: [LynxInsightEditorObjectsComponent, QuillEditorComponent, NgClass, Dir]
 })
-export class TextComponent implements AfterViewInit, AfterViewChecked, OnDestroy {
+export class TextComponent implements AfterViewInit, OnDestroy {
   @Input() enablePresence: boolean = false;
   @Input() markInvalid: boolean = false;
   @Input() multiSegmentSelection = false;
@@ -155,8 +156,6 @@ export class TextComponent implements AfterViewInit, AfterViewChecked, OnDestroy
 
   private clickSubs: Map<string, Subscription[]> = new Map<string, Subscription[]>();
   private _isReadOnly: boolean = true;
-  private renderedReadOnly: boolean = true;
-  private renderedEmpty: boolean = true;
   private _editorStyles: any = { fontSize: '1rem' };
   private activePresenceSubscription?: Subscription;
   private onCreateSub?: Subscription;
@@ -340,6 +339,7 @@ export class TextComponent implements AfterViewInit, AfterViewChecked, OnDestroy
     readonly viewModel: TextViewModel,
     private readonly textDocService: TextDocService,
     private readonly quillFormatRegistry: QuillFormatRegistryService,
+    private readonly injector: Injector,
     @Inject(DOCUMENT) private document: Document,
     @Inject(WINDOW) private window: Window
   ) {
@@ -359,7 +359,15 @@ export class TextComponent implements AfterViewInit, AfterViewChecked, OnDestroy
   }
 
   @Input() set isReadOnly(value: boolean) {
+    const changed: boolean = value !== this._isReadOnly;
     this._isReadOnly = value;
+    // Read-only and editable text are styled differently, so switching between them changes the height of the text.
+    // The editor can become editable after the cursor was placed in the segment the user was last editing, which pushes
+    // that segment partly out of view. While no text is shown, there is nothing to keep in view, and restoring the
+    // segment when the text loads scrolls to it anyway.
+    if (changed && !this.viewModel.isEmpty) {
+      afterNextRender(() => this.scrollSelectionBackIntoView(), { injector: this.injector });
+    }
   }
 
   get areOpsCorrupted(): boolean {
@@ -679,22 +687,6 @@ export class TextComponent implements AfterViewInit, AfterViewChecked, OnDestroy
 
         this.isShiftDown = false;
       });
-  }
-
-  ngAfterViewChecked(): void {
-    // Read-only and editable text are styled differently, so switching between them changes the height of the text. The
-    // editor can become editable after the cursor was placed in the segment the user was last editing, which pushes
-    // that segment partly out of view.
-    // Only scroll when the text was already shown and stays shown. While a text loads or unloads, the selection may
-    // still be in the previous text, and restoring the segment scrolls to it anyway.
-    const readOnlyChanged: boolean = this._isReadOnly !== this.renderedReadOnly;
-    const textWasShown: boolean = !this.renderedEmpty;
-    this.renderedReadOnly = this._isReadOnly;
-    this.renderedEmpty = this.viewModel.isEmpty;
-    if (readOnlyChanged && textWasShown && !this.viewModel.isEmpty && this._editor?.hasFocus()) {
-      this._editor.scrollSelectionIntoView();
-      this.selectionScrolledIntoView.emit();
-    }
   }
 
   ngOnDestroy(): void {
@@ -1166,6 +1158,14 @@ export class TextComponent implements AfterViewInit, AfterViewChecked, OnDestroy
     }
     this.loadingState = 'no-content';
     return false;
+  }
+
+  private scrollSelectionBackIntoView(): void {
+    if (this.viewModel.isEmpty || this._editor == null || !this._editor.hasFocus()) {
+      return;
+    }
+    this._editor.scrollSelectionIntoView();
+    this.selectionScrolledIntoView.emit();
   }
 
   private attachPresences(textDoc: TextDoc): void {
