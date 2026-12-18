@@ -15,6 +15,5 @@ export const environment = {
   realtimeSecurePort: 5005,
   realtimeUrl: '/',
   authDomain: 'sil-appbuilder.auth0.com',
-  authClientId: 'aoAGb9Yx1H5WIsvCW6JJCteJhSa37ftH',
-  offlineDBVersion: 9
+  authClientId: 'aoAGb9Yx1H5WIsvCW6JJCteJhSa37ftH'
 };
