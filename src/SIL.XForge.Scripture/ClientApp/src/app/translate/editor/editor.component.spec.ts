@@ -427,9 +427,10 @@ describe('EditorComponent', () => {
       env.dispose();
     }));
 
-    it('does not restore the last selected segment when the url links to a lynx insight', fakeAsync(() => {
+    it('does not restore the last selected segment when a lynx insight action overlay places the cursor', fakeAsync(() => {
+      // e.g. opening an insight from the insights panel, after the last selected segment was in another book
       const env = new TestEnvironment();
-      spyOn(TestBed.inject(LynxInsightStateService), 'getLinkedInsightId').and.returnValue('insight01');
+      spyOn(TestBed.inject(LynxInsightStateService), 'isActionOverlayActive').and.returnValue(true);
       env.setProjectUserConfig({ selectedBookNum: 40, selectedChapterNum: 1, selectedSegment: 'verse_1_2' });
       env.wait();
       expect(env.component.target!.segmentRef).toBe('');
