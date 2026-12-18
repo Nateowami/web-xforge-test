@@ -323,8 +323,6 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   private onPresenceDocReceive = (_presenceId: string, _range: Range | null): void => {};
   private onPresenceChannelReceive = (_presenceId: string, _presenceData: PresenceData | null): void => {};
   private isShiftDown = false;
-  /** Where the selection belongs once Quill reports the text change of the embed being inserted. */
-  private selectionAfterEmbedInsert?: Range;
 
   constructor(
     private readonly destroyRef: DestroyRef,
@@ -899,23 +897,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
 
     // Include formatting from the current insert position as well as any unique formatting
     format = { ...insertFormat, ...format };
-    // Quill's change for insertEmbed never matches what the editor reads back: the embed is read back without the
-    // value keys only its create() uses (e.g. highlight) and with the formats of the segment it lands in. So Quill
-    // diffs the whole document instead, and moves the selection through that diff. When the paragraph is all embeds
-    // (verse markers and blank segments), the diff is ambiguous and carries the selection to the end of the paragraph.
-    // Work out where a plain one-character insert would leave the selection, so onContentChanged can put it there.
-    const selection: Range | null = this.editor.getSelection();
-    if (selection != null) {
-      const embedInsert: Delta = new Delta().retain(embedInsertPos).insert({ [formatName]: format });
-      const start: number = embedInsert.transformPosition(selection.index, true);
-      const end: number = embedInsert.transformPosition(selection.index + selection.length, true);
-      this.selectionAfterEmbedInsert = { index: start, length: end - start };
-    }
-    try {
-      this.editor.insertEmbed(embedInsertPos, formatName, format, 'api');
-    } finally {
-      this.selectionAfterEmbedInsert = undefined;
-    }
+    this.insertEmbedKeepingSelection(this.editor, embedInsertPos, formatName, format);
     const textAnchorRange = this.viewModel.getEditorContentRange(embedInsertPos, textAnchor.length);
     const formatLength: number = textAnchorRange.editorLength;
 
@@ -943,6 +925,40 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     const position: number | undefined = this.embeddedElements.get(embedId);
     if (position != null && this.editor != null) {
       this.editor.formatText(position, 1, embedName, format, 'api');
+    }
+  }
+
+  /**
+   * Inserts an embed, leaving the selection where a one-character insert at that position would leave it.
+   *
+   * Quill cannot predict the change for an embed, because what it reads back differs from what was inserted: the
+   * embed's value comes back as attributes too, and it takes on the formats of the segment it lands in. So Quill diffs
+   * the whole document and moves the selection through that diff. In a paragraph made only of embeds (verse markers
+   * and blank segments, as in a chapter with no text) the diff is ambiguous, and the selection is carried to the end
+   * of the paragraph. Quill sets that selection, then emits 'editor-change' and only then 'text-change', all
+   * synchronously, so correcting it on 'editor-change' means every 'text-change' listener, including
+   * onContentChanged, reads the corrected selection.
+   */
+  private insertEmbedKeepingSelection(editor: Quill, index: number, formatName: string, value: any): void {
+    const selection: Range | null = editor.getSelection();
+    if (selection == null) {
+      editor.insertEmbed(index, formatName, value, 'api');
+      return;
+    }
+    // Quill's own rule for shifting the selection through an 'api' change
+    const embedInsert: Delta = new Delta().retain(index).insert({ [formatName]: value });
+    const start: number = embedInsert.transformPosition(selection.index, true);
+    const end: number = embedInsert.transformPosition(selection.index + selection.length, true);
+    const restoreSelection = (eventName: string): void => {
+      if (eventName === Quill.events.TEXT_CHANGE) {
+        editor.setSelection(start, end - start, 'silent');
+      }
+    };
+    editor.on(Quill.events.EDITOR_CHANGE, restoreSelection);
+    try {
+      editor.insertEmbed(index, formatName, value, 'api');
+    } finally {
+      editor.off(Quill.events.EDITOR_CHANGE, restoreSelection);
     }
   }
 
@@ -990,13 +1006,6 @@ export class TextComponent implements AfterViewInit, OnDestroy {
 
   /** Respond to text changes in the quill editor. */
   onContentChanged(delta: Delta, source: string): void {
-    if (this.selectionAfterEmbedInsert != null) {
-      // Quill could not predict the change from inserting the embed (see embedElementInline), so it may have moved the
-      // selection to the end of the paragraph. Put it back before this component's update logic reads it. Quill's own
-      // editor-change listeners have already seen the moved range.
-      this.editor?.setSelection(this.selectionAfterEmbedInsert, 'silent');
-      this.selectionAfterEmbedInsert = undefined;
-    }
     const preDeltaSegmentCache: IterableIterator<[string, Range]> = this.viewModel.segmentsSnapshot;
     const preDeltaEmbedCache: Readonly<Map<string, number>> = this.viewModel.embeddedElementsSnapshot;
     this.viewModel.update(delta, source as EmitterSource, this.onlineStatusService.isOnline);
@@ -1669,6 +1678,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
 
     if (this._editor != null && segmentRef == null) {
       if (
+        this._editor.getSelection() == null &&
         this.segment != null &&
         this.segment.text === '' &&
         delta?.ops != null &&
@@ -1677,9 +1687,10 @@ export class TextComponent implements AfterViewInit, OnDestroy {
         delta.ops[1].insert != null &&
         delta.ops[1].insert['note-thread-embed'] != null
       ) {
-        // Embedding notes into quill makes quill emit deltas when it registers that content has changed
-        // but quill incorrectly interprets the change when the selection is within the updated segment.
-        // Content coming after the selection gets moved before the selection. This moves the selection back.
+        // A note was embedded in the current blank segment while the editor had no selection, e.g. while the mobile
+        // add note bottom sheet had focus. Put the cursor back in that segment. Otherwise, when the editor gets focus
+        // back, the cursor lands at the start of the chapter and the verse is deselected. When the editor has a
+        // selection, insertEmbedKeepingSelection keeps it in place instead.
         const curSegmentRange: Range = this.segment.range;
         const insertionPoint: number = getRetainCount(delta.ops[0]) ?? 0;
         const segmentEndPoint: number = curSegmentRange.index + curSegmentRange.length - 1;
