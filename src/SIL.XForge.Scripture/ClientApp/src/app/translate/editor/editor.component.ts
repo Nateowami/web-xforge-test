@@ -1306,27 +1306,18 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     const existingSourceTab: { groupId: EditorTabGroupType; index: number } | undefined =
       this.tabState.getFirstTabOfTypeIndex('project-source');
     if (projectSource != null && canViewSource) {
-      if (sourceTabGroup != null || existingSourceTab == null) {
-        const tab = this.editorTabFactory.createTab('project-source', {
-          projectId: projectSource.projectRef,
-          headerText$: of(projectSource.shortName),
-          tooltip: projectSource.name
-        });
-        if (sourceTabGroup != null) {
-          sourceTabGroup?.addTab(tab);
-        } else if (existingSourceTab == null) {
-          this.tabState.addTab('source', tab);
-        }
+      const tabOptions: Partial<EditorTabInfo> = {
+        projectId: projectSource.projectRef,
+        headerText$: of(projectSource.shortName),
+        tooltip: projectSource.name
+      };
+      if (sourceTabGroup != null) {
+        sourceTabGroup.addTab(this.editorTabFactory.createTab('project-source', tabOptions));
+      } else if (existingSourceTab != null) {
+        // The source project may have been changed or renamed
+        this.tabState.updateTab(existingSourceTab.groupId, existingSourceTab.index, tabOptions);
       } else {
-        // The source project may have been changed, so update the existing tab to show the new source
-        const tab: EditorTabInfo | undefined = this.tabState.getTabGroup(existingSourceTab.groupId)?.tabs[
-          existingSourceTab.index
-        ];
-        if (tab != null) {
-          tab.projectId = projectSource.projectRef;
-          tab.headerText$ = of(projectSource.shortName);
-          tab.tooltip = projectSource.name;
-        }
+        this.tabState.addTab('source', this.editorTabFactory.createTab('project-source', tabOptions));
       }
     } else if (existingSourceTab != null) {
       // Remove from the group the tab is actually in, which is not the 'source' group when tab groups are
