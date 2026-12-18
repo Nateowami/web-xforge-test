@@ -363,9 +363,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     this._isReadOnly = value;
     // Read-only and editable text are styled differently, so switching between them changes the height of the text.
     // The editor can become editable after the cursor was placed in the segment the user was last editing, which pushes
-    // that segment partly out of view. While no text is shown, there is nothing to keep in view, and restoring the
-    // segment when the text loads scrolls to it anyway.
-    if (changed && !this.viewModel.isEmpty) {
+    // that segment partly out of view.
+    if (changed) {
       afterNextRender(() => this.scrollSelectionBackIntoView(), { injector: this.injector });
     }
   }
@@ -1161,6 +1160,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   }
 
   private scrollSelectionBackIntoView(): void {
+    // While no text is shown, there is nothing to keep in view, and restoring the segment when the text loads scrolls
+    // to it anyway.
     if (this.viewModel.isEmpty || this._editor == null || !this._editor.hasFocus()) {
       return;
     }
