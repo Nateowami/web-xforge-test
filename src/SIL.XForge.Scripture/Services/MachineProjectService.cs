@@ -120,6 +120,7 @@ public class MachineProjectService(
                 {
                     u.Unset(p => p.ServalData!.PreTranslationJobId);
                     u.Unset(p => p.ServalData!.PreTranslationQueuedAt);
+                    u.Unset(p => p.ServalData!.PreTranslationDraftGenerationRequestId);
                 },
                 cancellationToken: cancellationToken
             );
@@ -159,6 +160,7 @@ public class MachineProjectService(
                 {
                     u.Unset(p => p.ServalData!.PreTranslationJobId);
                     u.Unset(p => p.ServalData!.PreTranslationQueuedAt);
+                    u.Unset(p => p.ServalData!.PreTranslationDraftGenerationRequestId);
                 },
                 cancellationToken: cancellationToken
             );
@@ -204,6 +206,7 @@ public class MachineProjectService(
                     u.Set(p => p.ServalData!.PreTranslationErrorMessage, e.Message);
                     u.Unset(p => p.ServalData!.PreTranslationJobId);
                     u.Unset(p => p.ServalData!.PreTranslationQueuedAt);
+                    u.Unset(p => p.ServalData!.PreTranslationDraftGenerationRequestId);
                 },
                 cancellationToken: cancellationToken
             );
