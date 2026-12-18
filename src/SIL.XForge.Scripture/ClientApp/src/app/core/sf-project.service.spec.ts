@@ -1,13 +1,18 @@
-import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController } from '@angular/common/http/testing';
 import { fakeAsync, TestBed } from '@angular/core/testing';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
+import { getSFProjectUserConfigDocId } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { DraftingEngine } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
 import { anything, mock, verify, when } from 'ts-mockito';
 import { CommandService } from 'xforge-common/command.service';
+import { MemoryOfflineStore } from 'xforge-common/memory-offline-store';
+import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { RealtimeService } from 'xforge-common/realtime.service';
+import { provideTestOnlineStatus } from 'xforge-common/test-online-status-providers';
+import { TestOnlineStatusService } from 'xforge-common/test-online-status.service';
 import { configureTestingModule } from 'xforge-common/test-utils';
 import { DEFAULT_DRAFTING_ENGINE_AVAILABILITY } from '../translate/draft-generation/drafting-engine/drafting-engine';
+import { SFProjectUserConfigDoc } from './models/sf-project-user-config-doc';
 import { SFProjectService } from './sf-project.service';
 
 const mockedCommandService = mock(CommandService);
@@ -18,8 +23,8 @@ describe('SFProjectService', () => {
     providers: [
       { provide: CommandService, useMock: mockedCommandService },
       { provide: RealtimeService, useMock: mockedRealtimeService },
-      provideHttpClient(withInterceptorsFromDi()),
-      provideHttpClientTesting()
+      { provide: OnlineStatusService, useClass: TestOnlineStatusService },
+      provideTestOnlineStatus()
     ]
   }));
 
@@ -151,6 +156,32 @@ describe('SFProjectService', () => {
     }));
   });
 
+  describe('getUserConfigIfAvailable', () => {
+    it('should load the user config when online', async () => {
+      const env = new TestEnvironment();
+      const userConfigDoc = env.setUpUserConfig({ storedOffline: false });
+
+      expect(await env.service.getUserConfigIfAvailable('project01', 'user01')).toBe(userConfigDoc);
+    });
+
+    it('should load the user config when offline if it is stored offline', async () => {
+      const env = new TestEnvironment();
+      const userConfigDoc = env.setUpUserConfig({ storedOffline: true });
+      env.onlineStatusService.setIsOnline(false);
+
+      expect(await env.service.getUserConfigIfAvailable('project01', 'user01')).toBe(userConfigDoc);
+    });
+
+    it('should not subscribe to the user config when offline if it is not stored offline', async () => {
+      const env = new TestEnvironment();
+      env.setUpUserConfig({ storedOffline: false });
+      env.onlineStatusService.setIsOnline(false);
+
+      expect(await env.service.getUserConfigIfAvailable('project01', 'user01')).toBeUndefined();
+      verify(mockedRealtimeService.subscribe(anything(), anything())).never();
+    });
+  });
+
   describe('onlineApplyPreTranslationToProject', () => {
     it('should invoke the command service', fakeAsync(async () => {
       const jobId: string = 'job01';
@@ -270,9 +301,23 @@ describe('SFProjectService', () => {
     readonly httpTestingController: HttpTestingController;
     readonly service: SFProjectService;
 
+    readonly onlineStatusService = TestBed.inject(OnlineStatusService) as TestOnlineStatusService;
+
     constructor() {
       this.httpTestingController = TestBed.inject(HttpTestingController);
       this.service = TestBed.inject(SFProjectService);
+    }
+
+    setUpUserConfig({ storedOffline }: { storedOffline: boolean }): SFProjectUserConfigDoc {
+      const docId = getSFProjectUserConfigDocId('project01', 'user01');
+      const offlineStore = new MemoryOfflineStore();
+      if (storedOffline) {
+        offlineStore.addData(SFProjectUserConfigDoc.COLLECTION, { id: docId });
+      }
+      when(mockedRealtimeService.offlineStore).thenReturn(offlineStore);
+      const userConfigDoc = {} as SFProjectUserConfigDoc;
+      when(mockedRealtimeService.subscribe(SFProjectUserConfigDoc.COLLECTION, docId)).thenResolve(userConfigDoc);
+      return userConfigDoc;
     }
   }
 });
