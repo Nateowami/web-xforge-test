@@ -260,7 +260,22 @@ describe('LynxInsightsPanelComponent', () => {
       tick();
 
       verify(mockRouter.navigate(anything(), anything())).once();
-      verify(mockLynxInsightStateService.updateDisplayState(anything())).once();
+      // The state service shows the insight from the link, as the navigation may recreate the editor
+      verify(mockLynxInsightStateService.updateDisplayState(anything())).never();
+    }));
+
+    it('should show an insight in the current chapter without navigating', fakeAsync(() => {
+      const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
+
+      env.component.onLeafNodeClick(createTestNode('Test insight', 'warning', testInsight1));
+      tick();
+
+      verify(mockRouter.navigate(anything(), anything())).never();
+      verify(
+        mockLynxInsightStateService.updateDisplayState(
+          deepEqual({ activeInsightIds: [testInsight1.id], promptActive: false, actionOverlayActive: true })
+        )
+      ).once();
     }));
 
     it('should handle node expansion correctly', fakeAsync(() => {
