@@ -232,6 +232,15 @@ export class CheckingOverviewComponent extends DataLoadingComponent implements O
           projectId,
           this.userService.currentUserId
         );
+        if (this.projectUserConfigDoc == null) {
+          // The subscription resolves once the app is back online
+          void this.projectService.getUserConfig(projectId, this.userService.currentUserId).then(userConfigDoc => {
+            if (this.projectId === projectId) {
+              this.projectUserConfigDoc = userConfigDoc;
+              this.changeDetector.markForCheck();
+            }
+          });
+        }
         this.questionsQuery?.dispose();
         this.questionsQuery = await this.checkingQuestionsService.queryQuestions(
           projectId,
