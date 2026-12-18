@@ -743,7 +743,13 @@ describe('LynxInsightsPanelComponent', () => {
       {
         insert: 'When the wine ran out, the mother of Jesus said to him, They have no wine.',
         attributes: { segment: 'verse_2_3' }
-      }
+      },
+      { insert: '\n', attributes: { para: { style: 'p' } } },
+      { insert: 'And they obeyed.', attributes: { segment: 'verse_2_3/q_1' } },
+      { insert: '\n', attributes: { para: { style: 'q' } } },
+      { insert: { verse: { number: '4', style: 'v' } } },
+      { insert: 'Jesus said to her, Woman, what is that to us?', attributes: { segment: 'verse_2_4' } },
+      { insert: '\n', attributes: { para: { style: 'p' } } }
     ];
 
     /** Gets the text doc index of the given text, counting each embed as one character. */
@@ -791,6 +797,58 @@ describe('LynxInsightsPanelComponent', () => {
         preText: 'the wine ran out, the ',
         insightText: 'mother',
         postText: ' of Jesus said to him,'
+      });
+    }));
+
+    it('should not include text from the previous verse when the insight starts the verse', fakeAsync(() => {
+      const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
+
+      expect(processInsightText(env, indexOf('Then'), 4)).toEqual({
+        preText: '',
+        insightText: 'Then',
+        postText: ' “ the poor wine.'
+      });
+    }));
+
+    it('should keep an empty insight at the end of a verse within that verse', fakeAsync(() => {
+      const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
+
+      expect(processInsightText(env, indexOf('wine.') + 5, 0)).toEqual({
+        preText: 'Then “ the poor wine.',
+        insightText: '',
+        postText: ''
+      });
+    }));
+
+    it('should keep an empty insight at the start of a verse within that verse', fakeAsync(() => {
+      const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
+
+      expect(processInsightText(env, indexOf('When the wine'), 0)).toEqual({
+        preText: '',
+        insightText: '',
+        postText: 'When the wine ran out, the'
+      });
+    }));
+
+    it('should bound the sample by the first and last verses of an insight spanning verses', fakeAsync(() => {
+      const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
+      const index: number = indexOf('poor');
+
+      expect(processInsightText(env, index, indexOf('When the wine') + 4 - index)).toEqual({
+        preText: 'Then “ the ',
+        insightText: 'poor wine.When',
+        postText: ' the wine ran'
+      });
+    }));
+
+    it('should bound the sample by the paragraph a verse continues in', fakeAsync(() => {
+      const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
+      const index: number = indexOf('no wine.');
+
+      expect(processInsightText(env, index, indexOf('And they') + 3 - index)).toEqual({
+        preText: 'him, They have ',
+        insightText: 'no wine.\nAnd',
+        postText: ' they obeyed.'
       });
     }));
   });

@@ -759,8 +759,7 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
 
     // Keep the padding within the segments (verses) of the insight, so the sample does not show text from other verses
     const insightEnd: number = insight.range.index + insight.range.length;
-    const segmentRefs: string[] =
-      segments != null ? this.editorSegmentService.getSegmentRefs(insight.range, segments) : [];
+    const segmentRefs: string[] = segments != null ? this.getSampleSegmentRefs(insight.range, segments) : [];
     const startSegmentRange: LynxInsightRange | undefined = segments?.get(segmentRefs[0]);
     const endSegmentRange: LynxInsightRange | undefined = segments?.get(segmentRefs[segmentRefs.length - 1]);
     const minPreIndex: number = startSegmentRange?.index ?? 0;
@@ -787,6 +786,25 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
       ...insight,
       sampleTextParts: { preText, insightText, postText }
     };
+  }
+
+  /**
+   * Gets the refs of the segments that bound the sample text of an insight with the given range.
+   * These are the segments the range overlaps. A range that overlaps no segment, such as an empty range at the
+   * start or end of a verse, uses the first segment it touches instead.
+   */
+  private getSampleSegmentRefs(range: LynxInsightRange, segments: Map<string, LynxInsightRange>): string[] {
+    const segmentRefs: string[] = this.editorSegmentService.getSegmentRefs(range, segments);
+    if (segmentRefs.length > 0) {
+      return segmentRefs;
+    }
+
+    for (const [ref, segmentRange] of segments) {
+      if (segmentRange.index <= range.index && range.index <= segmentRange.index + segmentRange.length) {
+        return [ref];
+      }
+    }
+    return [];
   }
 
   /**
