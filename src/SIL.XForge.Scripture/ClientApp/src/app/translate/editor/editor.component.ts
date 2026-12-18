@@ -399,7 +399,17 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
   }
 
   setBook(book: number): void {
-    void this.router.navigate(['projects', this.projectId, 'translate', Canon.bookNumberToId(book)]);
+    // Navigate straight to the chapter the user last viewed in the book. A route without a chapter would also open it
+    // (see loadProjectUserConfig), but ResumeBaseService would then record chapter 1 as the user's location, and the
+    // Translate link in the navigation menu would lead there.
+    const lastChapter: number | undefined = this.projectUserConfigDoc?.lastChapterNum(book);
+    void this.router.navigate([
+      'projects',
+      this.projectId,
+      'translate',
+      Canon.bookNumberToId(book),
+      ...(lastChapter == null ? [] : [lastChapter])
+    ]);
   }
 
   get bookNum(): number | undefined {
@@ -1759,15 +1769,10 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     let chapter: number =
       chapterFromUrl ?? this.projectDoc?.data?.texts.find(t => t.bookNum === bookNum)?.chapters[0].number ?? 1;
 
-    if (chapterFromUrl == null && this.projectUserConfigDoc?.data != null) {
-      if (this.text != null && this.projectUserConfigDoc.data.selectedBookNum === this.text.bookNum) {
-        if (
-          this.projectUserConfigDoc.data.selectedChapterNum != null &&
-          this.chapters.includes(this.projectUserConfigDoc.data.selectedChapterNum)
-        ) {
-          chapter = this.projectUserConfigDoc.data.selectedChapterNum;
-        }
-      }
+    // Without a chapter in the route, return to the chapter the user last viewed in this book
+    const lastChapter: number | undefined = this.projectUserConfigDoc?.lastChapterNum(bookNum);
+    if (chapterFromUrl == null && lastChapter != null && this.chapters.includes(lastChapter)) {
+      chapter = lastChapter;
     }
 
     if (!this.chapters.includes(chapter)) {
@@ -1778,6 +1783,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     this.toggleNoteThreadVerses(false);
     this.chapter$.next(chapter);
     await this.changeText();
+    void this.projectUserConfigDoc?.setLastChapterNum(bookNum, chapter);
     this.toggleNoteThreadVerses(true);
     await this.updateDraftTabVisibility();
     await this.updateBiblicalTermsTabVisibility();
