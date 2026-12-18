@@ -5,7 +5,7 @@ import {
   CommandError,
   CommandErrorCode,
   CommandService,
-  isServerUnreachableError,
+  isNetworkError,
   JsonRpcError,
   JsonRpcResponse
 } from './command.service';
@@ -108,7 +108,7 @@ describe('CommandService', () => {
         expect(commandError.code).toEqual(CommandErrorCode.Other);
         expect(commandError.data).toBeUndefined();
         expect(commandError.httpStatus).toEqual(404);
-        expect(isServerUnreachableError(commandError)).toBe(false);
+        expect(isNetworkError(commandError)).toBe(false);
       });
     tick();
 
@@ -180,7 +180,7 @@ describe('CommandService', () => {
         expect(commandError.code).toEqual(CommandErrorCode.Other);
         expect(commandError.data).toBeUndefined();
         expect(commandError.httpStatus).toEqual(0);
-        expect(isServerUnreachableError(commandError)).toBe(true);
+        expect(isNetworkError(commandError)).toBe(true);
       });
     tick();
 
@@ -208,17 +208,18 @@ describe('CommandService', () => {
 
     expect(commandError).toBeInstanceOf(CommandError);
     expect(commandError!.httpStatus).toEqual(504);
-    expect(isServerUnreachableError(commandError)).toBe(true);
+    expect(isNetworkError(commandError)).toBe(true);
     env.httpMock.verify();
   }));
 
-  it('recognizes an unreachable server from an HttpErrorResponse', () => {
+  it('recognizes a network error from the HTTP status, not the message', () => {
     // Requests made outside CommandService, such as the anonymous REST calls, fail with a bare HttpErrorResponse.
-    expect(isServerUnreachableError(new HttpErrorResponse({ status: 0 }))).toBe(true);
-    expect(isServerUnreachableError(new HttpErrorResponse({ status: 504 }))).toBe(true);
-    expect(isServerUnreachableError(new HttpErrorResponse({ status: 500 }))).toBe(false);
-    expect(isServerUnreachableError(new CommandError(CommandErrorCode.NotFound, 'not found'))).toBe(false);
-    expect(isServerUnreachableError(new Error('other'))).toBe(false);
+    expect(isNetworkError(new HttpErrorResponse({ status: 0 }))).toBe(true);
+    expect(isNetworkError(new HttpErrorResponse({ status: 504 }))).toBe(true);
+    expect(isNetworkError(new HttpErrorResponse({ status: 500 }))).toBe(false);
+    expect(isNetworkError(new CommandError(CommandErrorCode.NotFound, 'not found'))).toBe(false);
+    expect(isNetworkError(new Error('other'))).toBe(false);
+    expect(isNetworkError(new CommandError(CommandErrorCode.Other, 'Http failure: 504 Gateway Timeout'))).toBe(false);
   });
 
   // It would be nice to have a test that gets down to the fall-thru condition of a type of error that didn't match
