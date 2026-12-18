@@ -1642,11 +1642,10 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
 
   private setSegment(selectedSegment?: string, selectedSegmentChecksum?: number): void {
     if (this.target == null || this.text == null) return;
-    // A link to a Lynx insight positions the editor at the insight, so do not restore the last selected segment
-    const isInsightLink: boolean = this.editorInsightState.getLinkedInsightId() != null;
     if (
       selectedSegment == null &&
-      !isInsightLink &&
+      // The Lynx insight action overlay places the cursor at the insight, which may be in a different segment
+      !this.editorInsightState.isActionOverlayActive() &&
       this.projectUserConfigDoc?.data != null &&
       this.projectUserConfigDoc.data.selectedBookNum === this.text.bookNum &&
       this.projectUserConfigDoc.data.selectedChapterNum === this.chapter &&
