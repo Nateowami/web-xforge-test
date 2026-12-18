@@ -2037,7 +2037,11 @@ export class TextComponent implements AfterViewInit, OnDestroy {
       this.project != null &&
       SF_PROJECT_RIGHTS.hasRight(this.project, this.userService.currentUserId, SFProjectDomain.Texts, Operation.View)
     ) {
+      // A newer bindQuill call sets up its own watch if it needs one. Replacing that watch with one for a location the
+      // user has left would stop the pane from loading the text when it is created.
+      const bind: number = this.bindGeneration;
       const textDoc = await this.projectService.getText(this._id);
+      if (bind !== this.bindGeneration) return;
       this.onCreateSub?.unsubscribe();
       this.onCreateSub = textDoc.create$.subscribe(() => this.bindQuill());
     }
