@@ -241,6 +241,25 @@ describe('LynxInsightEditorObjectsComponent', () => {
       verify(mockInsightStateService.updateDisplayState(anything())).never();
     }));
 
+    it('should not replace an insight whose overlay is about to open', fakeAsync(() => {
+      const env = new TestEnvironment();
+      env.setEditorReady(true);
+      env.setFilteredInsights([env.createTestInsight({ range: { index: 5, length: 10 } })]);
+      tick();
+      flush();
+      // The cursor stays in the editor when an insight in another chapter is selected in the insights panel
+      env.triggerSelectionChange({ index: 30, length: 0 });
+      tick();
+      resetCalls(mockInsightStateService);
+
+      // The chapter changes to the selected insight, which the overlay has not been opened for yet
+      when(mockInsightStateService.isActionOverlayActive()).thenReturn(true);
+      env.setFilteredInsights([env.createTestInsight({ id: 'linked-insight', range: { index: 40, length: 5 } })]);
+      tick();
+
+      verify(mockInsightStateService.updateDisplayState(anything())).never();
+    }));
+
     it('should not update display state when selection is null (chapter navigation)', fakeAsync(() => {
       const env = new TestEnvironment();
 

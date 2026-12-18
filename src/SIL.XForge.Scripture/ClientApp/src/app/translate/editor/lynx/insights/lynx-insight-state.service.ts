@@ -293,7 +293,10 @@ export class LynxInsightStateService {
     const linkedInsightId: string | undefined = this.getLinkedInsightId();
     if (linkedInsightId == null) return;
 
-    this.updateDisplayState({ activeInsightIds: [linkedInsightId], promptActive: false, actionOverlayActive: true });
+    // An insight that no longer exists gets no overlay, and the editor ignores the cursor while an overlay is pending
+    if (this.getInsight(linkedInsightId) != null) {
+      this.updateDisplayState({ activeInsightIds: [linkedInsightId], promptActive: false, actionOverlayActive: true });
+    }
     this.removeInsightLink();
   }
 
