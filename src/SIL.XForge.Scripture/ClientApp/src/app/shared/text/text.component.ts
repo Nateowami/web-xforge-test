@@ -1680,7 +1680,6 @@ export class TextComponent implements AfterViewInit, OnDestroy {
 
     if (this._editor != null && segmentRef == null) {
       if (
-        this._editor.getSelection() == null &&
         this.segment != null &&
         this.segment.text === '' &&
         delta?.ops != null &&
@@ -1689,10 +1688,12 @@ export class TextComponent implements AfterViewInit, OnDestroy {
         delta.ops[1].insert != null &&
         delta.ops[1].insert['note-thread-embed'] != null
       ) {
-        // A note was embedded in the current blank segment while the editor had no selection, e.g. while the mobile
-        // add note bottom sheet had focus. Put the cursor back in that segment. Otherwise, when the editor gets focus
-        // back, the cursor lands at the start of the chapter and the verse is deselected. When the editor has a
-        // selection, insertEmbedKeepingSelection keeps it in place instead.
+        // A note was embedded in the current blank segment. Put the cursor in that segment again, after the note.
+        // Without a selection, e.g. while the mobile add note bottom sheet has focus, the cursor would otherwise land
+        // at the start of the chapter when the editor gets focus back, and the verse would be deselected.
+        // With a selection, insertEmbedKeepingSelection has already put it at the right index, but setting it here
+        // makes the browser place its caret again once the note is formatted. Otherwise Chrome types the next
+        // character inside the note's text anchor, ahead of the blank, and removing the blank deletes that character.
         const curSegmentRange: Range = this.segment.range;
         const insertionPoint: number = getRetainCount(delta.ops[0]) ?? 0;
         const segmentEndPoint: number = curSegmentRange.index + curSegmentRange.length - 1;
