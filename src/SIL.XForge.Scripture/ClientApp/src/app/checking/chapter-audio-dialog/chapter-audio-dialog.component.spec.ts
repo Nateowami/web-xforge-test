@@ -169,6 +169,38 @@ describe('ChapterAudioDialogComponent', () => {
     expect(env.numberOfTimesDialogClosed).toEqual(1);
   }));
 
+  it('saves the timing data chosen when Save was clicked, even if it changes during the upload', fakeAsync(async () => {
+    let finishUploading: (url: string) => void = () => {};
+    when(
+      mockedFileService.tryOnlineUploadFile(
+        anything(),
+        anything(),
+        anything(),
+        anything(),
+        anything(),
+        anything(),
+        true
+      )
+    ).thenReturn(new Promise<string>(resolve => (finishUploading = resolve)));
+    await env.component.audioUpdate(env.audioFile);
+    await env.component.prepareTimingFileUpload(env.timingFile);
+    const book: number = env.component.book;
+    const chapter: number = env.component.chapter;
+
+    const saving: Promise<void> = env.component.save();
+    await env.wait();
+    env.component.deleteTimingData();
+    finishUploading('audio url');
+    await saving;
+    await env.wait();
+
+    verify(
+      env.projectServiceSpy.onlineCreateAudioTimingData('project01', book, chapter, anything(), 'audio url')
+    ).once();
+    expect(env.savedTimingData.length).toEqual(2);
+    expect(env.numberOfTimesDialogClosed).toEqual(1);
+  }));
+
   it('should default selection to first chapter with question and no audio', fakeAsync(() => {
     const chapterOfFirstQuestion: Chapter = TestEnvironment.textsByBookId[
       Canon.bookNumberToId(env.question1.data?.verseRef.bookNum!)
@@ -597,8 +629,7 @@ describe('ChapterAudioDialogComponent', () => {
   it('will allow saving when fields are empty if they began filled', fakeAsync(() => {
     env.component.book = 1;
     env.component.chapter = 2;
-    const projectServiceSpy = spy(env.component['projectService']);
-    when(projectServiceSpy.onlineDeleteAudioTimingData('project01', 1, 2)).thenResolve();
+    when(env.projectServiceSpy.onlineDeleteAudioTimingData('project01', 1, 2)).thenResolve();
 
     env.component['checkForPreexistingAudio'];
 
@@ -643,6 +674,7 @@ describe('ChapterAudioDialogComponent', () => {
     env.fixture.detectChanges();
     flush();
     verify(env.dialogServiceSpy.message('chapter_audio_dialog.delete_failed')).once();
+    verify(env.errorReportingServiceSpy.silentError(anything(), anything())).never();
     expect(env.numberOfTimesDialogClosed).toEqual(0);
     expect(env.component.isLoadingAudio).toBe(false);
   }));
