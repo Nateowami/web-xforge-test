@@ -3758,6 +3758,59 @@ describe('EditorComponent', () => {
         discardPeriodicTasks();
         env.dispose();
       }));
+
+      it('should not use a source project that finished loading after the source was changed again', fakeAsync(() => {
+        const env = new TestEnvironment();
+        env.wait();
+        env.component['tabStateInitialized$'].next(true);
+        env.wait();
+        const originalSource: TranslateSource = cloneDeep(env.getProjectDoc('project01').data!.translateConfig.source!);
+        const newSource: TranslateSource = {
+          paratextId: 'source03',
+          projectRef: 'project03',
+          name: 'new source',
+          shortName: 'NEW',
+          writingSystem: { tag: 'qaa' }
+        };
+        // The new source project is slow to load
+        env.addSourceProject(newSource, {}, 1000);
+
+        env.setSourceRemotely('project01', newSource);
+        tick();
+        // The source text does not wait for the source project to load
+        expect(env.component.source?.id?.projectId).toEqual('project03');
+
+        // The administrator changes the source back before the new source project has loaded
+        env.setSourceRemotely('project01', originalSource);
+        tick(1000);
+        env.wait();
+
+        expect(env.component.source?.id?.projectId).toEqual('project02');
+        expect(env.component.sourceProjectDoc?.id).toEqual('project02');
+        const sourceTab: EditorTabInfo | undefined = env.component.tabState
+          .getTabGroup('source')
+          ?.tabs.find(tab => tab.type === 'project-source');
+        expect(sourceTab?.projectId).toEqual('project02');
+        discardPeriodicTasks();
+        env.dispose();
+      }));
+
+      it('should not update the source tab when other project properties are changed', fakeAsync(() => {
+        const env = new TestEnvironment();
+        env.wait();
+        env.component['tabStateInitialized$'].next(true);
+        env.wait();
+        const updateTabSpy = spyOn(env.component.tabState, 'updateTab').and.callThrough();
+
+        env.updateFontSize('project01', 18);
+        expect(updateTabSpy).not.toHaveBeenCalled();
+
+        const source: TranslateSource = env.getProjectDoc('project01').data!.translateConfig.source!;
+        env.changeSourceProject('project01', { ...source, name: 'Renamed source' });
+        expect(updateTabSpy).toHaveBeenCalledTimes(1);
+        discardPeriodicTasks();
+        env.dispose();
+      }));
     });
 
     describe('initEditorTabs', () => {
@@ -5060,15 +5113,24 @@ class TestEnvironment {
 
   /** Simulates an administrator changing the source project on the project settings page. */
   changeSourceProject(projectId: string, source: TranslateSource, sourceData: RecursivePartial<SFProject> = {}): void {
-    // Set up the new source project and its text
+    this.addSourceProject(source, sourceData);
+    this.setSourceRemotely(projectId, source);
+    this.wait();
+  }
+
+  /** Sets up a project and its text, so that it can be used as a source. */
+  addSourceProject(source: TranslateSource, sourceData: RecursivePartial<SFProject> = {}, loadDelayMs = 0): void {
     this.setupProject(sourceData, source.projectRef);
-    when(mockedSFProjectService.getProfile(source.projectRef)).thenCall(() =>
-      this.realtimeService.subscribe(SFProjectProfileDoc.COLLECTION, source.projectRef)
-    );
+    when(mockedSFProjectService.getProfile(source.projectRef)).thenCall(async () => {
+      if (loadDelayMs > 0) await new Promise(resolve => setTimeout(resolve, loadDelayMs));
+      return this.realtimeService.subscribe(SFProjectProfileDoc.COLLECTION, source.projectRef);
+    });
     this.addTextDoc(new TextDocId(source.projectRef, 40, 1, 'target'), 'source');
+  }
+
+  setSourceRemotely(projectId: string, source: TranslateSource): void {
     const projectDoc: SFProjectProfileDoc = this.getProjectDoc(projectId);
     projectDoc.submitJson0Op(op => op.set(p => p.translateConfig.source, source), false);
-    this.wait();
   }
 
   updateFontSize(projectId: string, size: number): void {
