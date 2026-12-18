@@ -66,11 +66,23 @@ export function isNetworkError(error: any): boolean {
   );
 }
 
+/**
+ * Whether a request failed because the server could not be reached: the browser got no response (status 0), or the
+ * service worker answered for an offline server (504). Accepts an HttpErrorResponse or a CommandError wrapping one.
+ */
+export function isServerUnreachableError(error: unknown): boolean {
+  const status: number | undefined =
+    error instanceof CommandError ? error.httpStatus : error instanceof HttpErrorResponse ? error.status : undefined;
+  return status === 0 || status === 504;
+}
+
 export class CommandError extends Error {
   constructor(
     public readonly code: CommandErrorCode,
     message: string,
-    public readonly data?: unknown
+    public readonly data?: unknown,
+    /** The status of the HttpErrorResponse the request failed with, if any (0 when no response was received). */
+    public readonly httpStatus?: number
   ) {
     super(message);
     // this restores the prototype chain, so that the class can properly inherit from the built-in Error class
@@ -131,6 +143,7 @@ export class CommandService {
       let code: CommandErrorCode = CommandErrorCode.Other;
       let moreInformation: string;
       let data: unknown;
+      const httpStatus: number | undefined = error instanceof HttpErrorResponse ? error.status : undefined;
       if (hasObjectProp(error, 'error') && error.error instanceof ErrorEvent) {
         const errorEvent: ErrorEvent = error.error;
         moreInformation = `${errorEvent.type}: ${errorEvent.message}`;
@@ -156,7 +169,7 @@ export class CommandService {
         moreInformation = `Unexpected error type: ${error}`;
       }
       const message = `Error invoking ${method}: ${moreInformation}`;
-      throw new CommandError(code, message, data);
+      throw new CommandError(code, message, data, httpStatus);
     }
   }
 }
