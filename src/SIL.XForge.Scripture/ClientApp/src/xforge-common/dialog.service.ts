@@ -97,13 +97,22 @@ export class DialogService {
     close?: I18nKey | Observable<string>,
     options?: { disableClose?: boolean }
   ): Promise<void> {
-    return await this.openGenericDialog(
+    return await this.openMessage(message, close, options).result;
+  }
+
+  /** Like {@link message}, but returns the dialog reference so the caller can also close the dialog itself. */
+  openMessage(
+    message: I18nKey | Observable<string>,
+    close?: I18nKey | Observable<string>,
+    options?: { disableClose?: boolean }
+  ): GenericDialogRef<void> {
+    return this.openGenericDialog<void>(
       {
         title: this.ensureLocalized(message),
         options: [{ value: undefined, label: this.ensureLocalized(close ?? 'dialog.close'), highlight: true }]
       },
       options
-    ).result;
+    );
   }
 
   get openDialogCount(): number {
