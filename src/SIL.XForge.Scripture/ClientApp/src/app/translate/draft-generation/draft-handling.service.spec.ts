@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { ParagraphBreakFormat, QuoteFormat } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
 import { DeltaOperation } from 'rich-text';
-import { of } from 'rxjs';
+import { BehaviorSubject, of } from 'rxjs';
 import { anything, instance, mock, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { configureTestingModule } from 'xforge-common/test-utils';
@@ -19,6 +19,7 @@ const mockedActivatedProjectService = mock(ActivatedProjectService);
 describe('DraftHandlingService', () => {
   let service: DraftHandlingService;
   const mockProject = mock(SFProjectProfileDoc);
+  let projectChanges$: BehaviorSubject<SFProjectProfileDoc>;
 
   configureTestingModule(() => ({
     providers: [
@@ -29,7 +30,8 @@ describe('DraftHandlingService', () => {
   }));
 
   beforeEach(() => {
-    when(mockedActivatedProjectService.changes$).thenReturn(of(instance(mockProject)));
+    projectChanges$ = new BehaviorSubject<SFProjectProfileDoc>(instance(mockProject));
+    when(mockedActivatedProjectService.changes$).thenReturn(projectChanges$);
     service = TestBed.inject(DraftHandlingService);
   });
 
@@ -90,7 +92,7 @@ describe('DraftHandlingService', () => {
       ).twice();
     });
 
-    it('should not cache book drafts when timestamp is undefined', async () => {
+    it('should cache the latest book draft until the project changes', async () => {
       const textDocId = new TextDocId('project01', 1, 1);
       const firstDraft = new Map<string, DeltaOperation[]>([
         ['1', [{ insert: 'First draft', attributes: { segment: 'verse_1_1' } }]]
@@ -110,12 +112,58 @@ describe('DraftHandlingService', () => {
 
       const firstResult: Map<string, DeltaOperation[]> = await service.getBookDraft(textDocId, {});
       const secondResult: Map<string, DeltaOperation[]> = await service.getBookDraft(textDocId, {});
-
       expect(firstResult).toBe(firstDraft);
-      expect(secondResult).toBe(secondDraft);
+      expect(secondResult).toBe(firstDraft);
+
+      // A build starting or finishing changes the project, so the latest draft is fetched again
+      projectChanges$.next(instance(mockProject));
+      const thirdResult: Map<string, DeltaOperation[]> = await service.getBookDraft(textDocId, {});
+      expect(thirdResult).toBe(secondDraft);
       verify(
         mockedDraftGenerationService.getGeneratedDraftBookDeltaOperations('project01', 1, undefined, undefined)
       ).twice();
+    });
+
+    it('should not mix the latest book draft with a book draft at a timestamp', async () => {
+      const textDocId = new TextDocId('project01', 1, 1);
+      const timestamp = new Date('2025-03-25T01:02:03Z');
+      const latestDraft = new Map<string, DeltaOperation[]>([
+        ['1', [{ insert: 'Latest draft', attributes: { segment: 'verse_1_1' } }]]
+      ]);
+      const olderDraft = new Map<string, DeltaOperation[]>([
+        ['1', [{ insert: 'Older draft', attributes: { segment: 'verse_1_1' } }]]
+      ]);
+      when(
+        mockedDraftGenerationService.getGeneratedDraftBookDeltaOperations('project01', 1, undefined, undefined)
+      ).thenReturn(of(latestDraft));
+      when(
+        mockedDraftGenerationService.getGeneratedDraftBookDeltaOperations('project01', 1, timestamp, undefined)
+      ).thenReturn(of(olderDraft));
+
+      expect(await service.getBookDraft(textDocId, {})).toBe(latestDraft);
+      expect(await service.getBookDraft(textDocId, { timestamp })).toBe(olderDraft);
+    });
+
+    it('should not cache an empty book draft', async () => {
+      // An empty map is also what is returned offline or when the draft could not be retrieved
+      const textDocId = new TextDocId('project01', 1, 1);
+      const timestamp = new Date('2025-03-25T01:02:03Z');
+      const bookDraftByChapter = new Map<string, DeltaOperation[]>([
+        ['1', [{ insert: 'In the beginning', attributes: { segment: 'verse_1_1' } }]]
+      ]);
+
+      when(
+        mockedDraftGenerationService.getGeneratedDraftBookDeltaOperations(
+          anything(),
+          anything(),
+          anything(),
+          anything()
+        )
+      ).thenReturn(of(new Map()), of(new Map()), of(bookDraftByChapter));
+
+      expect((await service.getBookDraft(textDocId, {})).size).toBe(0);
+      expect((await service.getBookDraft(textDocId, { timestamp })).size).toBe(0);
+      expect(await service.getBookDraft(textDocId, {})).toBe(bookDraftByChapter);
     });
   });
 
