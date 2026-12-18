@@ -154,6 +154,24 @@ describe('TabStateService', () => {
       expect(service['groups'].get(groupId)!.selectedIndex).toBe(1);
     });
 
+    it('should update a tab and emit the change without changing the selection', () => {
+      const groupId: string = 'source';
+      const tabs: TabInfo<string>[] = [
+        { id: uuid(), type: 'type-a', headerText$: of('Header 1'), closeable: true, movable: true },
+        { id: uuid(), type: 'type-b', headerText$: of('Header 2'), tooltip: 'Old', closeable: true, movable: true }
+      ];
+      service['groups'].set(groupId, new TabGroup<string, any>(groupId, tabs));
+      service.selectTab(groupId, 1);
+      const emittedTooltips: (string | undefined)[] = [];
+      service.tabs$.subscribe(flatTabs => emittedTooltips.push(flatTabs[1].tooltip));
+
+      service.updateTab(groupId, 1, { tooltip: 'New' });
+
+      expect(emittedTooltips).toEqual(['Old', 'New']);
+      expect(service['groups'].get(groupId)!.tabs[1]).toBe(tabs[1]);
+      expect(service['groups'].get(groupId)!.selectedIndex).toBe(1);
+    });
+
     describe('moveTab', () => {
       it('should move a tab within the same group', () => {
         const groupId: string = 'source';
@@ -336,6 +354,14 @@ describe('TabStateService', () => {
 
         expect(service['tabsToDeconsolidate']?.get('source')).toEqual(sourceTabs.concat(tabToAdd));
         expect(targetGroup?.selectedIndex).toEqual(targetGroup?.tabs.indexOf(tabToAdd));
+      });
+
+      it('should keep a tab updated while consolidated when tab groups are deconsolidated', () => {
+        service.consolidateTabGroups('target');
+        service.updateTab('target', 0, { tooltip: 'Updated' });
+
+        service.deconsolidateTabGroups();
+        expect(service['groups'].get('source')?.tabs[0].tooltip).toBe('Updated');
       });
 
       it('should deconsolidate tab groups', () => {
