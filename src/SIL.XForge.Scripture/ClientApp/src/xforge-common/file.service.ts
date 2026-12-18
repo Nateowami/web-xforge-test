@@ -12,7 +12,9 @@ import {
   createStorageFileData,
   createUploadFileData,
   FileOfflineData,
-  FileType
+  FileType,
+  isPendingFileDeletion,
+  isPendingFileUpload
 } from './models/file-offline-data';
 import { ProjectDataDoc } from './models/project-data-doc';
 import { OfflineStore } from './offline-store';
@@ -297,10 +299,10 @@ export class FileService {
       for (const fileType of this.typeRegistry.fileTypes) {
         const files = await this.offlineStore.getAll<FileOfflineData>(fileType);
         for (const fileData of files) {
-          if (fileData.deleteRef != null && fileData.projectRef != null) {
+          if (isPendingFileDeletion(fileData)) {
             await this.onlineDeleteFile(fileType, fileData.projectRef, fileData.id, fileData.deleteRef);
             await this.offlineStore.delete(fileType, fileData.id);
-          } else if (fileData.onlineUrl == null && fileData.projectRef != null && this.realtimeService != null) {
+          } else if (isPendingFileUpload(fileData) && this.realtimeService != null) {
             // The file has not been uploaded to the server
             const doc = await this.realtimeService.onlineFetch<ProjectDataDoc>(
               fileData.dataCollection,
