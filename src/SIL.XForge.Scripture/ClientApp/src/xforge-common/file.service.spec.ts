@@ -126,6 +126,28 @@ describe('FileService', () => {
     env.httpMock.verify();
   }));
 
+  it('returns the uploaded file url even if caching the uploaded file fails', fakeAsync(() => {
+    const env = new TestEnvironment();
+    let url: string | undefined;
+    env.service
+      .tryOnlineUploadFile(
+        FileType.Audio,
+        env.projectId,
+        TestDataDoc.COLLECTION,
+        env.dataId,
+        env.audioBlob,
+        env.filename,
+        true
+      )
+      .then(u => (url = u));
+    env.setupUploadResponse();
+    // The file is on the server, so callers such as the chapter audio dialog must get its url to avoid uploading again
+    env.setupAudioErrorResponse(env.audioUrl);
+    expect(url).toBe(env.audioUrl);
+    expect(env.getCachedValue(env.dataId)).toBeUndefined();
+    env.httpMock.verify();
+  }));
+
   it('should not cache file that is not available offline', fakeAsync(() => {
     const env = new TestEnvironment();
     env.simulateUploadAudio(env.doc!);
@@ -412,6 +434,12 @@ class TestEnvironment {
     request.flush(getAudioBlob());
     tick();
     return requestedUrl;
+  }
+
+  setupAudioErrorResponse(url: string): void {
+    const req: RequestMatch = { url: formatFileSource(FileType.Audio, url), method: 'GET' };
+    this.httpMock.expectOne(req).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+    tick();
   }
 
   setupUploadErrorResponse(): void {
