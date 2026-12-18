@@ -4,6 +4,7 @@ using NSubstitute.Extensions;
 using NUnit.Framework;
 using Paratext.Data;
 using Paratext.Data.ProjectSettingsAccess;
+using PtxUtils;
 using SIL.Scripture;
 using SIL.XForge.Scripture.Models;
 using SIL.XForge.Services;
@@ -15,9 +16,11 @@ public class LazyScrTextCollectionTests
 {
     private readonly HexId _project01 = HexId.CreateNew();
     private readonly HexId _project02 = HexId.CreateNew();
+    private readonly HexId _project03 = HexId.CreateNew();
     private const string User01 = "user01";
     private const string Project01Name = "Proj01";
     private const string Project02Name = "Proj02";
+    private const string Project03Name = "Proj03";
 
     [Test]
     public void FindById_BaseProject_Missing()
@@ -172,6 +175,137 @@ public class LazyScrTextCollectionTests
         Assert.That(versification.Name, Is.EqualTo($"{ScrVersType.Vulgate}-{_project02.Id}"));
         Assert.That(versification.BaseVersification.Type, Is.EqualTo(ScrVersType.Vulgate));
         Assert.That(versification.GetLastChapter(Canon.BookIdToNumber("JHN")), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void FindById_BaseProjectChain_UsesRootCustomVersification()
+    {
+        // Setup: a back translation of a daughter translation of a root project
+        var env = new TestEnvironment();
+        env.ConfigureProject(
+            User01,
+            _project01,
+            Project01Name,
+            SettingsFormat.Paratext8,
+            ScrVers.English,
+            baseProjectId: _project02,
+            baseProjectName: Project02Name
+        );
+        env.ConfigureProject(
+            User01,
+            _project02,
+            Project02Name,
+            SettingsFormat.Paratext8,
+            ScrVers.Original,
+            baseProjectId: _project03,
+            baseProjectName: Project03Name,
+            customVersification: TestEnvironment.CustomVersificationWithTwoMalachiChapters,
+            projectType: "Daughter"
+        );
+        env.ConfigureProject(
+            User01,
+            _project03,
+            Project03Name,
+            SettingsFormat.Paratext8,
+            ScrVers.Vulgate,
+            customVersification: TestEnvironment.CustomVersificationWithOneJohnChapter
+        );
+
+        // SUT
+        ScrText? scrText = env.Service.FindById(User01, _project01.Id);
+
+        // Like Paratext, every project in the chain uses the root project's versification
+        ScrVers versification = scrText!.Settings.Versification;
+        Assert.That(versification.Name, Is.EqualTo($"{ScrVersType.Vulgate}-{_project03.Id}"));
+        Assert.That(versification.GetLastChapter(Canon.BookIdToNumber("JHN")), Is.EqualTo(1));
+        Assert.That(
+            versification.GetLastChapter(Canon.BookIdToNumber("MAL")),
+            Is.EqualTo(ScrVers.Vulgate.GetLastChapter(Canon.BookIdToNumber("MAL")))
+        );
+        Assert.That(versification, Is.EqualTo(env.Service.FindById(User01, _project02.Id)!.Settings.Versification));
+        Assert.That(versification, Is.EqualTo(env.Service.FindById(User01, _project03.Id)!.Settings.Versification));
+    }
+
+    [Test]
+    public void FindById_BaseProjectCycle_StopsAtRepeatedProject()
+    {
+        // Setup: two projects that are each other's base project
+        var env = new TestEnvironment();
+        env.ConfigureProject(
+            User01,
+            _project01,
+            Project01Name,
+            SettingsFormat.Paratext8,
+            ScrVers.English,
+            baseProjectId: _project02,
+            baseProjectName: Project02Name
+        );
+        env.ConfigureProject(
+            User01,
+            _project02,
+            Project02Name,
+            SettingsFormat.Paratext8,
+            ScrVers.Vulgate,
+            baseProjectId: _project01,
+            baseProjectName: Project01Name
+        );
+
+        // SUT
+        ScrText? scrText = env.Service.FindById(User01, _project01.Id);
+
+        // The chain is followed until it returns to a project already visited, so the base project's type is used
+        Assert.That(scrText!.Settings.Versification.Type, Is.EqualTo(ScrVersType.Vulgate));
+    }
+
+    [Test]
+    public void VersificationFileExists_DerivedProject_ChecksBaseProject()
+    {
+        // Setup: only the back translation has a (stale) custom.vrs
+        var env = new TestEnvironment();
+        env.ConfigureProject(
+            User01,
+            _project01,
+            Project01Name,
+            SettingsFormat.Paratext8,
+            baseProjectId: _project02,
+            baseProjectName: Project02Name,
+            customVersification: TestEnvironment.CustomVersificationWithTwoMalachiChapters
+        );
+        env.ConfigureProject(User01, _project02, Project02Name, SettingsFormat.Paratext8, ScrVers.Vulgate);
+        env.ConfigureProject(
+            User01,
+            _project03,
+            Project03Name,
+            SettingsFormat.Paratext8,
+            baseProjectId: _project01,
+            baseProjectName: Project01Name
+        );
+
+        // SUT: the back translation's own custom.vrs is not the one its versification is loaded from
+        Assert.That(
+            Versification.Table.Implementation.VersificationFileExists($"{ScrVersType.English}-{_project01.Id}"),
+            Is.False
+        );
+
+        // Setup: give the base project a custom.vrs
+        env.ConfigureProject(
+            User01,
+            _project02,
+            Project02Name,
+            SettingsFormat.Paratext8,
+            ScrVers.Vulgate,
+            customVersification: TestEnvironment.CustomVersificationWithOneJohnChapter
+        );
+
+        // SUT: the base project's custom.vrs is found for both derived projects in the chain
+        Assert.That(
+            Versification.Table.Implementation.VersificationFileExists($"{ScrVersType.English}-{_project01.Id}"),
+            Is.True
+        );
+        Assert.That(
+            Versification.Table.Implementation.VersificationFileExists($"{ScrVersType.English}-{_project03.Id}"),
+            Is.True
+        );
     }
 
     [Test]
@@ -412,6 +546,7 @@ public class LazyScrTextCollectionTests
         /// <param name="baseProjectId">Optional. The base project identifier.</param>
         /// <param name="baseProjectName">Optional. The base project name.</param>
         /// <param name="customVersification">Optional. The contents of the project's custom.vrs file.</param>
+        /// <param name="projectType">Optional. The derived project type (e.g. "Daughter"), if there is a base project.</param>
         /// <param name="useLegacyBaseTranslationSetting">
         /// Optional. Write the base project to the legacy BaseTranslation setting, with an empty TranslationInfo.
         /// </param>
@@ -427,6 +562,7 @@ public class LazyScrTextCollectionTests
             HexId? baseProjectId = null,
             string baseProjectName = "",
             string? customVersification = null,
+            string projectType = "BackTranslation",
             bool useLegacyBaseTranslationSetting = false
         )
         {
@@ -439,8 +575,8 @@ public class LazyScrTextCollectionTests
             string translationInfo =
                 baseProjectId is null ? string.Empty
                 : useLegacyBaseTranslationSetting
-                    ? $"<TranslationInfo></TranslationInfo><BaseTranslation>BackTranslation:{baseProjectName}:{baseProjectId.Id}</BaseTranslation>"
-                : $"<TranslationInfo>BackTranslation:{baseProjectName}:{baseProjectId.Id}</TranslationInfo>";
+                    ? $"<TranslationInfo></TranslationInfo><BaseTranslation>{projectType}:{baseProjectName}:{baseProjectId.Id}</BaseTranslation>"
+                : $"<TranslationInfo>{projectType}:{baseProjectName}:{baseProjectId.Id}</TranslationInfo>";
             string content =
                 $"<ScriptureText><Name>{projectName}</Name><Guid>{projectId.Id}</Guid>{versification}{translationInfo}</ScriptureText>";
             FileSystemService
@@ -489,7 +625,7 @@ public class LazyScrTextCollectionTests
                     if (baseProjectId is not null)
                     {
                         scrText.Settings.TranslationInfo = new TranslationInformation(
-                            ProjectType.BackTranslation,
+                            new Enum<ProjectType>(projectType),
                             baseProjectName,
                             baseProjectId
                         );
