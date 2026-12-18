@@ -142,6 +142,15 @@ export class TabStateService<TGroupId extends string, T extends TabInfo<string>>
     this.tabGroupsSource$.next(this.groups);
   }
 
+  /**
+   * Changes properties of an existing tab, keeping its position and selection.
+   * The tab object is updated rather than replaced, because tab consolidation tracks tabs by reference.
+   */
+  updateTab(groupId: TGroupId, index: number, changes: Partial<T>): void {
+    Object.assign(this.groups.get(groupId)!.tabs[index], changes);
+    this.tabGroupsSource$.next(this.groups);
+  }
+
   selectTab(groupId: TGroupId, index: number): void {
     this.groups.get(groupId)!.selectedIndex = index;
     this.tabGroupsSource$.next(this.groups);
