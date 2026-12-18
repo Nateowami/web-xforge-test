@@ -60,17 +60,11 @@ function isJsonRpcSuccess(value: unknown): value is JsonRpcSuccess<unknown> {
   return hasPropWithValue(value, 'jsonrpc', '2.0') && hasStringProp(value, 'id') && hasProp(value, 'result');
 }
 
-export function isNetworkError(error: any): boolean {
-  return (
-    error instanceof CommandError && hasStringProp(error, 'message') && error.message.includes('504 Gateway Timeout')
-  );
-}
-
 /**
  * Whether a request failed because the server could not be reached: the browser got no response (status 0), or the
  * service worker answered for an offline server (504). Accepts an HttpErrorResponse or a CommandError wrapping one.
  */
-export function isServerUnreachableError(error: unknown): boolean {
+export function isNetworkError(error: unknown): boolean {
   const status: number | undefined =
     error instanceof CommandError ? error.httpStatus : error instanceof HttpErrorResponse ? error.status : undefined;
   return status === 0 || status === 504;
