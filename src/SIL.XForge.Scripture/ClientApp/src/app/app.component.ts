@@ -40,6 +40,7 @@ import { LocationService } from 'xforge-common/location.service';
 import { Breakpoint, MediaBreakpointService } from 'xforge-common/media-breakpoints/media-breakpoint.service';
 import { UserDoc } from 'xforge-common/models/user-doc';
 import { NoticeService } from 'xforge-common/notice.service';
+import { OfflineStore } from 'xforge-common/offline-store';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { PWA_BEFORE_PROMPT_CAN_BE_SHOWN_AGAIN, PwaService } from 'xforge-common/pwa.service';
 import { RouterLinkDirective } from 'xforge-common/router-link.directive';
@@ -136,6 +137,7 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
     readonly urls: ExternalUrlService,
     readonly featureFlags: FeatureFlagService,
     private readonly pwaService: PwaService,
+    offlineStore: OfflineStore,
     private readonly themeService: ThemeService,
     private readonly fontService: FontService,
     private readonly brandingService: BrandingService,
@@ -173,6 +175,8 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
     });
 
     pwaService.hasUpdate$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(() => (this.hasUpdate = true));
+    // A newer version of the app open in another tab has upgraded the offline store, which this page can't open now
+    offlineStore.outdated$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(() => (this.hasUpdate = true));
 
     // Google Analytics - send data at end of navigation so we get data inside the SPA client-side routing
     if (environment.releaseStage === 'live') {
