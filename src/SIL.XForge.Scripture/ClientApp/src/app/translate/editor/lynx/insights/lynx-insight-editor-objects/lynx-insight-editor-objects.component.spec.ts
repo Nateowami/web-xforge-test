@@ -3,8 +3,7 @@ import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core
 import { Delta } from 'quill';
 import { LynxInsightFilter, LynxInsightType } from 'realtime-server/lib/esm/scriptureforge/models/lynx-insight';
 import { BehaviorSubject, Subject } from 'rxjs';
-import { anything, deepEqual, instance, mock, verify, when } from 'ts-mockito';
-import { ActivatedBookChapterService, RouteBookChapter } from 'xforge-common/activated-book-chapter.service';
+import { anything, instance, mock, resetCalls, verify, when } from 'ts-mockito';
 import { configureTestingModule } from 'xforge-common/test-utils';
 import { TextDocId } from '../../../../../core/models/text-doc';
 import { provideCustomIcons } from '../../../../../shared/custom-icons';
@@ -25,7 +24,6 @@ const mockInsightStateService = mock(LynxInsightStateService);
 const mockEditorReadyService = mock(QuillEditorReadyService);
 const mockOverlayService = mock(LynxInsightOverlayService);
 const mockLynxWorkspaceService = mock(LynxWorkspaceService);
-const mockActivatedBookChapterService = mock(ActivatedBookChapterService);
 const mockDestroyRef = mock(DestroyRef);
 const mockTextModelConverter = mock<LynxTextModelConverter>();
 
@@ -39,7 +37,6 @@ describe('LynxInsightEditorObjectsComponent', () => {
       { provide: EditorReadyService, useMock: mockEditorReadyService },
       { provide: LynxInsightOverlayService, useMock: mockOverlayService },
       { provide: LynxWorkspaceService, useMock: mockLynxWorkspaceService },
-      { provide: ActivatedBookChapterService, useMock: mockActivatedBookChapterService },
       { provide: DestroyRef, useMock: mockDestroyRef },
       { provide: LynxEditorAdapterFactory, useClass: TestLynxEditorAdapterFactory }
     ],
@@ -282,97 +279,6 @@ describe('LynxInsightEditorObjectsComponent', () => {
     }));
   });
 
-  describe('book/chapter navigation', () => {
-    it('should clear display state when changing chapters', fakeAsync(() => {
-      const env = new TestEnvironment();
-      const testInsight = env.createTestInsight();
-
-      env.setEditorReady(true);
-      env.setFilteredInsights([testInsight]);
-      tick();
-      flush();
-
-      // Set some display state (simulate active insights)
-      env.setDisplayState({
-        activeInsightIds: [testInsight.id],
-        actionOverlayActive: true,
-        promptActive: true,
-        cursorActiveInsightIds: [testInsight.id]
-      });
-      tick();
-
-      // Trigger chapter change
-      env.changeBookChapter('MAT', 2);
-      tick();
-
-      // Verify clearDisplayState was called on chapter change
-      verify(mockInsightStateService.clearDisplayState()).atLeast(1);
-    }));
-
-    it('should clear display state when changing books', fakeAsync(() => {
-      const env = new TestEnvironment();
-      const testInsight = env.createTestInsight();
-
-      env.setEditorReady(true);
-      env.setFilteredInsights([testInsight]);
-      tick();
-      flush();
-
-      // Set some display state (simulate active insights)
-      env.setDisplayState({
-        activeInsightIds: [testInsight.id],
-        actionOverlayActive: true,
-        promptActive: true,
-        cursorActiveInsightIds: [testInsight.id]
-      });
-      tick();
-
-      // Trigger book change
-      env.changeBookChapter('MRK', 1);
-      tick();
-
-      // Verify clearDisplayState was called on book change
-      verify(mockInsightStateService.clearDisplayState()).atLeast(1);
-    }));
-
-    it('should show the insight linked in the url when created', fakeAsync(() => {
-      // Navigating from a route without a chapter recreates the editor after the insights panel set the active insight
-      new TestEnvironment({ linkedInsightId: 'linked-insight' });
-      tick();
-
-      verify(mockInsightStateService.clearDisplayState()).once();
-      verify(
-        mockInsightStateService.updateDisplayState(
-          deepEqual({ activeInsightIds: ['linked-insight'], promptActive: false, actionOverlayActive: true })
-        )
-      ).once();
-    }));
-
-    it('should not show an insight when the url does not link to one', fakeAsync(() => {
-      const env = new TestEnvironment();
-      tick();
-
-      env.changeBookChapter('MRK', 1);
-      tick();
-
-      verify(mockInsightStateService.clearDisplayState()).twice();
-      verify(mockInsightStateService.updateDisplayState(anything())).never();
-    }));
-
-    it('should clear the insight link once the chapter insights are rendered', fakeAsync(() => {
-      // Otherwise the insight would be shown again whenever this component is recreated on the same url
-      const env = new TestEnvironment({ initialEditorReady: false, linkedInsightId: 'linked-insight' });
-      tick();
-      verify(mockInsightStateService.clearInsightLink()).never();
-
-      env.setEditorReady(true);
-      tick();
-      flush();
-
-      verify(mockInsightStateService.clearInsightLink()).once();
-    }));
-  });
-
   describe('cleanup', () => {
     it('should remove all insight formatting on destroy', fakeAsync(() => {
       const env = new TestEnvironment();
@@ -381,6 +287,17 @@ describe('LynxInsightEditorObjectsComponent', () => {
       env.fixture.destroy();
 
       verify(mockInsightRenderService.removeAllInsightFormatting(anything())).atLeast(1);
+    }));
+
+    it('should clear the display state on destroy', fakeAsync(() => {
+      // Otherwise an editor opened later on the same chapter would show the insight that was active in this one
+      const env = new TestEnvironment();
+      tick();
+      resetCalls(mockInsightStateService);
+
+      env.fixture.destroy();
+
+      verify(mockInsightStateService.clearDisplayState()).once();
     }));
   });
 
@@ -478,7 +395,6 @@ class HostComponent {
 interface TestEnvArgs {
   initialEditorReady?: boolean;
   insightsEnabled?: boolean;
-  linkedInsightId?: string;
 }
 
 class TestEnvironment {
@@ -490,7 +406,6 @@ class TestEnvironment {
   private editorReadySubject: BehaviorSubject<boolean>;
   private filteredInsightsSubject: BehaviorSubject<LynxInsight[]>;
   private displayStateSubject: BehaviorSubject<LynxInsightDisplayState>;
-  private activatedBookChapterSubject: BehaviorSubject<RouteBookChapter | undefined>;
   private filterSubject: BehaviorSubject<LynxInsightFilter>;
   private filteredInsightCountsByTypeSubject: BehaviorSubject<Record<LynxInsightType, number>>;
   private taskRunningStatusSubject: BehaviorSubject<boolean>;
@@ -508,11 +423,6 @@ class TestEnvironment {
       actionOverlayActive: false,
       promptActive: false,
       cursorActiveInsightIds: []
-    });
-
-    this.activatedBookChapterSubject = new BehaviorSubject<RouteBookChapter | undefined>({
-      bookId: 'MAT',
-      chapter: 1
     });
 
     // Add mocks for LynxInsightStatusIndicatorComponent observables
@@ -555,8 +465,6 @@ class TestEnvironment {
     when(mockInsightStateService.displayState$).thenReturn(this.displayStateSubject);
     when(mockInsightStateService.filter$).thenReturn(this.filterSubject);
     when(mockInsightStateService.filteredInsightCountsByType$).thenReturn(this.filteredInsightCountsByTypeSubject);
-    when(mockActivatedBookChapterService.activatedBookChapter$).thenReturn(this.activatedBookChapterSubject);
-    when(mockInsightStateService.getLinkedInsightId()).thenReturn(args.linkedInsightId);
     when(mockLynxWorkspaceService.taskRunningStatus$).thenReturn(this.taskRunningStatusSubject);
     when(mockInsightStateService.updateDisplayState(anything())).thenReturn();
     when(mockInsightStateService.clearDisplayState()).thenReturn();
@@ -607,10 +515,6 @@ class TestEnvironment {
     };
     const fullState = { ...defaultState, ...state };
     this.displayStateSubject.next(fullState);
-  }
-
-  changeBookChapter(bookId: string, chapter: number): void {
-    this.activatedBookChapterSubject.next({ bookId, chapter });
   }
 
   triggerSelectionChange(selection: LynxInsightRange | undefined): void {
