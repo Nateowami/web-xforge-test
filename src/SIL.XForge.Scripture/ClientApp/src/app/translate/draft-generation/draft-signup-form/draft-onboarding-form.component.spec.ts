@@ -57,6 +57,8 @@ describe('DraftOnboardingFormComponent', () => {
     flush();
 
     verify(mockedOnboardingRequestService.getOpenOnboardingRequest(anything())).never();
+    verify(mockedParatextService.getProjects()).never();
+    verify(mockedParatextService.getResources()).never();
     verify(mockedOnboardingRequestService.submitOnboardingRequest(anything(), anything())).never();
     verify(mockedNoticeService.showError(anything())).never();
   }));
@@ -72,11 +74,18 @@ describe('DraftOnboardingFormComponent', () => {
     // The already-submitted check skipped while offline runs on reconnecting
     verify(mockedOnboardingRequestService.getOpenOnboardingRequest('project01')).once();
     verify(mockedDialogService.message(anything(), anything(), anything())).never();
+    // The source project pickers are filled once online, not left empty by a failed offline load
+    verify(mockedParatextService.getProjects()).once();
+    verify(mockedParatextService.getResources()).once();
+    expect(env.component.availableProjects.map(p => p.paratextId)).toEqual(['pt01']);
+    expect(env.component.availableResources.map(r => r.paratextId)).toEqual(['res01']);
 
-    // Later reconnects do not repeat the check
+    // Later reconnects do not repeat the requests
     env.setOnline(false);
     env.setOnline(true);
     verify(mockedOnboardingRequestService.getOpenOnboardingRequest('project01')).once();
+    verify(mockedParatextService.getProjects()).once();
+    verify(mockedParatextService.getResources()).once();
   }));
 
   it('warns on reconnecting if a request was already submitted while the form was opened offline', fakeAsync(() => {
@@ -96,6 +105,8 @@ describe('DraftOnboardingFormComponent', () => {
     expect(env.offlineMessage).toBeNull();
     expect(env.submitButton.nativeElement.disabled).toBe(false);
     verify(mockedOnboardingRequestService.getOpenOnboardingRequest('project01')).once();
+    verify(mockedParatextService.getProjects()).once();
+    verify(mockedParatextService.getResources()).once();
   }));
 });
 
@@ -113,8 +124,17 @@ class TestEnvironment {
     when(mockedActivatedProjectService.projectId$).thenReturn(of('project01'));
     when(mockedActivatedProjectService.projectDoc).thenReturn(projectDoc);
     when(mockedUserService.getCurrentUser()).thenResolve({ data: undefined } as any);
-    when(mockedParatextService.getProjects()).thenResolve([]);
-    when(mockedParatextService.getResources()).thenResolve([]);
+    // Like the real HTTP requests, these fail while offline
+    const whenOnline = <T>(value: T): (() => Promise<T>) => {
+      return () =>
+        this.testOnlineStatusService.isOnline ? Promise.resolve(value) : Promise.reject(new Error('offline'));
+    };
+    when(mockedParatextService.getProjects()).thenCall(
+      whenOnline([{ paratextId: 'pt01', shortName: 'P01', name: 'Project 1' } as any])
+    );
+    when(mockedParatextService.getResources()).thenCall(
+      whenOnline([{ paratextId: 'res01', shortName: 'R01', name: 'Resource 1' } as any])
+    );
     when(mockedOnboardingRequestService.getOpenOnboardingRequest(anything())).thenResolve(null);
     when(mockedDialogService.message(anything(), anything(), anything())).thenResolve();
     when(mockedProgressService.getProgress(anything(), anything())).thenReturn(new Promise(() => {}));
