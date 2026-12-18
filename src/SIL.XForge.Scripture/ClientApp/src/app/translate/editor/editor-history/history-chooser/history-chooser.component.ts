@@ -52,6 +52,7 @@ import {
   DraftApplyState,
   DraftApplyStatus
 } from '../../../draft-generation/draft-import-wizard/draft-import-wizard.component';
+import { RevisionState } from '../../tabs/editor-tabs.types';
 import { HistoryRevisionFormatPipe } from './history-revision-format.pipe';
 
 export interface RevisionSelectEvent {
@@ -96,10 +97,10 @@ export class HistoryChooserComponent implements AfterViewInit, OnChanges {
   @Input() chapter?: number;
   @Input() showDiff = true;
   /**
-   * The timestamp of the revision to select when the history is first loaded. If not set, or not found, the latest
-   * revision is selected.
+   * Updated with each selected revision. The revision it holds when the history is first loaded is selected, if it
+   * exists, rather than the latest revision.
    */
-  @Input() initialRevisionTimestamp?: string;
+  @Input() revisionState: RevisionState = {};
   @Output() showDiffChange = new EventEmitter<boolean>();
   @Output() revisionSelect = new EventEmitter<RevisionSelectEvent>();
 
@@ -130,7 +131,8 @@ export class HistoryChooserComponent implements AfterViewInit, OnChanges {
   ]).pipe(map(([isLoading, isOnline]) => isLoading || !isOnline));
 
   private inputChanged$ = new Subject<void>();
-  private isInitialLoad = true;
+  /** The revision to select instead of the latest, until the history is first loaded. */
+  private revisionTimestampToRestore?: string;
   private bookId = '';
   private projectDoc: SFProjectProfileDoc | undefined;
 
@@ -174,11 +176,6 @@ export class HistoryChooserComponent implements AfterViewInit, OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    // The initial revision is only used on the first load, so a change to it must not reload the history
-    if (changes.initialRevisionTimestamp != null && Object.keys(changes).length === 1) {
-      return;
-    }
-
     if (changes.bookNum) {
       this.bookId = Canon.bookNumberToId(changes.bookNum.currentValue, '');
     }
@@ -187,6 +184,7 @@ export class HistoryChooserComponent implements AfterViewInit, OnChanges {
   }
 
   ngAfterViewInit(): void {
+    this.revisionTimestampToRestore = this.revisionState.revisionTimestamp;
     combineLatest([
       this.onlineStatusService.onlineStatus$,
       this.inputChanged$.pipe(
@@ -213,14 +211,14 @@ export class HistoryChooserComponent implements AfterViewInit, OnChanges {
         if (this.historyRevisions.length === 0) {
           this.historyRevisions =
             (await this.paratextService.getRevisions(this.projectId, this.bookId, this.chapter)) ?? [];
-          const initialRevision: Revision | undefined = this.isInitialLoad
-            ? this.historyRevisions.find(r => r.timestamp === this.initialRevisionTimestamp)
-            : undefined;
-          // Cleared even if this chapter has no history, so the initial revision is not used for a later chapter
-          this.isInitialLoad = false;
+          const revisionToRestore: Revision | undefined = this.historyRevisions.find(
+            r => r.timestamp === this.revisionTimestampToRestore
+          );
+          // Cleared even if this chapter has no history, as a later load is for another chapter
+          this.revisionTimestampToRestore = undefined;
 
           if (this.historyRevisions.length > 0) {
-            await this.selectRevision(initialRevision ?? this.historyRevisions[0]);
+            await this.selectRevision(revisionToRestore ?? this.historyRevisions[0]);
           }
         }
       } finally {
@@ -308,6 +306,7 @@ export class HistoryChooserComponent implements AfterViewInit, OnChanges {
 
     // Set the revision and clear the snapshot
     this.selectedRevision = revision;
+    this.revisionState.revisionTimestamp = revision.timestamp;
     this.selectedSnapshot = undefined;
 
     // Get the snapshot from the paratext service

@@ -1,15 +1,5 @@
 import { AsyncPipe, NgClass } from '@angular/common';
-import {
-  AfterViewInit,
-  Component,
-  DestroyRef,
-  EventEmitter,
-  Input,
-  OnChanges,
-  Output,
-  SimpleChanges,
-  ViewChild
-} from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, Input, OnChanges, ViewChild } from '@angular/core';
 import { MatOption } from '@angular/material/autocomplete';
 import { MatButton } from '@angular/material/button';
 import { MatFormField } from '@angular/material/form-field';
@@ -74,6 +64,7 @@ import { DraftOptionsService } from '../../draft-generation/draft-options.servic
 import { DraftPreviewBooksComponent } from '../../draft-generation/draft-preview-books/draft-preview-books.component';
 import { hasLowConfidence } from '../../draft-generation/draft-utils';
 import { HistoryRevisionFormatPipe } from '../editor-history/history-chooser/history-revision-format.pipe';
+import { RevisionState } from '../tabs/editor-tabs.types';
 
 @Component({
   selector: 'app-editor-draft',
@@ -107,11 +98,10 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   @Input() fontSize?: string;
   @Input() timestamp?: Date;
   /**
-   * The timestamp of the draft revision to show when the drafts are first loaded. Takes precedence over `timestamp`,
-   * but only if a draft revision with this timestamp exists.
+   * Updated with each selected draft revision. The revision it holds when the drafts are first loaded is selected, if
+   * it exists, rather than the one closest to `timestamp`.
    */
-  @Input() initialRevisionTimestamp?: string;
-  @Output() revisionSelect = new EventEmitter<Revision>();
+  @Input() revisionState: RevisionState = {};
 
   @ViewChild(TextComponent) draftText!: TextComponent;
 
@@ -133,7 +123,6 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   private selectedRevision$ = this.selectedRevisionSubject.asObservable();
 
   private _draftRevisions: Revision[] = [];
-  private isInitialLoad = true;
 
   // 'asyncScheduler' prevents ExpressionChangedAfterItHasBeenCheckedError
   private loading$ = new BehaviorSubject<boolean>(false);
@@ -271,12 +260,7 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     return this._draftRevisions;
   }
 
-  ngOnChanges(changes: SimpleChanges): void {
-    // The initial revision is only used on the first load, so a change to it must not reload the draft
-    if (changes.initialRevisionTimestamp != null && Object.keys(changes).length === 1) {
-      return;
-    }
-
+  ngOnChanges(): void {
     if (this.projectId == null || this.bookNum == null || this.chapter == null) {
       throw new Error('projectId, bookNum, or chapter is null');
     }
@@ -300,10 +284,11 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   onSelectionChanged(e: MatSelectChange): void {
     this.selectedRevision = e.value;
     this.selectedRevisionSubject.next(this.selectedRevision);
-    this.revisionSelect.emit(e.value);
+    this.revisionState.revisionTimestamp = e.value.timestamp;
   }
 
   populateDraftTextInit(): void {
+    let revisionTimestampToRestore: string | undefined = this.revisionState.revisionTimestamp;
     combineLatest([
       this.onlineStatusService.onlineStatus$,
       this.draftGenerationService.pollBuildProgress(this.textDocId!.projectId),
@@ -320,23 +305,21 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
               .getGeneratedDraftHistory(textDocId.projectId, textDocId.bookNum, textDocId.chapterNum)
               .pipe(
                 map(revisions => {
-                  const isInitialLoad: boolean = this.isInitialLoad;
-                  // Cleared even if this chapter has no drafts, so the initial revision is not used for a later chapter
-                  this.isInitialLoad = false;
+                  const timestampToRestore: string | undefined = revisionTimestampToRestore;
+                  // Cleared even if this chapter has no drafts, as a later load is for another chapter or a new build
+                  revisionTimestampToRestore = undefined;
                   if (revisions != null && revisions.length > 0) {
                     // Sort revisions by timestamp descending
                     this.draftRevisions = [...revisions].sort((a, b) => {
                       return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
                     });
                     const date = this.timestamp ?? new Date();
-                    const initialRevision: Revision | undefined = isInitialLoad
-                      ? this.draftRevisions.find(r => r.timestamp === this.initialRevisionTimestamp)
-                      : undefined;
+                    const revisionToRestore: Revision | undefined = this.draftRevisions.find(
+                      r => r.timestamp === timestampToRestore
+                    );
                     // Don't emit this.selectedRevision$, as the merge will handle this
-                    this.selectedRevision = initialRevision ?? this.findClosestRevision(date, this.draftRevisions);
-                    if (this.selectedRevision != null) {
-                      this.revisionSelect.emit(this.selectedRevision);
-                    }
+                    this.selectedRevision = revisionToRestore ?? this.findClosestRevision(date, this.draftRevisions);
+                    this.revisionState.revisionTimestamp = this.selectedRevision?.timestamp;
                     return { textDocId, timestamp: this.selectedRevision?.timestamp };
                   } else {
                     return { textDocId };

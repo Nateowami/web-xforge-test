@@ -1,4 +1,3 @@
-import { SimpleChange } from '@angular/core';
 import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { MatIcon } from '@angular/material/icon';
 import { MatProgressBar } from '@angular/material/progress-bar';
@@ -144,7 +143,7 @@ describe('EditorDraftComponent', () => {
     component.bookNum = 1;
     component.chapter = 1;
     component.isRightToLeft = false;
-    component.ngOnChanges({});
+    component.ngOnChanges();
   });
 
   it('should handle offline when component created', fakeAsync(() => {
@@ -256,7 +255,7 @@ describe('EditorDraftComponent', () => {
 
     // Changing chapter triggers another draft retrieval call.
     component.chapter = 2;
-    component.ngOnChanges({});
+    component.ngOnChanges();
     fixture.detectChanges();
     tick(EDITOR_READY_TIMEOUT);
     verify(mockDraftHandlingService.getBookDraft(anything(), anything())).twice();
@@ -264,7 +263,7 @@ describe('EditorDraftComponent', () => {
     // Changing book triggers one more draft retrieval call.
     component.bookNum = 2;
     component.chapter = 1;
-    component.ngOnChanges({});
+    component.ngOnChanges();
     fixture.detectChanges();
     tick(EDITOR_READY_TIMEOUT);
     verify(mockDraftHandlingService.getBookDraft(anything(), anything())).thrice();
@@ -428,7 +427,7 @@ describe('EditorDraftComponent', () => {
     flush();
   }));
 
-  it('should show the initial revision on the first load only', fakeAsync(() => {
+  it('should show the remembered revision on the first load only', fakeAsync(() => {
     const testProjectDoc: SFProjectProfileDoc = {
       data: createTestProjectProfile()
     } as SFProjectProfileDoc;
@@ -437,30 +436,28 @@ describe('EditorDraftComponent', () => {
     );
     when(mockActivatedProjectService.changes$).thenReturn(of(testProjectDoc));
     spyOn<any>(component, 'getTargetOps').and.returnValue(of(targetDelta.ops!));
-    const revisionSelectSpy = spyOn(component.revisionSelect, 'emit');
-    component.initialRevisionTimestamp = draftHistory[1].timestamp;
+    component.revisionState = { revisionTimestamp: draftHistory[1].timestamp };
 
     // SUT
     fixture.detectChanges();
     tick(EDITOR_READY_TIMEOUT);
 
     expect(component.selectedRevision).toEqual(draftHistory[1]);
-    expect(revisionSelectSpy).toHaveBeenCalledWith(draftHistory[1]);
     verify(
       mockDraftHandlingService.getBookDraft(anything(), deepEqual({ timestamp: new Date(draftHistory[1].timestamp) }))
     ).once();
 
-    // Changing chapter shows the latest draft
+    // Changing chapter shows the latest draft, and remembers it
     component.chapter = 2;
-    component.ngOnChanges({ chapter: new SimpleChange(1, 2, false) });
+    component.ngOnChanges();
     fixture.detectChanges();
     tick(EDITOR_READY_TIMEOUT);
     expect(component.selectedRevision).toEqual(draftHistory[0]);
-    expect(revisionSelectSpy).toHaveBeenCalledWith(draftHistory[0]);
+    expect(component.revisionState.revisionTimestamp).toBe(draftHistory[0].timestamp);
     flush();
   }));
 
-  it('should not show the initial revision after a first load of a chapter without drafts', fakeAsync(() => {
+  it('should not show the remembered revision after a first load of a chapter without drafts', fakeAsync(() => {
     const testProjectDoc: SFProjectProfileDoc = {
       data: createTestProjectProfile()
     } as SFProjectProfileDoc;
@@ -468,7 +465,7 @@ describe('EditorDraftComponent', () => {
     when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), 2)).thenReturn(of(draftHistory));
     when(mockActivatedProjectService.changes$).thenReturn(of(testProjectDoc));
     spyOn<any>(component, 'getTargetOps').and.returnValue(of(targetDelta.ops!));
-    component.initialRevisionTimestamp = draftHistory[1].timestamp;
+    component.revisionState = { revisionTimestamp: draftHistory[1].timestamp };
 
     // SUT
     fixture.detectChanges();
@@ -476,46 +473,17 @@ describe('EditorDraftComponent', () => {
     expect(component.selectedRevision).toBeUndefined();
 
     component.chapter = 2;
-    component.ngOnChanges({ chapter: new SimpleChange(1, 2, false) });
+    component.ngOnChanges();
     fixture.detectChanges();
     tick(EDITOR_READY_TIMEOUT);
     expect(component.selectedRevision).toEqual(draftHistory[0]);
     flush();
   }));
 
-  it('should not reload the draft when only the initial revision changes', fakeAsync(() => {
-    const testProjectDoc: SFProjectProfileDoc = {
-      data: createTestProjectProfile()
-    } as SFProjectProfileDoc;
-    when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), anything())).thenReturn(
-      of(draftHistory)
-    );
-    when(mockActivatedProjectService.changes$).thenReturn(of(testProjectDoc));
-    spyOn<any>(component, 'getTargetOps').and.returnValue(of(targetDelta.ops!));
-
-    fixture.detectChanges();
-    tick(EDITOR_READY_TIMEOUT);
-    expect(component.selectedRevision).toEqual(draftHistory[0]);
-
-    // SUT
-    component.initialRevisionTimestamp = draftHistory[1].timestamp;
-    component.ngOnChanges({
-      initialRevisionTimestamp: new SimpleChange(undefined, draftHistory[1].timestamp, false)
-    });
-    fixture.detectChanges();
-    tick(EDITOR_READY_TIMEOUT);
-
-    expect(component.selectedRevision).toEqual(draftHistory[0]);
-    verify(mockDraftHandlingService.getBookDraft(anything(), anything())).once();
-    flush();
-  }));
-
-  it('should emit the revision the user selects', fakeAsync(() => {
-    const revisionSelectSpy = spyOn(component.revisionSelect, 'emit');
-
+  it('should remember the revision the user selects', fakeAsync(() => {
     component.onSelectionChanged({ value: draftHistory[1] } as MatSelectChange);
 
-    expect(revisionSelectSpy).toHaveBeenCalledWith(draftHistory[1]);
+    expect(component.revisionState.revisionTimestamp).toBe(draftHistory[1].timestamp);
   }));
 
   it('should show the low confidence warning if selected revision has low confidence', fakeAsync(() => {
