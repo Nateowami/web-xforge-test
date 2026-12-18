@@ -297,6 +297,18 @@ describe('LynxInsightStateService', () => {
       expect(router.url).toBe('/?draft-active=true');
     }));
 
+    it('should not show an insight that no longer exists, but still remove the link', fakeAsync(() => {
+      const router: Router = TestBed.inject(Router);
+      changeChapterOnNextNavigation(router);
+
+      void router.navigate([], { queryParams: service.getInsightLinkQueryParams('removed-insight') });
+      tick();
+
+      // The editor ignores the cursor while an overlay is pending, and this one would never open
+      expect(service.isActionOverlayActive()).toBeFalse();
+      expect(router.url).toBe('/');
+    }));
+
     it('should not navigate when the url does not link to an insight', fakeAsync(() => {
       const router: Router = TestBed.inject(Router);
       changeChapterOnNextNavigation(router);
