@@ -12,6 +12,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { Router } from '@angular/router';
 import { TranslocoModule } from '@ngneat/transloco';
 import { Canon } from '@sillsdev/scripture';
+import { filter, take } from 'rxjs';
 import { User } from 'realtime-server/lib/esm/common/models/user';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
@@ -136,9 +137,6 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
 
   uiState: OnboardingFormUiState = 'editing';
 
-  /** Whether the "request already submitted" check was skipped because the app was offline. */
-  private alreadySubmittedCheckSkipped = false;
-
   readonly responseDays = DRAFT_SIGNUP_RESPONSE_DAYS;
 
   constructor(
@@ -160,7 +158,14 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
   ngOnInit(): void {
     this.loadingStarted();
 
-    void this.checkAndWarnIfAlreadySubmitted();
+    // The check needs the server, so wait until the app is online rather than failing with an error dialog
+    this.onlineStatus.onlineStatus$
+      .pipe(
+        filter(isOnline => isOnline),
+        take(1),
+        quietTakeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => void this.checkAndWarnIfAlreadySubmitted());
 
     // Get the current user and pre-fill the form
     this.userService
@@ -184,12 +189,10 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
     // Load available projects and resources
     void this.loadProjectsAndResources();
 
-    this.onlineStatus.onlineStatus$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(isOnline => {
-      // Warn as soon as the app reconnects, rather than after the user has filled in the form and clicked Submit
-      if (isOnline && this.alreadySubmittedCheckSkipped) void this.checkAndWarnIfAlreadySubmitted();
-      // OnPush change detection does not notice connectivity changes on its own
-      this.cd.markForCheck();
-    });
+    // OnPush change detection does not notice connectivity changes on its own
+    this.onlineStatus.onlineStatus$
+      .pipe(quietTakeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.cd.markForCheck());
 
     // Set up conditional field listeners
     this.setupConditionalLogic();
@@ -359,9 +362,6 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
    */
   private async checkAndWarnIfAlreadySubmitted(): Promise<boolean> {
     if (this.activatedProject.projectId == null) return false;
-    // The check needs the server. It is re-run when the app comes back online, and submitting is blocked until then.
-    this.alreadySubmittedCheckSkipped = !this.isOnline;
-    if (this.alreadySubmittedCheckSkipped) return false;
 
     if ((await this.onboardingRequestService.getOpenOnboardingRequest(this.activatedProject.projectId)) == null) {
       return false;
