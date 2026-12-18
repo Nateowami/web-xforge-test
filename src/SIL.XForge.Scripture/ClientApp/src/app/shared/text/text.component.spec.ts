@@ -291,6 +291,80 @@ describe('TextComponent', () => {
     discardPeriodicTasks();
   }));
 
+  it('shows the text of the latest location when the text of a previous location loads late', fakeAsync(() => {
+    const env = new TestEnvironment({ presenceEnabled: false });
+    env.waitForEditor();
+
+    // The user goes to Matthew 1, which takes a while to load.
+    let resolveMatText: (doc: Promise<TextDoc>) => void = () => {};
+    when(mockedProjectService.getText(anything())).thenCall((id: TextDocId) =>
+      id.toString() === env.matTextDocId.toString()
+        ? new Promise<TextDoc>(resolve => (resolveMatText = resolve))
+        : env.realtimeService.subscribe(TextDoc.COLLECTION, id.toString())
+    );
+    env.id = env.matTextDocId;
+    env.waitForEditor();
+    let loadedCount = 0;
+    env.component.loaded.subscribe(() => loadedCount++);
+
+    // Before it loads, the user goes to Mark 1, which loads. Then Matthew 1 finishes loading.
+    env.id = env.mrkTextDocId;
+    env.waitForEditor();
+    expect(env.component.getSegmentText('verse_1_2-3')).withContext('setup').toEqual('target: chapter 1, verse 2-3.');
+    resolveMatText(env.realtimeService.subscribe(TextDoc.COLLECTION, env.matTextDocId.toString()));
+    tick();
+    env.fixture.detectChanges();
+
+    // Mark 1 is still shown, and only Mark 1 was reported as loaded.
+    expect(env.component.id).toEqual(env.mrkTextDocId);
+    expect(env.component.getSegmentText('verse_1_2-3')).toEqual('target: chapter 1, verse 2-3.');
+    expect(env.component.editor!.getText()).toContain('verse 2-3.');
+    expect(loadedCount).toBe(1);
+    discardPeriodicTasks();
+  }));
+
+  it('loads a chapter that is created after a watch for a previous missing chapter is set up late', fakeAsync(() => {
+    const env = new TestEnvironment({ presenceEnabled: false });
+    env.waitForEditor();
+    const mat3 = new TextDocId('project01', 40, 3);
+    const mat4 = new TextDocId('project01', 40, 4);
+    // Only a user who can view texts watches for a text's creation.
+    when(mockedUserService.currentUserId).thenReturn('user01');
+
+    // The user goes to Matthew 3, which the project does not have. Setting up the watch for its creation takes a while.
+    let resolveMat3Text: (doc: Promise<TextDoc>) => void = () => {};
+    when(mockedProjectService.getText(anything())).thenCall((id: TextDocId) =>
+      id.toString() === mat3.toString()
+        ? new Promise<TextDoc>(resolve => (resolveMat3Text = resolve))
+        : env.realtimeService.subscribe(TextDoc.COLLECTION, id.toString())
+    );
+    env.id = mat3;
+    env.waitForEditor();
+    expect(env.component.placeholder).withContext('setup').toEqual('text.chapter_does_not_exist');
+
+    // Before that is done, the user goes to Matthew 4, which the project does not have either. Then the watch for
+    // Matthew 3 is set up.
+    env.id = mat4;
+    env.waitForEditor();
+    resolveMat3Text(env.realtimeService.subscribe(TextDoc.COLLECTION, mat3.toString()));
+    tick();
+    env.fixture.detectChanges();
+
+    // Matthew 4 is created, as when a sync brings it in. The pane must still be watching Matthew 4, and show it.
+    const profileDoc = env.realtimeService.get<SFProjectProfileDoc>(SFProjectProfileDoc.COLLECTION, 'project01');
+    profileDoc.submitJson0Op(op =>
+      op.add(p => p.texts[0].chapters, { number: 4, lastVerse: 3, isValid: true, permissions: {} })
+    );
+    tick();
+    const mat4Doc = env.realtimeService.get<TextDoc>(TextDoc.COLLECTION, mat4.toString());
+    void mat4Doc.create(getTextDoc(mat4), RichText.type.name);
+    env.waitForEditor();
+
+    expect(env.component.placeholder).not.toEqual('text.chapter_does_not_exist');
+    expect(env.component.getSegmentText('verse_4_1')).toEqual('target: chapter 4, verse 1.');
+    discardPeriodicTasks();
+  }));
+
   it('does not apply right to left for placeholder message', fakeAsync(() => {
     const env = new TestEnvironment({ placeholderInput: 'my custom no-content message' });
     env.hostComponent.isTextRightToLeft = true;
