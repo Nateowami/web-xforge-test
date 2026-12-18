@@ -13,6 +13,9 @@ public class SFProjectUserConfig : ProjectData
     public int? SelectedBookNum { get; set; }
     public int? SelectedChapterNum { get; set; }
 
+    /// <summary>The chapter last viewed in the Translate editor in each book, keyed by book number.</summary>
+    public Dictionary<string, int>? LastChapterNumByBook { get; set; }
+
     // translate
     public bool IsTargetTextRight { get; set; } = true;
     public double ConfidenceThreshold { get; set; } = 0.2;
