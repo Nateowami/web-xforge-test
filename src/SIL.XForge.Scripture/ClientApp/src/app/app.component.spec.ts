@@ -29,8 +29,10 @@ import { FileService } from 'xforge-common/file.service';
 import { FontService } from 'xforge-common/font.service';
 import { I18nService } from 'xforge-common/i18n.service';
 import { LocationService } from 'xforge-common/location.service';
+import { MemoryOfflineStore } from 'xforge-common/memory-offline-store';
 import { UserDoc } from 'xforge-common/models/user-doc';
 import { NoticeService } from 'xforge-common/notice.service';
+import { OfflineStore } from 'xforge-common/offline-store';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { PWA_BEFORE_PROMPT_CAN_BE_SHOWN_AGAIN, PwaService } from 'xforge-common/pwa.service';
 import { TestBreakpointObserver } from 'xforge-common/test-breakpoint-observer';
@@ -469,6 +471,21 @@ describe('AppComponent', () => {
 
     expect(env.refreshButton).toBeNull();
     env.hasUpdate$.next('update!');
+    env.wait();
+    expect(env.refreshButton).not.toBeNull();
+    env.refreshButton.nativeElement.click();
+    env.wait();
+    verify(mockedPwaService.activateUpdates()).once();
+    tick();
+  }));
+
+  it('shows banner when a newer version of the app has upgraded the offline store', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.navigate(['/projects', 'project01']);
+    env.init();
+
+    expect(env.refreshButton).toBeNull();
+    (TestBed.inject(OfflineStore) as MemoryOfflineStore).setOutdated();
     env.wait();
     expect(env.refreshButton).not.toBeNull();
     env.refreshButton.nativeElement.click();
