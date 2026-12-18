@@ -725,6 +725,33 @@ public class MachineApiServiceTests
         }
     }
 
+    [TestCase("1234", null)]
+    [TestCase("newer-request", "newer-request")]
+    public async Task BuildCompletedAsync_ClearsDraftGenerationRequestIdOfCompletedBuild(
+        string storedDraftGenerationRequestId,
+        string? expected
+    )
+    {
+        // Set up test environment where the completed build is for request 1234
+        var env = new TestEnvironment();
+        env.SetDraftGenerationMetricAssociation("1234");
+        env.EventMetricService.GetEventMetricsAsync(Project01, Arg.Any<EventScope[]?>(), Arg.Any<string[]>())
+            .Returns(Task.FromResult(env.GetEventMetricsForBuildCompleted(false)));
+        await env.SetDraftGenerationRequestIdAsync(Project01, storedDraftGenerationRequestId);
+
+        // SUT
+        await env.Service.BuildCompletedAsync(
+            Project01,
+            ServalBuildId01,
+            JobState.Completed,
+            env.SiteOptions.Value.WebsiteUrl,
+            CancellationToken.None
+        );
+
+        // A newer request that has already been accepted must not be cleared
+        Assert.AreEqual(expected, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId);
+    }
+
     [TestCase(JobState.Completed)]
     [TestCase(JobState.Faulted)]
     [TestCase(JobState.Canceled)]
@@ -870,13 +897,11 @@ public class MachineApiServiceTests
     [Test]
     public async Task CancelPreTranslationBuildAsync_AddsDraftGenerationRequestIdTag()
     {
-        // Set up test environment
+        // Set up test environment with a build that has started on Serval, so is no longer queued in SF
         var env = new TestEnvironment();
-        await env.QueueBuildAsync(Project01, dateTime: DateTime.UtcNow);
-        env.ConfigureTranslationBuild();
         const string draftGenerationRequestId = "2345";
-        env.SetDraftGenerationMetricAssociation(draftGenerationRequestId);
-        Activity? activity = null;
+        await env.SetDraftGenerationRequestIdAsync(Project01, draftGenerationRequestId);
+        env.ConfigureTranslationBuild();
         using (new Activity("TestActivity").Start())
         {
             // SUT
@@ -886,20 +911,14 @@ public class MachineApiServiceTests
                 CancellationToken.None
             );
 
-            activity = Activity.Current;
-
             Assert.AreEqual(ServalBuildId01, actual);
-
-            // Verify the Activity has the draftGenerationRequestId tag
-            Assert.IsNotNull(activity, "Activity.Current should be set during execution");
-            Assert.IsTrue(
-                activity!.TagObjects.Any(t =>
-                    t.Key == MachineProjectService.DraftGenerationRequestIdKey
-                    && t.Value?.ToString() == draftGenerationRequestId
-                ),
-                "Activity should contain draftGenerationRequestId tag with correct value"
+            Assert.AreEqual(
+                draftGenerationRequestId,
+                Activity.Current!.GetTagItem(MachineProjectService.DraftGenerationRequestIdKey)
             );
         }
+
+        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId);
     }
 
     [Test]
@@ -908,60 +927,12 @@ public class MachineApiServiceTests
         // Set up test environment
         var env = new TestEnvironment();
         await env.QueueBuildAsync(Project01, dateTime: DateTime.UtcNow);
+        const string draftGenerationRequestId = "3456";
+        await env.SetDraftGenerationRequestIdAsync(Project01, draftGenerationRequestId);
 
         // Serval reports there is no build to cancel, as the build is still queued in SF
         env.TranslationEnginesClient.CancelBuildAsync(TranslationEngine01, CancellationToken.None)
             .Throws(ServalApiExceptions.NoContent);
-        const string draftGenerationRequestId = "3456";
-        env.EventMetricService.GetEventMetricsAsync(
-                Project01,
-                Arg.Any<EventScope[]?>(),
-                Arg.Is<string[]>(t => t.Contains(nameof(MachineApiService.StartPreTranslationBuildAsync))),
-                Arg.Any<DateTime?>(),
-                Arg.Any<DateTime?>(),
-                Arg.Any<int>(),
-                Arg.Any<int>()
-            )
-            .Returns(
-                Task.FromResult(
-                    new QueryResults<EventMetric>
-                    {
-                        // Newest first. The newest request was rejected, so is not the one being cancelled.
-                        Results =
-                        [
-                            new EventMetric
-                            {
-                                EventType = nameof(MachineApiService.StartPreTranslationBuildAsync),
-                                ProjectId = Project01,
-                                Exception = "BuildAlreadyRunningException",
-                                Tags = new Dictionary<string, BsonValue>
-                                {
-                                    { MachineProjectService.DraftGenerationRequestIdKey, "rejected-request" },
-                                },
-                            },
-                            new EventMetric
-                            {
-                                EventType = nameof(MachineApiService.StartPreTranslationBuildAsync),
-                                ProjectId = Project01,
-                                Tags = new Dictionary<string, BsonValue>
-                                {
-                                    { MachineProjectService.DraftGenerationRequestIdKey, draftGenerationRequestId },
-                                },
-                            },
-                            new EventMetric
-                            {
-                                EventType = nameof(MachineApiService.StartPreTranslationBuildAsync),
-                                ProjectId = Project01,
-                                Tags = new Dictionary<string, BsonValue>
-                                {
-                                    { MachineProjectService.DraftGenerationRequestIdKey, "older-request" },
-                                },
-                            },
-                        ],
-                        UnpagedCount = 3,
-                    }
-                )
-            );
 
         using (new Activity("TestActivity").Start())
         {
@@ -979,13 +950,15 @@ public class MachineApiServiceTests
 
         // The queued build was still cancelled
         env.BackgroundJobClient.Received(1).ChangeState(HangfireJobId, Arg.Any<DeletedState>(), null); // Same as Delete()
+        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
+        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId);
         Assert.IsFalse(env.Projects.Get(Project01).TranslateConfig.DraftConfig.DraftInProgress);
     }
 
     [Test]
     public async Task CancelPreTranslationBuildAsync_DoesNotAddDraftGenerationRequestIdTagWhenNoDraftInProgress()
     {
-        // Set up test environment with no queued build and no draft in progress, e.g. the last draft has finished
+        // Set up test environment with no build in progress, e.g. the last draft has finished
         var env = new TestEnvironment();
         env.TranslationEnginesClient.CancelBuildAsync(TranslationEngine01, CancellationToken.None)
             .Throws(ServalApiExceptions.NoContent);
@@ -997,54 +970,8 @@ public class MachineApiServiceTests
                 env.Service.CancelPreTranslationBuildAsync(User01, Project01, CancellationToken.None)
             );
 
-            // The latest request may have finished, so the cancellation must not be attributed to it
             Assert.IsNull(Activity.Current!.GetTagItem(MachineProjectService.DraftGenerationRequestIdKey));
         }
-
-        await env
-            .EventMetricService.DidNotReceive()
-            .GetEventMetricsAsync(
-                Arg.Any<string?>(),
-                Arg.Any<EventScope[]?>(),
-                Arg.Is<string[]>(t => t.Contains(nameof(MachineApiService.StartPreTranslationBuildAsync))),
-                Arg.Any<DateTime?>(),
-                Arg.Any<DateTime?>(),
-                Arg.Any<int>(),
-                Arg.Any<int>()
-            );
-    }
-
-    [Test]
-    public async Task CancelPreTranslationBuildAsync_CancelsWhenDraftGenerationRequestLookupFails()
-    {
-        // Set up test environment
-        var env = new TestEnvironment();
-        await env.QueueBuildAsync(Project01, dateTime: DateTime.UtcNow);
-        env.TranslationEnginesClient.CancelBuildAsync(TranslationEngine01, CancellationToken.None)
-            .Throws(ServalApiExceptions.NotFound);
-        env.EventMetricService.GetEventMetricsAsync(
-                Project01,
-                Arg.Any<EventScope[]?>(),
-                Arg.Is<string[]>(t => t.Contains(nameof(MachineApiService.StartPreTranslationBuildAsync))),
-                Arg.Any<DateTime?>(),
-                Arg.Any<DateTime?>(),
-                Arg.Any<int>(),
-                Arg.Any<int>()
-            )
-            .ThrowsAsync(new TimeoutException());
-
-        // SUT
-        string? actual = await env.Service.CancelPreTranslationBuildAsync(User01, Project01, CancellationToken.None);
-
-        // The lookup is only for diagnostics, so the cancellation still succeeds
-        Assert.IsNull(actual);
-        env.BackgroundJobClient.Received(1).ChangeState(HangfireJobId, Arg.Any<DeletedState>(), null); // Same as Delete()
-        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
-        Assert.IsFalse(env.Projects.Get(Project01).TranslateConfig.DraftConfig.DraftInProgress);
-        await env.TranslationEnginesClient.Received(1).CancelBuildAsync(TranslationEngine01, CancellationToken.None);
-        env.MockLogger.AssertHasEvent(logEvent =>
-            logEvent.LogLevel == LogLevel.Warning && logEvent.Exception is TimeoutException
-        );
     }
 
     [Test]
@@ -5620,6 +5547,8 @@ public class MachineApiServiceTests
     {
         // Set up test environment
         var env = new TestEnvironment();
+        const string runningDraftGenerationRequestId = "running-request";
+        await env.SetDraftGenerationRequestIdAsync(Project01, runningDraftGenerationRequestId);
         env.TranslationEnginesClient.GetCurrentBuildAsync(TranslationEngine01, null, CancellationToken.None)
             .Returns(
                 Task.FromResult(
@@ -5645,6 +5574,12 @@ public class MachineApiServiceTests
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
         await env.ProjectService.DidNotReceiveWithAnyArgs().SyncAsync(User01, Project01);
         env.BackgroundJobClient.DidNotReceive().Create(Arg.Any<Job>(), Arg.Any<IState>());
+
+        // A cancellation of the running build must still be associated with its request, not this rejected one
+        Assert.AreEqual(
+            runningDraftGenerationRequestId,
+            env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId
+        );
     }
 
     [Test]
@@ -5655,12 +5590,21 @@ public class MachineApiServiceTests
         env.TranslationEnginesClient.GetCurrentBuildAsync(TranslationEngine01, null, CancellationToken.None)
             .Throws(ServalApiExceptions.NoContent);
 
-        // SUT
-        await env.Service.StartPreTranslationBuildAsync(
-            User01,
-            new BuildConfig { ProjectId = Project01 },
-            CancellationToken.None
-        );
+        using (new Activity("TestActivity").Start())
+        {
+            // SUT
+            await env.Service.StartPreTranslationBuildAsync(
+                User01,
+                new BuildConfig { ProjectId = Project01 },
+                CancellationToken.None
+            );
+
+            // The request id is stored so that a later cancellation can be associated with this request
+            Assert.AreEqual(
+                Activity.Current!.GetTagItem(MachineProjectService.DraftGenerationRequestIdKey),
+                env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId
+            );
+        }
 
         await env.ProjectService.Received(1).SyncAsync(User01, Project01);
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
@@ -6794,6 +6738,12 @@ public class MachineApiServiceTests
                 ],
                 UnpagedCount = 1,
             };
+
+        public async Task SetDraftGenerationRequestIdAsync(string sfProjectId, string draftGenerationRequestId) =>
+            await ProjectSecrets.UpdateAsync(
+                sfProjectId,
+                u => u.Set(p => p.ServalData!.PreTranslationDraftGenerationRequestId, draftGenerationRequestId)
+            );
 
         public async Task QueueBuildAsync(
             string sfProjectId,
