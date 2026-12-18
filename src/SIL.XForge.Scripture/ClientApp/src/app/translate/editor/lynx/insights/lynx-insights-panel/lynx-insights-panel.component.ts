@@ -208,13 +208,15 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
     if (node.insight != null) {
       const insight: LynxInsight = node.insight;
 
-      // Nav if needed, then show action menu overlay in editor
-      await this.navInsight(insight);
-      this.editorInsightState.updateDisplayState({
-        activeInsightIds: [insight.id],
-        promptActive: false,
-        actionOverlayActive: true
-      });
+      // Show action menu overlay in editor. An insight in another chapter is shown by following its link.
+      const navigated: boolean = await this.navInsight(insight);
+      if (!navigated) {
+        this.editorInsightState.updateDisplayState({
+          activeInsightIds: [insight.id],
+          promptActive: false,
+          actionOverlayActive: true
+        });
+      }
     }
   }
 
