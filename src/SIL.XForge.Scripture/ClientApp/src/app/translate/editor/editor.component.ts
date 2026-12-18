@@ -3,11 +3,13 @@ import { BreakpointObserver } from '@angular/cdk/layout';
 import { ComponentType } from '@angular/cdk/portal';
 import { AsyncPipe, KeyValuePipe, NgClass } from '@angular/common';
 import {
+  afterNextRender,
   AfterViewInit,
   ChangeDetectorRef,
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   OnDestroy,
   OnInit,
   QueryList,
@@ -338,7 +340,8 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     private readonly breakpointObserver: BreakpointObserver,
     private readonly mediaBreakpointService: MediaBreakpointService,
     private readonly permissionsService: PermissionsService,
-    readonly editorInsightState: LynxInsightStateService
+    readonly editorInsightState: LynxInsightStateService,
+    private readonly injector: Injector
   ) {
     super(noticeService, 'EditorComponent');
     const wordTokenizer = new LatinWordTokenizer();
@@ -848,6 +851,16 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
       .subscribe(() => {
         this.syncScroll();
       });
+
+    // A text in a tab that is not selected is hidden, so scrolling it has no effect. Align the parallel texts once a
+    // newly selected tab is shown.
+    this.tabState.tabs$
+      .pipe(
+        map(tabs => tabs.filter(tab => tab.isSelected).map(tab => tab.id)),
+        distinctUntilChanged(isEqual),
+        quietTakeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => afterNextRender(() => this.alignParallelTexts(), { injector: this.injector }));
 
     // Consolidate tab groups for small screen widths, or if the setting is enabled
     combineLatest([
@@ -2266,7 +2279,24 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
   }
 
   private syncScroll(): void {
-    if (this.target == null || this.target.segment == null || this.target.editor == null || !this.targetFocused) {
+    if (!this.targetFocused) {
+      return;
+    }
+    this.alignParallelTexts();
+  }
+
+  /**
+   * Scrolls the parallel texts so their segment is beside the target's segment. Unlike syncScroll, this does not need
+   * the target to be focused: clicking a tab header takes the focus from the target.
+   */
+  private alignParallelTexts(): void {
+    if (
+      this.target == null ||
+      this.target.segment == null ||
+      this.target.editor == null ||
+      this.target.editor.root.clientHeight === 0
+    ) {
+      // A target in a hidden tab, such as in the single pane layout, has no position to align with
       return;
     }
 

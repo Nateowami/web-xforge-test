@@ -3308,6 +3308,29 @@ describe('EditorComponent', () => {
       return { scrollTop: () => scrollTop };
     }
 
+    /** Opens two resource tabs in the source group, and returns the second one, which is not selected. */
+    function setUpUnselectedResourceTab(env: TestEnvironment): {
+      resourceTab: EditorResourceComponent;
+      resourceTabIndex: number;
+    } {
+      // A resource tab for the project source is not shown, so use project02 as a resource only
+      delete env.testProjectProfile.translateConfig.source;
+      env.setupProject();
+      env.setProjectUserConfig({
+        editorTabsOpen: [
+          { tabType: 'project-resource', groupId: 'source', projectId: 'project02', isSelected: true },
+          { tabType: 'project-resource', groupId: 'source', projectId: 'project02', isSelected: false }
+        ]
+      });
+      env.wait();
+      const resourceTabs: EditorResourceComponent[] = env.component.resourceTabs!.toArray();
+      expect(resourceTabs.length).withContext('resource tabs').toEqual(2);
+      const sourceGroup = env.component.tabState.getTabGroup('source')!;
+      const resourceTabIndex: number = sourceGroup.tabs.findLastIndex(tab => tab.type === 'project-resource');
+      expect(sourceGroup.selectedIndex).withContext('selected tab').not.toEqual(resourceTabIndex);
+      return { resourceTab: resourceTabs[1], resourceTabIndex };
+    }
+
     it('scrolls the source selection to the target selection when scrolling down', fakeAsync(() => {
       const env = new TestEnvironment();
       env.setProjectUserConfig();
@@ -3493,6 +3516,58 @@ describe('EditorComponent', () => {
       tick(100);
 
       expect(syncScrollSpy).toHaveBeenCalledTimes(1);
+
+      env.dispose();
+    }));
+
+    it('scrolls a resource tab to the target selection when the tab is selected', fakeAsync(() => {
+      const env = new TestEnvironment();
+      const { resourceTab, resourceTabIndex } = setUpUnselectedResourceTab(env);
+      const scroll = setUpScrollSync(
+        env,
+        {
+          scrollTop: 0,
+          containerTop: 100,
+          containerHeight: 600,
+          sourceSelectionTop: 1300,
+          sourceSelectionHeight: 140,
+          targetSelectionTop: 400
+        },
+        () => resourceTab.resourceText
+      );
+      // Clicking the tab header takes the focus from the target
+      env.component.targetFocused = false;
+
+      env.component.tabState.selectTab('source', resourceTabIndex);
+      env.wait();
+
+      expect(scroll.scrollTop()).toEqual(900);
+
+      env.dispose();
+    }));
+
+    it('does not scroll a resource tab to a target that is not shown', fakeAsync(() => {
+      const env = new TestEnvironment();
+      const { resourceTab, resourceTabIndex } = setUpUnselectedResourceTab(env);
+      const scroll = setUpScrollSync(
+        env,
+        {
+          scrollTop: 0,
+          containerTop: 100,
+          containerHeight: 600,
+          sourceSelectionTop: 1300,
+          sourceSelectionHeight: 140,
+          targetSelectionTop: 400
+        },
+        () => resourceTab.resourceText
+      );
+      // As when the target is in a tab that is not selected, in the single pane layout
+      Object.defineProperty(env.component.target!.editor!.root, 'clientHeight', { get: () => 0 });
+
+      env.component.tabState.selectTab('source', resourceTabIndex);
+      env.wait();
+
+      expect(scroll.scrollTop()).toEqual(0);
 
       env.dispose();
     }));
