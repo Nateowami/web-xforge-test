@@ -30,8 +30,9 @@ import { configureTestingModule, getTestTranslocoModule } from 'xforge-common/te
 import { TextDoc, TextDocId } from '../../../../../core/models/text-doc';
 import { SFProjectService } from '../../../../../core/sf-project.service';
 import { EditorSegmentService } from '../base-services/editor-segment.service';
-import { EDITOR_INSIGHT_DEFAULTS, LynxInsight, LynxInsightConfig } from '../lynx-insight';
+import { EDITOR_INSIGHT_DEFAULTS, LynxInsight, LynxInsightConfig, LynxInsightRange } from '../lynx-insight';
 import { LynxInsightStateService } from '../lynx-insight-state.service';
+import { QuillEditorSegmentService } from '../quill-services/quill-editor-segment.service';
 import { LynxInsightsPanelHeaderComponent } from './lynx-insights-panel-header/lynx-insights-panel-header.component';
 import {
   InsightDescription,
@@ -735,7 +736,9 @@ describe('LynxInsightsPanelComponent', () => {
       { insert: { verse: { number: '1', style: 'v' } } },
       { insert: 'When the master did not know where', attributes: { segment: 'verse_2_1' } },
       { insert: { verse: { number: '2', style: 'v' } } },
-      { insert: 'Then “ the poor wine.', attributes: { segment: 'verse_2_2' } },
+      { insert: 'Then “ the poor', attributes: { segment: 'verse_2_2' } },
+      { insert: { note: { caller: '+', style: 'f' } }, attributes: { segment: 'verse_2_2' } },
+      { insert: ' wine.', attributes: { segment: 'verse_2_2' } },
       { insert: { verse: { number: '3', style: 'v' } } },
       {
         insert: 'When the wine ran out, the mother of Jesus said to him, They have no wine.',
@@ -752,8 +755,13 @@ describe('LynxInsightsPanelComponent', () => {
     }
 
     function processInsightText(env: TestEnvironment, index: number, length: number): InsightRangeSampleText {
+      const segmentService = new QuillEditorSegmentService();
+      when(mockEditorSegmentService.getSegmentRefs(anything(), anything())).thenCall((range, segments) =>
+        segmentService.getSegmentRefs(range, segments)
+      );
+      const segments: Map<string, LynxInsightRange> = segmentService.parseSegments(chapterOps);
       const insight = createTestInsight('insight', 'warning', 'Test', testTextDocId, { index, length });
-      return (env.component as any).processInsightText(insight, { ops: chapterOps }).sampleTextParts;
+      return (env.component as any).processInsightText(insight, { ops: chapterOps }, segments).sampleTextParts;
     }
 
     it('should not include text from the previous verse', fakeAsync(() => {

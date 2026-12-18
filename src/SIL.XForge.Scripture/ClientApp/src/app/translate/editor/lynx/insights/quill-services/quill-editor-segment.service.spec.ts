@@ -59,6 +59,23 @@ describe('QuillEditorSegmentService', () => {
       expect(result.get('verse-2')).toEqual({ index: 12, length: 14 });
     });
 
+    it('should count embeds that are part of a segment toward its length', () => {
+      const ops: DeltaOperation[] = [
+        { insert: { verse: { number: '1', style: 'v' } } },
+        { insert: 'Hello', attributes: { segment: 'verse_1_1' } },
+        { insert: { note: { caller: '+', style: 'f' } }, attributes: { segment: 'verse_1_1' } },
+        { insert: ' world', attributes: { segment: 'verse_1_1' } },
+        { insert: { verse: { number: '2', style: 'v' } } },
+        { insert: { blank: true }, attributes: { segment: 'verse_1_2' } }
+      ];
+
+      const result = service.parseSegments(ops);
+
+      expect(result.size).toBe(2);
+      expect(result.get('verse_1_1')).toEqual({ index: 1, length: 12 });
+      expect(result.get('verse_1_2')).toEqual({ index: 14, length: 1 });
+    });
+
     it('should handle empty ops array', () => {
       const ops: DeltaOperation[] = [];
       const result = service.parseSegments(ops);
