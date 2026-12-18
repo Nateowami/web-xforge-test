@@ -143,6 +143,38 @@ public class LazyScrTextCollectionTests
     }
 
     [Test]
+    public void VersificationTable_DerivedProjectOwnType_UsesBaseVersification()
+    {
+        // Setup
+        var env = new TestEnvironment();
+        env.ConfigureProject(
+            User01,
+            _project01,
+            Project01Name,
+            SettingsFormat.Paratext8,
+            ScrVers.English,
+            baseProjectId: _project02,
+            baseProjectName: Project02Name
+        );
+        env.ConfigureProject(
+            User01,
+            _project02,
+            Project02Name,
+            SettingsFormat.Paratext8,
+            ScrVers.Vulgate,
+            customVersification: TestEnvironment.CustomVersificationWithOneJohnChapter
+        );
+
+        // SUT: request the versification named after the derived project's own type, as ParatextData would for a
+        // ScrText whose versification type was not copied from the base project
+        var versification = new ScrVers($"{ScrVersType.English}-{_project01.Id}");
+
+        Assert.That(versification.Name, Is.EqualTo($"{ScrVersType.Vulgate}-{_project02.Id}"));
+        Assert.That(versification.BaseVersification.Type, Is.EqualTo(ScrVersType.Vulgate));
+        Assert.That(versification.GetLastChapter(Canon.BookIdToNumber("JHN")), Is.EqualTo(1));
+    }
+
+    [Test]
     public void FindById_BaseProject_UsesBaseCustomVersificationWithLegacyBaseTranslationSetting()
     {
         // Setup
