@@ -20,7 +20,7 @@ import { Chapter, TextInfo } from 'realtime-server//lib/esm/scriptureforge/model
 import { AudioTiming } from 'realtime-server/lib/esm/scriptureforge/models/audio-timing';
 import { getTextAudioId } from 'realtime-server/lib/esm/scriptureforge/models/text-audio';
 import { filter } from 'rxjs/operators';
-import { isNetworkError } from 'xforge-common/command.service';
+import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
 import { CsvService } from 'xforge-common/csv-service.service';
 import { DialogService } from 'xforge-common/dialog.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
@@ -50,13 +50,6 @@ export interface ChapterAudioDialogData {
   questionsSorted: readonly QuestionDoc[];
   currentBook?: number;
   currentChapter?: number;
-}
-
-export interface ChapterAudioDialogResult {
-  audioUrl: string;
-  book: number;
-  chapter: number;
-  timingData: AudioTiming[];
 }
 
 @Component({
@@ -109,7 +102,7 @@ export class ChapterAudioDialogComponent implements AfterViewInit, OnDestroy {
     readonly i18n: I18nService,
     @Inject(MAT_DIALOG_DATA) public data: ChapterAudioDialogData,
     private readonly csvService: CsvService,
-    private readonly dialogRef: MatDialogRef<ChapterAudioDialogComponent, ChapterAudioDialogResult | undefined>,
+    private readonly dialogRef: MatDialogRef<ChapterAudioDialogComponent>,
     private readonly fileService: FileService,
     private readonly dialogService: DialogService,
     private readonly onlineStatusService: OnlineStatusService,
@@ -328,15 +321,10 @@ export class ChapterAudioDialogComponent implements AfterViewInit, OnDestroy {
     if (this.allFieldsValid) {
       canSave = true;
     } else if (!this.isAudioUploaded && !this.isTimingUploaded && this._selectionHasAudioAlready) {
-      const deleted: boolean = await this.trySaving(
-        'delete_failed',
-        'Error occurred deleting chapter audio',
-        async () => {
-          await this.projectService.onlineDeleteAudioTimingData(this.data.projectId, this.book, this.chapter);
-          return true;
-        }
-      );
-      if (deleted) this.dialogRef.close();
+      await this.saveAndClose('delete_failed', 'Error occurred deleting chapter audio', async () => {
+        await this.projectService.onlineDeleteAudioTimingData(this.data.projectId, this.book, this.chapter);
+        return true;
+      });
       return;
     }
 
@@ -355,19 +343,20 @@ export class ChapterAudioDialogComponent implements AfterViewInit, OnDestroy {
     if (!this.onlineStatusService.isOnline) return;
 
     const blob: Blob = this.audio!.blob!;
-    let audioUrl: string | undefined;
-    const saved: boolean = await this.trySaving('upload_failed', 'Error occurred saving chapter audio', async () => {
+    await this.saveAndClose('upload_failed', 'Error occurred saving chapter audio', async () => {
       // If only saving the timing data failed last time, reuse the file that was uploaded then
-      audioUrl = this._uploadedAudio?.blob === blob ? this._uploadedAudio.url : undefined;
-      audioUrl ??= await this.fileService.tryOnlineUploadFile(
-        FileType.Audio,
-        this.data.projectId,
-        TextAudioDoc.COLLECTION,
-        objectId(),
-        blob,
-        this.audio!.fileName!,
-        true
-      );
+      const audioUrl: string | undefined =
+        this._uploadedAudio?.blob === blob
+          ? this._uploadedAudio.url
+          : await this.fileService.tryOnlineUploadFile(
+              FileType.Audio,
+              this.data.projectId,
+              TextAudioDoc.COLLECTION,
+              objectId(),
+              blob,
+              this.audio!.fileName!,
+              true
+            );
       if (audioUrl == null) return false;
       this._uploadedAudio = { blob, url: audioUrl };
 
@@ -381,14 +370,6 @@ export class ChapterAudioDialogComponent implements AfterViewInit, OnDestroy {
       );
       return true;
     });
-    if (!saved || audioUrl == null) return;
-
-    this.dialogRef.close({
-      timingData: this.timing_processed,
-      book: this.book,
-      chapter: this.chapter,
-      audioUrl
-    });
   }
 
   uploadedFiles(e: Event): void {
@@ -400,14 +381,14 @@ export class ChapterAudioDialogComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Runs a step of saving with Save and Cancel disabled. If it fails or returns false, shows the given message and
-   * leaves the dialog open with the user's files, so they can try again.
+   * Runs the save with Save and Cancel disabled, then closes the dialog. If saving fails or returns false, shows the
+   * given message and leaves the dialog open with the user's files, so they can try again.
    */
-  private async trySaving(
+  private async saveAndClose(
     failedKey: I18nKeyForComponent<'chapter_audio_dialog'>,
     errorDescription: string,
     saveStep: () => Promise<boolean>
-  ): Promise<boolean> {
+  ): Promise<void> {
     this._loadingAudio = true;
     const disableClose: boolean | undefined = this.dialogRef.disableClose;
     this.dialogRef.disableClose = true;
@@ -415,16 +396,20 @@ export class ChapterAudioDialogComponent implements AfterViewInit, OnDestroy {
     try {
       saved = await saveStep();
     } catch (error) {
-      // A dropped connection is expected here, but anything else (e.g. the user lost permission) should be reported
-      if (!isNetworkError(error)) {
+      // CommandService turns a failed request (e.g. a dropped connection) into CommandErrorCode.Other. Anything else,
+      // such as the user having lost permission, is unexpected and should be reported.
+      if (!(error instanceof CommandError && error.code === CommandErrorCode.Other)) {
         this.errorReportingService.silentError(errorDescription, ErrorReportingService.normalizeError(error));
       }
     } finally {
       this._loadingAudio = false;
       this.dialogRef.disableClose = disableClose;
     }
-    if (!saved) void this.dialogService.message(`chapter_audio_dialog.${failedKey}`);
-    return saved;
+    if (saved) {
+      this.dialogRef.close();
+    } else {
+      void this.dialogService.message(`chapter_audio_dialog.${failedKey}`);
+    }
   }
 
   private parseAdobeAuditionStyleTimingFile(data: string[][]): AudioTiming[] {
