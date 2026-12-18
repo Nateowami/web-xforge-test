@@ -499,6 +499,26 @@ describe('TextComponent', () => {
     TestEnvironment.waitForPresenceTimer();
   }));
 
+  it('gives each line of a multi-line heading op its own segment', fakeAsync(() => {
+    const chapterNum = 2;
+    const textDocOps: RichText.DeltaOperation[] = [
+      { insert: { chapter: { number: chapterNum.toString(), style: 'c' } } },
+      { insert: '\n\n', attributes: { para: { style: 's' } } },
+      { insert: { blank: true }, attributes: { segment: 'p_1' } },
+      { insert: { verse: { number: '1', style: 'v' } } },
+      { insert: 'Verse one.', attributes: { segment: 'verse_2_1' } },
+      { insert: '\n', attributes: { para: { style: 'p' } } }
+    ];
+    const env = new TestEnvironment({ chapterNum, textDoc: textDocOps });
+    env.waitForEditor();
+
+    expect(Array.from(env.component.segments).map(([ref]) => ref)).toEqual(['s_1', 's_2', 'p_1', 'verse_2_1']);
+    // the old title/header branch made one segment for the whole op and left the second line without one
+    expect(env.component.getSegmentRange('s_1')!.index).toBeLessThan(env.component.getSegmentRange('s_2')!.index);
+    expect(env.component.getSegmentText('verse_2_1')).toEqual('Verse one.');
+    TestEnvironment.waitForPresenceTimer();
+  }));
+
   it('can undo when segment is blank', fakeAsync(() => {
     const env = new TestEnvironment();
     env.fixture.detectChanges();
