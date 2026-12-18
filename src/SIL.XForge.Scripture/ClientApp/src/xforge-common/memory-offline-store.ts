@@ -9,6 +9,10 @@ export class MemoryOfflineStore extends OfflineStore {
 
   private readonly map = new Map<string, Map<string, OfflineData>>();
 
+  setOutdated(): void {
+    this.outdated.next();
+  }
+
   addData(collection: string, data: OfflineData): void {
     let collectionData = this.map.get(collection);
     if (collectionData == null) {
