@@ -7,7 +7,6 @@ import { lastValueFrom, Observable } from 'rxjs';
 import { distinctUntilChanged, filter, first, map } from 'rxjs/operators';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { NoticeService } from 'xforge-common/notice.service';
-import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { UserService } from 'xforge-common/user.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { environment } from '../../environments/environment';
@@ -29,7 +28,6 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
     private readonly userService: UserService,
     private readonly permissions: PermissionsService,
     private readonly resumeCheckingService: ResumeCheckingService,
-    private readonly onlineStatusService: OnlineStatusService,
     noticeService: NoticeService,
     private destroyRef: DestroyRef
   ) {
@@ -74,20 +72,15 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
     this.loadingStarted();
 
     try {
-      // Offline, subscribing to a doc that was never stored offline only resolves once the app is back online. The
-      // user config is not stored offline until the user has opened the project, so don't wait for it.
-      const userId = this.userService.currentUserId;
-      const isUserConfigAvailable =
-        this.onlineStatusService.isOnline || (await this.projectService.isUserConfigStoredOffline(projectId, userId));
       const [projectUserConfigDoc, projectDoc] = await Promise.all([
-        isUserConfigAvailable ? this.projectService.getUserConfig(projectId, userId) : undefined,
+        this.projectService.getUserConfigIfAvailable(projectId, this.userService.currentUserId),
         this.projectService.getProfile(projectId)
       ]);
 
       const projectUserConfig = projectUserConfigDoc?.data;
       const project = projectDoc.data;
 
-      if (project == null || (isUserConfigAvailable && projectUserConfig == null)) {
+      if (project == null) {
         return;
       }
 
