@@ -679,11 +679,12 @@ export class TextViewModel implements OnDestroy, LynxTextModelConverter {
       const len = typeof op.insert === 'string' ? op.insert.length : 1;
       if (op.insert === '\n' || op.attributes?.para != null || op.attributes?.book != null) {
         const style: string | null = (op.attributes?.para ?? (op.attributes?.book as any))?.style;
-        // Invalid USFM can put verses in a paragraph whose style cannot contain verse text (e.g. "\v- 2" is parsed as
-        // an unknown "v-" paragraph holding the verses that follow). Segment it like a verse paragraph, as the backend
-        // does, so that those verses keep their own segments.
-        if (style == null || canParaContainVerseText(style) || paraSegments.length > 0) {
+        if (style !== 'b') {
           // paragraph
+          // As in DeltaUsxMapper, a paragraph that cannot contain verse text (a title or heading, or an invalid
+          // paragraph such as the "v-" that "\v- 2" is parsed as) is segmented like any other, except that its text
+          // before any verse is named after the paragraph and the next paragraph does not continue its last verse.
+          const canContainVerseText: boolean = style == null || canParaContainVerseText(style);
           for (const _ch of op.insert as any) {
             if (curSegment != null) {
               paraSegments.push(curSegment);
@@ -695,8 +696,7 @@ export class TextViewModel implements OnDestroy, LynxTextModelConverter {
               if (paraSegments.length === 0) {
                 const paraRef = getParagraphRef(nextIds, style, style);
                 paraSegments.push(new SegmentInfo(paraRef, curIndex));
-              } else if (paraSegments[0].ref === '' || !canParaContainVerseText(style)) {
-                // text before the first verse of a paragraph that cannot contain verse text is not part of a verse
+              } else if (paraSegments[0].ref === '' || !canContainVerseText) {
                 const paraRef = getParagraphRef(nextIds, style, style);
                 paraSegments[0].ref = paraRef;
               }
@@ -716,11 +716,10 @@ export class TextViewModel implements OnDestroy, LynxTextModelConverter {
             paraSegments = [];
             curIndex++;
           }
-          if (style != null && !canParaContainVerseText(style)) {
-            // as with a title/header, the next paragraph does not continue the last verse
+          if (!canContainVerseText) {
             curSegment = undefined;
           }
-        } else if (style === 'b') {
+        } else {
           // blank line
           paraSegments = [];
           if (curSegment != null) {
@@ -731,15 +730,6 @@ export class TextViewModel implements OnDestroy, LynxTextModelConverter {
             // continue with the current segment at the current index
             curSegment = new SegmentInfo(curSegment.ref, curIndex);
           }
-        } else {
-          // title/header
-          curSegment ??= new SegmentInfo('', curIndex);
-          curSegment.ref = getParagraphRef(nextIds, style, style);
-          [fixDelta, fixOffset] = this.fixSegment(editor, curSegment, fixDelta, fixOffset, isOnline);
-          this._segments.set(curSegment.ref, { index: curSegment.index, length: curSegment.length });
-          paraSegments = [];
-          curIndex += curSegment.length + len;
-          curSegment = undefined;
         }
       } else if ((op.insert as any).chapter != null) {
         // chapter
