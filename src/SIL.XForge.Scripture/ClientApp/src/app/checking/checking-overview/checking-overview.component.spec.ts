@@ -397,11 +397,32 @@ describe('CheckingOverviewComponent', () => {
       const env = new TestEnvironment();
       env.setCurrentUser(env.checkerUser);
       when(mockedProjectService.getUserConfigIfAvailable(anything(), anything())).thenResolve(undefined);
+      // Like an offline subscription to a doc that is not stored offline, this resolves once back online
+      let resolveUserConfig!: () => void;
+      when(mockedProjectService.getUserConfig(anything(), anything())).thenCall(
+        (id, userId) =>
+          new Promise<SFProjectUserConfigDoc>(resolve => {
+            resolveUserConfig = () =>
+              resolve(
+                env.realtimeService.subscribe(
+                  SFProjectUserConfigDoc.COLLECTION,
+                  getSFProjectUserConfigDocId(id, userId)
+                )
+              );
+          })
+      );
       env.waitForQuestions();
 
       expect(env.component.isLoadingData).toBe(false);
       expect(env.overallProgressChart).not.toBeNull();
       expect(env.reviewerQuestionPanel).not.toBeNull();
+      // Without the user config, no question shows as read
+      expect(env.component.overallProgress()).toEqual([6, 0, 1]);
+
+      resolveUserConfig();
+      tick();
+      env.fixture.detectChanges();
+      expect(env.component.overallProgress()).toEqual([4, 2, 1]);
     }));
 
     it('should calculate the right progress proportions and stats', fakeAsync(() => {
