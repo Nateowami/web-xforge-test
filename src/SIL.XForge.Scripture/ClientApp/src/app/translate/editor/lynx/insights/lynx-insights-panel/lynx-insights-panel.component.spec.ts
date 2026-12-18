@@ -264,6 +264,24 @@ describe('LynxInsightsPanelComponent', () => {
       verify(mockLynxInsightStateService.updateDisplayState(anything())).never();
     }));
 
+    it('should not show an insight in another chapter when the navigation to it fails', fakeAsync(() => {
+      const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
+      when(mockRouter.navigate(anything(), anything())).thenResolve(false);
+      const differentChapterInsight = createTestInsight(
+        'insight-different-chapter',
+        'warning',
+        'Test warning insight in different chapter',
+        new TextDocId('project1', 40, 2)
+      );
+
+      env.component.onLeafNodeClick(createTestNode('Test insight', 'warning', differentChapterInsight));
+      tick();
+
+      verify(mockRouter.navigate(anything(), anything())).once();
+      // Its range is in another chapter, so showing it would put the cursor at the wrong place in this one
+      verify(mockLynxInsightStateService.updateDisplayState(anything())).never();
+    }));
+
     it('should show an insight in the current chapter without navigating', fakeAsync(() => {
       const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
 
