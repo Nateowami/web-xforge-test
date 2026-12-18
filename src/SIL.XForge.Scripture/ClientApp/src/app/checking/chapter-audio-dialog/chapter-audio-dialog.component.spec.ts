@@ -4,11 +4,11 @@ import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core
 import { MatDialog, MatDialogConfig, MatDialogRef } from '@angular/material/dialog';
 import { Canon } from '@sillsdev/scripture';
 import { ngfModule } from 'angular-file';
+import { AudioTiming } from 'realtime-server/lib/esm/scriptureforge/models/audio-timing';
 import { getTextAudioId, TextAudio } from 'realtime-server/lib/esm/scriptureforge/models/text-audio';
 import { createTestTextAudio } from 'realtime-server/lib/esm/scriptureforge/models/text-audio-test-data';
 import { Chapter, TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
-import { firstValueFrom } from 'rxjs';
-import { anything, deepEqual, mock, spy, verify, when } from 'ts-mockito';
+import { anything, capture, mock, spy, verify, when } from 'ts-mockito';
 import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
 import { CsvService } from 'xforge-common/csv-service.service';
 import { DialogService } from 'xforge-common/dialog.service';
@@ -33,11 +33,7 @@ import { TextAudioDoc } from '../../core/models/text-audio-doc';
 import { TextsByBookId } from '../../core/models/texts-by-book-id';
 import { SFProjectService } from '../../core/sf-project.service';
 import { AudioAttachment } from '../checking/checking-audio-player/checking-audio-player.component';
-import {
-  ChapterAudioDialogComponent,
-  ChapterAudioDialogData,
-  ChapterAudioDialogResult
-} from './chapter-audio-dialog.component';
+import { ChapterAudioDialogComponent, ChapterAudioDialogData } from './chapter-audio-dialog.component';
 
 const mockedCsvService = mock(CsvService);
 const mockedFileService = mock(FileService);
@@ -66,32 +62,24 @@ describe('ChapterAudioDialogComponent', () => {
     overlayContainer.ngOnDestroy();
   });
 
-  it('should upload audio and return timing data on save', fakeAsync(async () => {
-    const promiseForResult: Promise<ChapterAudioDialogResult> = firstValueFrom(env.dialogRef.afterClosed());
-    await env.component.audioUpdate(env.audioFile);
-    await env.component.prepareTimingFileUpload(env.timingFile);
-    await env.component.save();
-    await env.wait();
+  it('should upload audio and save timing data on save', fakeAsync(async () => {
+    await env.selectFilesAndSave();
 
-    const result: ChapterAudioDialogResult = await promiseForResult;
-
-    expect(result.audioUrl).toEqual('audio url');
-    expect(result.book).toEqual(env.component.book);
-    expect(result.chapter).toEqual(env.component.chapter);
-    expect(result.timingData.length).toEqual(2);
-    for (const row of result.timingData) {
-      expect(row.to).not.toEqual(0);
-    }
     expect(env.component.timingErrorMessageKey).toEqual('');
     verify(
       env.projectServiceSpy.onlineCreateAudioTimingData(
         'project01',
-        result.book,
-        result.chapter,
-        deepEqual(result.timingData),
+        env.component.book,
+        env.component.chapter,
+        anything(),
         'audio url'
       )
     ).once();
+    expect(env.savedTimingData.length).toEqual(2);
+    for (const row of env.savedTimingData) {
+      expect(row.to).not.toEqual(0);
+    }
+    expect(env.numberOfTimesDialogClosed).toEqual(1);
   }));
 
   it('keeps the dialog open with the files if the audio upload fails', fakeAsync(async () => {
@@ -106,92 +94,41 @@ describe('ChapterAudioDialogComponent', () => {
         true
       )
     ).thenResolve(undefined);
-    await env.component.audioUpdate(env.audioFile);
-    await env.component.prepareTimingFileUpload(env.timingFile);
-    await env.component.save();
-    await env.wait();
+    await env.selectFilesAndSave();
 
     verify(env.dialogServiceSpy.message('chapter_audio_dialog.upload_failed')).once();
-    verify(
-      env.projectServiceSpy.onlineCreateAudioTimingData(anything(), anything(), anything(), anything(), anything())
-    ).never();
-    expect(env.numberOfTimesDialogClosed).toEqual(0);
-    expect(env.component.isAudioUploaded).toBe(true);
-    expect(env.component.isTimingUploaded).toBe(true);
-    expect(env.component.isLoadingAudio).toBe(false);
+    env.verifyTimingDataSaved(0);
+    env.expectStillOpenWithFiles();
   }));
 
-  it('keeps the dialog open with the files if saving the timing data fails', fakeAsync(async () => {
-    // e.g. the connection drops after the audio file has been uploaded
-    when(
-      env.projectServiceSpy.onlineCreateAudioTimingData(anything(), anything(), anything(), anything(), anything())
-    ).thenReject(new Error('Http failure response for command-api/projects: 0 Unknown Error'));
-    await env.component.audioUpdate(env.audioFile);
-    await env.component.prepareTimingFileUpload(env.timingFile);
-    await env.component.save();
-    await env.wait();
+  it('keeps the dialog open with the files if the connection drops before the timing data is saved', fakeAsync(async () => {
+    env.whenSavingTimingData().thenReject(TestEnvironment.connectionError);
+    await env.selectFilesAndSave();
 
     verify(env.dialogServiceSpy.message('chapter_audio_dialog.upload_failed')).once();
-    expect(env.numberOfTimesDialogClosed).toEqual(0);
-    expect(env.component.isAudioUploaded).toBe(true);
-    expect(env.component.isTimingUploaded).toBe(true);
-    expect(env.component.isLoadingAudio).toBe(false);
+    // The dropped connection is expected, so it is not reported
+    verify(env.errorReportingServiceSpy.silentError(anything(), anything())).never();
+    env.expectStillOpenWithFiles();
   }));
 
   it('reports a timing data error that is not caused by the connection', fakeAsync(async () => {
-    when(
-      env.projectServiceSpy.onlineCreateAudioTimingData(anything(), anything(), anything(), anything(), anything())
-    ).thenReject(new CommandError(CommandErrorCode.Forbidden, 'Forbidden'));
-    await env.component.audioUpdate(env.audioFile);
-    await env.component.prepareTimingFileUpload(env.timingFile);
-    await env.component.save();
-    await env.wait();
+    env.whenSavingTimingData().thenReject(new CommandError(CommandErrorCode.Forbidden, 'Forbidden'));
+    await env.selectFilesAndSave();
 
     verify(env.dialogServiceSpy.message('chapter_audio_dialog.upload_failed')).once();
     verify(env.errorReportingServiceSpy.silentError('Error occurred saving chapter audio', anything())).once();
-    expect(env.numberOfTimesDialogClosed).toEqual(0);
-  }));
-
-  it('does not report a timing data error caused by the connection', fakeAsync(async () => {
-    when(
-      env.projectServiceSpy.onlineCreateAudioTimingData(anything(), anything(), anything(), anything(), anything())
-    ).thenReject(
-      new CommandError(CommandErrorCode.Other, 'Http failure response for command-api: 504 Gateway Timeout')
-    );
-    await env.component.audioUpdate(env.audioFile);
-    await env.component.prepareTimingFileUpload(env.timingFile);
-    await env.component.save();
-    await env.wait();
-
-    verify(env.dialogServiceSpy.message('chapter_audio_dialog.upload_failed')).once();
-    verify(env.errorReportingServiceSpy.silentError(anything(), anything())).never();
-    expect(env.numberOfTimesDialogClosed).toEqual(0);
+    env.expectStillOpenWithFiles();
   }));
 
   it('reuses the uploaded audio file when retrying after saving the timing data failed', fakeAsync(async () => {
-    when(env.projectServiceSpy.onlineCreateAudioTimingData(anything(), anything(), anything(), anything(), anything()))
-      .thenReject(new CommandError(CommandErrorCode.Other, '504 Gateway Timeout'))
-      .thenResolve();
-    await env.component.audioUpdate(env.audioFile);
-    await env.component.prepareTimingFileUpload(env.timingFile);
-    await env.component.save();
-    await env.wait();
+    env.whenSavingTimingData().thenReject(TestEnvironment.connectionError).thenResolve();
+    await env.selectFilesAndSave();
     expect(env.numberOfTimesDialogClosed).toEqual(0);
 
     await env.component.save();
     await env.wait();
 
-    verify(
-      mockedFileService.tryOnlineUploadFile(
-        anything(),
-        anything(),
-        anything(),
-        anything(),
-        anything(),
-        anything(),
-        anything()
-      )
-    ).once();
+    env.verifyAudioUploaded(1);
     verify(
       env.projectServiceSpy.onlineCreateAudioTimingData(anything(), anything(), anything(), anything(), 'audio url')
     ).twice();
@@ -199,37 +136,20 @@ describe('ChapterAudioDialogComponent', () => {
   }));
 
   it('uploads the audio file again if a different file was chosen after a failed save', fakeAsync(async () => {
-    when(env.projectServiceSpy.onlineCreateAudioTimingData(anything(), anything(), anything(), anything(), anything()))
-      .thenReject(new CommandError(CommandErrorCode.Other, '504 Gateway Timeout'))
-      .thenResolve();
-    await env.component.audioUpdate(env.audioFile);
-    await env.component.prepareTimingFileUpload(env.timingFile);
-    await env.component.save();
-    await env.wait();
+    env.whenSavingTimingData().thenReject(TestEnvironment.connectionError).thenResolve();
+    await env.selectFilesAndSave();
 
     // A different file with the same length, so the timing data is still valid
     await env.component.audioUpdate({ ...env.audioFile, blob: getAudioBlob() });
     await env.component.save();
     await env.wait();
 
-    verify(
-      mockedFileService.tryOnlineUploadFile(
-        anything(),
-        anything(),
-        anything(),
-        anything(),
-        anything(),
-        anything(),
-        anything()
-      )
-    ).twice();
+    env.verifyAudioUploaded(2);
   }));
 
   it('ignores Save and disables Cancel while saving', fakeAsync(async () => {
     let finishSaving: () => void = () => {};
-    when(
-      env.projectServiceSpy.onlineCreateAudioTimingData(anything(), anything(), anything(), anything(), anything())
-    ).thenReturn(new Promise<void>(resolve => (finishSaving = resolve)));
+    env.whenSavingTimingData().thenReturn(new Promise<void>(resolve => (finishSaving = resolve)));
     await env.component.audioUpdate(env.audioFile);
     await env.component.prepareTimingFileUpload(env.timingFile);
     env.fixture.detectChanges();
@@ -244,20 +164,8 @@ describe('ChapterAudioDialogComponent', () => {
     finishSaving();
     await saving;
     await env.wait();
-    verify(
-      mockedFileService.tryOnlineUploadFile(
-        anything(),
-        anything(),
-        anything(),
-        anything(),
-        anything(),
-        anything(),
-        anything()
-      )
-    ).once();
-    verify(
-      env.projectServiceSpy.onlineCreateAudioTimingData(anything(), anything(), anything(), anything(), anything())
-    ).once();
+    env.verifyAudioUploaded(1);
+    env.verifyTimingDataSaved(1);
     expect(env.numberOfTimesDialogClosed).toEqual(1);
   }));
 
@@ -535,18 +443,13 @@ describe('ChapterAudioDialogComponent', () => {
       ['s', '0:01.1', '0:00.000', 'decimal', 'Cue', '']
     ]);
 
-    const promiseForResult: Promise<ChapterAudioDialogResult> = firstValueFrom(env.dialogRef.afterClosed());
-    await env.component.audioUpdate(env.audioFile);
-    await env.component.prepareTimingFileUpload(env.timingFile);
-    await env.component.save();
-    await env.wait();
-    const result: ChapterAudioDialogResult = await promiseForResult;
+    await env.selectFilesAndSave();
 
     expect(env.component.timingErrorMessageKey).toEqual('');
     // The "from" value of the next entry
-    expect(result.timingData[0].to).toEqual(1.1);
+    expect(env.savedTimingData[0].to).toEqual(1.1);
     // The end of the audio file
-    expect(result.timingData[1].to).toEqual(1.296);
+    expect(env.savedTimingData[1].to).toEqual(1.296);
   }));
 
   it('will not save or upload if there is no audio', fakeAsync(() => {
@@ -722,7 +625,7 @@ describe('ChapterAudioDialogComponent', () => {
     env.component.book = 1;
     env.component.chapter = 2;
     when(env.projectServiceSpy.onlineDeleteAudioTimingData('project01', 1, 2)).thenReject(
-      new CommandError(CommandErrorCode.Other, '504 Gateway Timeout')
+      TestEnvironment.connectionError
     );
     env.onlineStatus = true;
     env.component.audioUpdate(env.audioFile);
@@ -779,34 +682,30 @@ describe('ChapterAudioDialogComponent', () => {
         currentChapter: expectedChapter
       }
     };
-    let result: ChapterAudioDialogResult;
-
     // Close the dialog opened from beforeEach
     env.closeDialog();
 
     env = new TestEnvironment(config);
     await env.wait();
 
-    env.dialogRef.afterClosed().subscribe((_result: ChapterAudioDialogResult) => {
-      result = _result;
-    });
-
     expect(env.component.book).toEqual(expectedBook);
     expect(env.component.chapter).toEqual(expectedChapter);
     expect(env.component.audioFilename).toEqual('Genesis 3');
     expect(env.component.allFieldsValid).toEqual(true);
 
-    await env.component.audioUpdate(env.audioFile);
-    await env.component.prepareTimingFileUpload(env.timingFile);
-    await env.component.save();
-    await env.wait();
+    await env.selectFilesAndSave();
 
-    expect(result!.timingData.length).toBeGreaterThan(0);
-    expect(result!.timingData.every(t => t.to > 0)).toBe(true);
+    expect(env.savedTimingData.length).toBeGreaterThan(0);
+    expect(env.savedTimingData.every(t => t.to > 0)).toBe(true);
   });
 });
 
 class TestEnvironment {
+  /** What CommandService throws when the connection drops during a request */
+  static readonly connectionError = new CommandError(
+    CommandErrorCode.Other,
+    'Error invoking createAudioTimingData: Http failure response for command-api/projects: 0 Unknown Error'
+  );
   static genesisText: TextInfo = {
     bookNum: 1,
     hasSource: false,
@@ -888,11 +787,9 @@ class TestEnvironment {
         true
       )
     ).thenResolve('audio url');
-    when(
-      this.projectServiceSpy.onlineCreateAudioTimingData(anything(), anything(), anything(), anything(), anything())
-    ).thenResolve();
+    this.whenSavingTimingData().thenResolve();
     when(this.dialogServiceSpy.message(anything())).thenResolve();
-    when(this.errorReportingServiceSpy.silentError(anything(), anything())).thenReturn();
+    when(this.errorReportingServiceSpy.silentError(anything(), anything())).thenCall(() => {});
 
     this.audioFile = {
       status: 'uploaded',
@@ -979,6 +876,50 @@ class TestEnvironment {
     this.fixture.detectChanges();
     flush();
     this.fixture.detectChanges();
+  }
+
+  get savedTimingData(): AudioTiming[] {
+    return capture(this.projectServiceSpy.onlineCreateAudioTimingData).last()[3];
+  }
+
+  whenSavingTimingData(): ReturnType<typeof when<Promise<void>>> {
+    return when(
+      this.projectServiceSpy.onlineCreateAudioTimingData(anything(), anything(), anything(), anything(), anything())
+    );
+  }
+
+  verifyTimingDataSaved(times: number): void {
+    verify(
+      this.projectServiceSpy.onlineCreateAudioTimingData(anything(), anything(), anything(), anything(), anything())
+    ).times(times);
+  }
+
+  verifyAudioUploaded(times: number): void {
+    verify(
+      mockedFileService.tryOnlineUploadFile(
+        anything(),
+        anything(),
+        anything(),
+        anything(),
+        anything(),
+        anything(),
+        anything()
+      )
+    ).times(times);
+  }
+
+  async selectFilesAndSave(): Promise<void> {
+    await this.component.audioUpdate(this.audioFile);
+    await this.component.prepareTimingFileUpload(this.timingFile);
+    await this.component.save();
+    await this.wait();
+  }
+
+  expectStillOpenWithFiles(): void {
+    expect(this.numberOfTimesDialogClosed).toEqual(0);
+    expect(this.component.isAudioUploaded).toBe(true);
+    expect(this.component.isTimingUploaded).toBe(true);
+    expect(this.component.isLoadingAudio).toBe(false);
   }
 
   closeDialog(): void {
