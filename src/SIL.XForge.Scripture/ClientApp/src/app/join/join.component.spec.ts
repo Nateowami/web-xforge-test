@@ -152,7 +152,9 @@ describe('JoinComponent', () => {
     rejectJoin(
       new CommandError(
         CommandErrorCode.Other,
-        'Error invoking joinWithShareKey: Http failure response for /command-api/projects: 504 Gateway Timeout'
+        'Error invoking joinWithShareKey: Http failure response for /command-api/projects: 504 Gateway Timeout',
+        undefined,
+        504
       )
     );
     tick();
@@ -169,7 +171,9 @@ describe('JoinComponent', () => {
       when(mockedSFProjectService.onlineJoinWithShareKey(anything())).thenReject(
         new CommandError(
           CommandErrorCode.Other,
-          'Error invoking joinWithShareKey: Http failure response for /command-api/projects: 0 Unknown Error'
+          'Error invoking joinWithShareKey: Http failure response for /command-api/projects: 0 Unknown Error',
+          undefined,
+          0
         )
       );
     };
