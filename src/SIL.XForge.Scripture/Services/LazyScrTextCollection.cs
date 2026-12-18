@@ -1,11 +1,9 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Xml.Linq;
 using Paratext.Data;
 using Paratext.Data.ProjectFileAccess;
 using Paratext.Data.ProjectSettingsAccess;
-using PtxUtils;
 using SIL.Scripture;
 using SIL.XForge.Scripture.Models;
 using SIL.XForge.Services;
@@ -31,10 +29,7 @@ public class LazyScrTextCollection : IScrTextCollection
         ScrTextCollection.Implementation = new SFScrTextCollection();
         ScrTextCollection.Initialize(projectsPath);
         // Allow use of custom versification systems
-        Versification.Table.Implementation = new SFVersificationTable(
-            GetVersificationProjectId,
-            GetCustomVersification
-        );
+        Versification.Table.Implementation = new SFVersificationTable(GetVersificationOwner, GetCustomVersification);
     }
 
     /// <summary>
@@ -47,39 +42,25 @@ public class LazyScrTextCollection : IScrTextCollection
     {
         // Get the path to the project
         string? projectPath = GetProjectPath(projectId);
-        if (projectPath is null)
-            return null;
-
-        // Get the path to the settings file
-        string? settingsFile = GetSettingsFilePath(projectPath);
-        if (settingsFile is null)
+        if (projectId is null || projectPath is null)
             return null;
 
         // Get the project name from the settings file
-        string? name = GetNameFromSettings(settingsFile);
-        if (name is null)
+        ProjectSettings? settings = ReadSettings(projectPath);
+        if (settings is null || string.IsNullOrEmpty(settings.Name))
             return null;
 
-        ScrText scrText = CreateScrText(ptUsername, new ProjectName { ProjectPath = projectPath, ShortName = name });
+        ScrText scrText = CreateScrText(
+            ptUsername,
+            new ProjectName { ProjectPath = projectPath, ShortName = settings.Name }
+        );
 
-        // If there is a base text, set the versification to the base text
-        if (scrText.Settings.TranslationInfo is { IsValidDerivedTranslation: true, BaseProjectGuid: not null })
-        {
-            // Get the path to the base project
-            string? baseProjectPath = GetProjectPath(scrText.Settings.TranslationInfo.BaseProjectGuid.Id);
-            if (baseProjectPath is null)
-                return scrText;
-
-            // Get the path to the base project's settings file
-            string? baseSettingsFile = GetSettingsFilePath(baseProjectPath);
-            if (baseSettingsFile is null)
-                return scrText;
-
-            // Only the versification type is set here, as setting a customized versification would store it as
-            // Unknown. The SFVersificationTable applies the base project's customizations when the versification is
-            // loaded.
-            scrText.Settings.Versification = GetVersificationFromSettings(baseSettingsFile);
-        }
+        // A derived translation uses its base project's versification. Only the versification type is set here, as
+        // setting a customized versification would store it as Unknown. The SFVersificationTable resolves the same
+        // owner, and applies its customizations, when the versification is loaded.
+        SFVersificationTable.VersificationOwner owner = GetVersificationOwner(projectId, settings);
+        if (owner.ProjectId != projectId)
+            scrText.Settings.Versification = new ScrVers(owner.Type);
 
         // Return the Scripture Text object
         return scrText;
@@ -99,19 +80,6 @@ public class LazyScrTextCollection : IScrTextCollection
     {
         var associatedUser = new SFParatextUser(ptUsername);
         return new ScrText(projectName, associatedUser);
-    }
-
-    /// <summary>
-    /// Gets the name of the project from its Settings file.
-    /// </summary>
-    /// <param name="settingsFilePath">The path to the settings file.</param>
-    /// <returns>The name of the project, or null if missing.</returns>
-    private string? GetNameFromSettings(string settingsFilePath)
-    {
-        string contents = FileSystemService.FileReadText(settingsFilePath);
-        XElement root = XElement.Parse(contents);
-        XElement? nameElem = root.Element(nameof(Setting.Name));
-        return string.IsNullOrEmpty(nameElem?.Value) ? null : nameElem.Value;
     }
 
     /// <summary>
@@ -145,70 +113,73 @@ public class LazyScrTextCollection : IScrTextCollection
     }
 
     /// <summary>
-    /// Gets the versification type of the project from its Settings file.
+    /// Reads the settings file of a project.
     /// </summary>
-    /// <param name="settingsFilePath">The path to the settings file.</param>
-    /// <returns>The project versification type, without any customizations.</returns>
-    private ScrVers GetVersificationFromSettings(string settingsFilePath)
+    /// <param name="projectPath">The project path.</param>
+    /// <returns>The project settings, or null if the project has no settings file.</returns>
+    private ProjectSettings? ReadSettings(string projectPath)
     {
-        string contents = FileSystemService.FileReadText(settingsFilePath);
-        XElement root = XElement.Parse(contents);
-        XElement? versificationElem = root.Element(nameof(Setting.Versification));
-        if (
-            string.IsNullOrEmpty(versificationElem?.Value)
-            || !int.TryParse(versificationElem.Value, out int versification)
-            || !Enum.IsDefined((ScrVersType)versification)
-            || (ScrVersType)versification == ScrVersType.Unknown
-        )
-        {
-            return ScrVers.English;
-        }
-
-        return new ScrVers((ScrVersType)versification);
-    }
-
-    /// <summary>
-    /// Gets the base project ID of a derived translation (e.g. a back translation) from its Settings file.
-    /// </summary>
-    /// <param name="settingsFilePath">The path to the settings file.</param>
-    /// <returns>The base project ID, or null if the project is not a derived translation.</returns>
-    private HexId? GetBaseProjectIdFromSettings(string settingsFilePath)
-    {
-        string contents = FileSystemService.FileReadText(settingsFilePath);
-        XElement root = XElement.Parse(contents);
-        string? translationInfo = root.Element(nameof(Setting.TranslationInfo))?.Value;
-        if (string.IsNullOrEmpty(translationInfo))
-            translationInfo = root.Element(nameof(Setting.BaseTranslation))?.Value;
-
-        // This is in the format "{project type}:{base project name}:{base project id}"
-        string[] parts = translationInfo?.Split(':', 3) ?? [];
-        if (parts.Length != 3 || string.IsNullOrEmpty(parts[1]) || !new Enum<ProjectType>(parts[0]).IsDerivedType())
+        string? settingsFile = GetSettingsFilePath(projectPath);
+        if (settingsFile is null)
             return null;
-        return HexId.FromStrSafe(parts[2]);
+
+        using var reader = new StringReader(FileSystemService.FileReadText(settingsFile));
+        return new ProjectSettings(reader);
     }
 
     /// <summary>
-    /// Gets the ID of the project whose versification a project uses.
+    /// Gets the project whose versification a project uses, and that project's versification type.
     /// </summary>
     /// <param name="projectId">The Paratext project identifier.</param>
-    /// <returns>
-    /// The base project ID for a derived translation whose base project is present, otherwise the project ID.
-    /// </returns>
-    /// <remarks>Paratext uses the base project's versification for a derived translation.</remarks>
-    private string GetVersificationProjectId(string projectId)
+    /// <returns>The versification owner, or null if the project or its settings file is not present.</returns>
+    private SFVersificationTable.VersificationOwner? GetVersificationOwner(string projectId)
     {
         string? projectPath = GetProjectPath(projectId);
-        string? settingsFile = projectPath is null ? null : GetSettingsFilePath(projectPath);
+        ProjectSettings? settings = projectPath is null ? null : ReadSettings(projectPath);
+        return settings is null ? null : GetVersificationOwner(projectId, settings);
+    }
+
+    /// <summary>
+    /// Gets the project whose versification a project uses, and that project's versification type.
+    /// </summary>
+    /// <param name="projectId">The Paratext project identifier.</param>
+    /// <param name="settings">The project's settings.</param>
+    /// <returns>
+    /// The base project for a derived translation (e.g. a back translation) whose base project is present, otherwise
+    /// the project itself.
+    /// </returns>
+    /// <remarks>Paratext uses the base project's versification for a derived translation.</remarks>
+    private SFVersificationTable.VersificationOwner GetVersificationOwner(string projectId, ProjectSettings settings)
+    {
         if (
-            settingsFile is not null
-            && GetBaseProjectIdFromSettings(settingsFile) is HexId baseProjectId
-            && GetProjectPath(baseProjectId.Id) is not null
+            settings.TranslationInfo is { IsValidDerivedTranslation: true, BaseProjectGuid: HexId baseProjectId }
+            && GetProjectPath(baseProjectId.Id) is string baseProjectPath
+            && ReadSettings(baseProjectPath) is ProjectSettings baseSettings
         )
         {
-            return baseProjectId.Id;
+            return new SFVersificationTable.VersificationOwner(baseProjectId.Id, GetVersificationType(baseSettings));
         }
 
-        return projectId;
+        return new SFVersificationTable.VersificationOwner(projectId, GetVersificationType(settings));
+    }
+
+    /// <summary>
+    /// Gets the versification type of a project, without any customizations.
+    /// </summary>
+    /// <param name="settings">The project's settings.</param>
+    /// <returns>The versification type, or English if it is missing or invalid.</returns>
+    private static ScrVersType GetVersificationType(ProjectSettings settings)
+    {
+        if (
+            int.TryParse(settings.GetSetting(Setting.Versification), out int versification)
+            && Enum.IsDefined((ScrVersType)versification)
+            && (ScrVersType)versification != ScrVersType.Unknown
+        )
+        {
+            return (ScrVersType)versification;
+        }
+
+        return ScrVersType.English;
     }
 
     /// <summary>
