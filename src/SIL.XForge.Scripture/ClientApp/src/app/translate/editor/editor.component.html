@@ -261,7 +261,7 @@
                   [isRightToLeft]="isTargetRightToLeft"
                   [fontSize]="fontSize"
                   [diffText]="target"
-                  [initialRevisionTimestamp]="tab.revisionTimestamp"
+                  [revisionState]="tab"
                   (revisionSelect)="onHistoryTabRevisionSelect(tab, $event)"
                 >
                 </app-editor-history>
@@ -275,8 +275,7 @@
                   [fontSize]="fontSize"
                   [timestamp]="draftTimestamp"
                   (applyInProgress)="isApplyDraftInProgress = $event"
-                  [initialRevisionTimestamp]="tab.revisionTimestamp"
-                  (revisionSelect)="onDraftTabRevisionSelect(tab, $event)"
+                  [revisionState]="tab"
                 >
                 </app-editor-draft>
               }
