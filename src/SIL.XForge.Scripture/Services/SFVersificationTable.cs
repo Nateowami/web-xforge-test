@@ -89,7 +89,10 @@ public class SFVersificationTable(
         if (parts.Length != 2)
             return base.VersificationFileExists(versName);
 
-        // Like ParatextVersificationTable, this checks the named project's own custom.vrs
-        return getCustomVersification(parts[1]) is not null || base.VersificationFileExists(versName);
+        // Check the custom.vrs of the project whose versification Get would load, i.e. a derived translation's base
+        VersificationOwner? owner = getVersificationOwner(parts[1]);
+        if (owner is null)
+            return base.VersificationFileExists(versName);
+        return getCustomVersification(owner.ProjectId) is not null;
     }
 }
