@@ -1,10 +1,10 @@
-import { Component, DestroyRef, OnInit } from '@angular/core';
+import { Component, DestroyRef, ErrorHandler, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Canon } from '@sillsdev/scripture';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
-import { defer, Observable, of } from 'rxjs';
-import { distinctUntilChanged, filter, finalize, first, map, startWith, switchMap } from 'rxjs/operators';
+import { defer, EMPTY, Observable, of } from 'rxjs';
+import { catchError, distinctUntilChanged, filter, finalize, first, map, startWith, switchMap } from 'rxjs/operators';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { NoticeService } from 'xforge-common/notice.service';
 import { UserService } from 'xforge-common/user.service';
@@ -29,6 +29,7 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
     private readonly userService: UserService,
     private readonly permissions: PermissionsService,
     private readonly resumeCheckingService: ResumeCheckingService,
+    private readonly errorHandler: ErrorHandler,
     noticeService: NoticeService,
     private destroyRef: DestroyRef
   ) {
@@ -64,10 +65,14 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
 
     navigateToProject$
       .pipe(
-        filter(projectId => userDoc.data?.sites[environment.siteId].projects?.includes(projectId) ?? false),
         // switchMap drops the previous attempt (including one still waiting for the project to change) whenever the
-        // route project or user doc changes, so only the latest attempt can navigate.
-        switchMap(projectId => this.projectRoute$(projectId)),
+        // route project or user doc changes, so only the latest attempt can navigate. The membership check is inside
+        // the switch so that switching to a project the user is not (yet) on still cancels the previous attempt.
+        switchMap(projectId =>
+          userDoc.data?.sites[environment.siteId].projects?.includes(projectId) === true
+            ? this.projectRoute$(projectId)
+            : EMPTY
+        ),
         quietTakeUntilDestroyed(this.destroyRef)
       )
       .subscribe(route => void this.router.navigate(route, { replaceUrl: true }));
@@ -100,7 +105,12 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
               first(),
               map(link => link ?? ['/projects', projectId, 'checking'])
             )
-      )
+      ),
+      // Report a failed attempt without ending the outer pipeline, so a later route or user doc change can still retry.
+      catchError(error => {
+        this.errorHandler.handleError(error);
+        return EMPTY;
+      })
     );
   }
 
