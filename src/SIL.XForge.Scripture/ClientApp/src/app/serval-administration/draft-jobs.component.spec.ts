@@ -440,6 +440,28 @@ describe('DraftJobsComponent', () => {
       // There is no job for the event in the output.
       expect(jobs.length).toBe(0);
     }));
+
+    it('shows a request cancelled before it reached Serval as cancelled', fakeAsync(() => {
+      // The draft was cancelled while SF was still syncing, so there is no build or finish event, and Serval
+      // reported that there was no build to cancel.
+      const env = new TestEnvironment({ hasEvents: false });
+      env.wait();
+      const start = env.createEvent('start-1', 'StartPreTranslationBuildAsync');
+      const cancel = env.createEvent('cancel-1', 'CancelPreTranslationBuildAsync', {
+        timeStamp: '2025-01-01T00:00:07.000Z',
+        exception: 'SIL.XForge.Services.DataNotFoundException: Entity Deleted'
+      });
+
+      const jobs: DraftJob[] = DraftJobsComponent['buildDraftJobs']([start, cancel], 'requestId');
+
+      expect(jobs.length).toBe(1);
+      expect(jobs[0].draftGenerationRequestId).toEqual('req-1');
+      expect(jobs[0].status).toEqual('cancelled');
+      expect(jobs[0].buildId).toBeUndefined();
+      expect(jobs[0].cancelEvent!.id).toEqual('cancel-1');
+      expect(jobs[0].finishTime).toEqual(new Date('2025-01-01T00:00:07.000Z'));
+      expect(jobs[0].duration).toBe(7000);
+    }));
   });
 
   describe('grouping mode selection', () => {
