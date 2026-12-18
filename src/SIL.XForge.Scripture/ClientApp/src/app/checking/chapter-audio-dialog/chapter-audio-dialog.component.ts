@@ -342,7 +342,12 @@ export class ChapterAudioDialogComponent implements AfterViewInit, OnDestroy {
     // going offline just after clicking Save.
     if (!this.onlineStatusService.isOnline) return;
 
+    // The files can still be changed while saving, so save what was chosen when Save was clicked
     const blob: Blob = this.audio!.blob!;
+    const fileName: string = this.audio!.fileName!;
+    const book: number = this.book;
+    const chapter: number = this.chapter;
+    const timing: AudioTiming[] = this.timing_processed;
     await this.saveAndClose('upload_failed', 'Error occurred saving chapter audio', async () => {
       // If only saving the timing data failed last time, reuse the file that was uploaded then
       const audioUrl: string | undefined =
@@ -354,20 +359,14 @@ export class ChapterAudioDialogComponent implements AfterViewInit, OnDestroy {
               TextAudioDoc.COLLECTION,
               objectId(),
               blob,
-              this.audio!.fileName!,
+              fileName,
               true
             );
       if (audioUrl == null) return false;
       this._uploadedAudio = { blob, url: audioUrl };
 
       // Save the timing data before closing, so that the user keeps their files if the connection drops
-      await this.projectService.onlineCreateAudioTimingData(
-        this.data.projectId,
-        this.book,
-        this.chapter,
-        this.timing_processed,
-        audioUrl
-      );
+      await this.projectService.onlineCreateAudioTimingData(this.data.projectId, book, chapter, timing, audioUrl);
       return true;
     });
   }
