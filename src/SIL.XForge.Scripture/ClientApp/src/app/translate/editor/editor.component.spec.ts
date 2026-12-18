@@ -56,6 +56,7 @@ import { anything, capture, deepEqual, instance, mock, verify, when } from 'ts-m
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { AuthService } from 'xforge-common/auth.service';
 import { BugsnagService } from 'xforge-common/bugsnag.service';
+import { DialogService } from 'xforge-common/dialog.service';
 import { GenericDialogComponent, GenericDialogOptions } from 'xforge-common/generic-dialog/generic-dialog.component';
 import { UserDoc } from 'xforge-common/models/user-doc';
 import { NoticeService } from 'xforge-common/notice.service';
@@ -97,6 +98,7 @@ import {
 import { getCombinedVerseTextDoc, paratextUsersFromRoles } from '../../shared/test-utils';
 import { provideQuillRegistrations } from '../../shared/text/quill-editor-registration/quill-providers';
 import { PRESENCE_EDITOR_ACTIVE_TIMEOUT } from '../../shared/text/text.component';
+import { TextNoteDialogComponent } from '../../shared/text/text-note-dialog/text-note-dialog.component';
 import { XmlUtils } from '../../shared/utils';
 import { BiblicalTermsComponent } from '../biblical-terms/biblical-terms.component';
 import { DraftGenerationService } from '../draft-generation/draft-generation.service';
@@ -196,12 +198,6 @@ describe('EditorComponent', () => {
     await firstValueFrom(quillService.getQuill());
   });
 
-  afterEach(() => {
-    // Destroy the editor while the mocks are still set up, since it closes the dialogs it opened when it is destroyed.
-    // This runs before configureTestingModule resets the mocks, because Jasmine runs afterEach in reverse order.
-    TestBed.resetTestingModule();
-  });
-
   it('sharing is only enabled for administrators', fakeAsync(() => {
     const env = new TestEnvironment();
     flush();
@@ -235,7 +231,7 @@ describe('EditorComponent', () => {
     env.dispose();
   }));
 
-  it('closes the dialogs it opened when the editor is destroyed', fakeAsync(() => {
+  it('closes the dialogs opened in it when the editor is destroyed', fakeAsync(() => {
     const env = new TestEnvironment();
     flush();
     env.routeWithParams({ projectId: 'project02', bookId: 'MAT' });
@@ -244,12 +240,29 @@ describe('EditorComponent', () => {
     const closedDialogRef = env.openTranslatorSettings();
     closedDialogRef.close();
     const openDialogRef = env.openTranslatorSettings();
+    const footnoteDialogRef = env.openFootnoteDialogFromTextComponent();
 
     env.fixture.destroy();
     expect(openDialogRef.close).toHaveBeenCalledTimes(1);
+    expect(footnoteDialogRef.close).toHaveBeenCalledTimes(1);
     // Dialogs that were already closed are not closed again
     expect(closedDialogRef.close).toHaveBeenCalledTimes(1);
     flush();
+  }));
+
+  it('stays on the page it was left for when destroyed while the text deleted message is open', fakeAsync(() => {
+    const env = new TestEnvironment();
+    flush();
+    env.routeWithParams({ projectId: 'project02', bookId: 'MAT' });
+    env.wait();
+    const messageDialogRef = env.createOpenedDialogRef<GenericDialogComponent<unknown>>();
+    when(mockedMatDialog.open(GenericDialogComponent, anything())).thenReturn(messageDialogRef);
+
+    env.deleteText(new TextDocId('project02', 40, 1, 'target').toString());
+    env.fixture.destroy();
+    tick();
+    expect(messageDialogRef.close).toHaveBeenCalledTimes(1);
+    expect(env.location.path()).toEqual('/projects/project02/translate/MAT');
   }));
 
   it('remote user config should not change segment', fakeAsync(() => {
@@ -4929,11 +4942,25 @@ class TestEnvironment {
     spyOn((this.component as any).dialogService.matDialog, 'open').and.returnValue(mockDialogRef);
   }
 
-  private createOpenedDialogRef<T>(): jasmine.SpyObj<MatDialogRef<T>> {
+  /** Opens a dialog the way the text component opens its footnote dialog, through the DialogService it injects. */
+  openFootnoteDialogFromTextComponent(): jasmine.SpyObj<MatDialogRef<TextNoteDialogComponent>> {
+    const dialogRef = this.createOpenedDialogRef<TextNoteDialogComponent>();
+    when(mockedMatDialog.open(TextNoteDialogComponent, anything())).thenReturn(dialogRef);
+    const dialogService: DialogService = this.fixture.debugElement
+      .query(By.css('app-text'))
+      .injector.get(DialogService);
+    dialogService.openMatDialog(TextNoteDialogComponent);
+    return dialogRef;
+  }
+
+  createOpenedDialogRef<T>(): jasmine.SpyObj<MatDialogRef<T>> {
     const closed$ = new Subject<void>();
     const dialogRef = jasmine.createSpyObj<MatDialogRef<T>>('MatDialogRef', ['afterClosed', 'close']);
     dialogRef.afterClosed.and.returnValue(closed$);
-    dialogRef.close.and.callFake(() => closed$.next());
+    dialogRef.close.and.callFake(() => {
+      closed$.next();
+      closed$.complete();
+    });
     return dialogRef;
   }
 
@@ -5120,6 +5147,9 @@ class TestEnvironment {
   dispose(): void {
     this.wait();
     this.waitForPresenceTimer();
+    // Destroy the editor here, while the mocks are still set up, since it closes the dialogs left open in it
+    this.fixture.destroy();
+    tick();
   }
 
   addTextDoc(id: TextDocId, textType: TextType = 'target', corrupt: boolean = false, tooLong: boolean = false): void {
