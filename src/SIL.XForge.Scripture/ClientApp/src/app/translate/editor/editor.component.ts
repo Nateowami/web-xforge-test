@@ -281,6 +281,8 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
   private projectUserConfigChangesSub?: Subscription;
   private _bookNum?: number;
   sourceProjectDoc?: SFProjectProfileDoc;
+  /** The source project details shown on the source tab. A copy, as the project doc's source is changed in place. */
+  private sourceTabSource?: Pick<TranslateSource, 'projectRef' | 'name' | 'shortName'>;
   private _unsupportedTags = new Set<string>();
   private sourceLoaded: boolean = false;
   private targetLoaded: boolean = false;
@@ -778,12 +780,6 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
         if (this.projectDoc.id !== prevProjectId) {
           this.projectDataChangesSub?.unsubscribe();
           this.projectDataChangesSub = this.projectDoc.remoteChanges$.subscribe(async () => {
-            // The source project may have been changed, so the source font, copyright and permissions must be
-            // taken from the new source project
-            if (this.sourceProjectDoc?.id !== this.sourceProjectId) {
-              this.sourceProjectDoc = await this.getSourceProjectDoc();
-            }
-
             let sourceId: TextDocId | undefined;
             if (this.hasSource && this.chapter != null) {
               sourceId = new TextDocId(
@@ -799,6 +795,17 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
 
             if (this.source != null) {
               this.source.id = sourceId;
+            }
+
+            // The source project may have been changed, so the source font, copyright and permissions must be
+            // taken from the new source project
+            const sourceProjectId: string | undefined = this.sourceProjectId;
+            if (this.sourceProjectDoc?.id !== sourceProjectId) {
+              const sourceProjectDoc: SFProjectProfileDoc | undefined = await this.getSourceProjectDoc();
+              // Ignore the result if a later remote change has set a different source while it loaded
+              if (this.sourceProjectId === sourceProjectId) {
+                this.sourceProjectDoc = sourceProjectDoc;
+              }
             }
 
             await this.addRemoveSourceTabAsync(this.projectDoc!);
@@ -1306,19 +1313,24 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     const existingSourceTab: { groupId: EditorTabGroupType; index: number } | undefined =
       this.tabState.getFirstTabOfTypeIndex('project-source');
     if (projectSource != null && canViewSource) {
+      const { projectRef, name, shortName } = projectSource;
       const tabOptions: Partial<EditorTabInfo> = {
-        projectId: projectSource.projectRef,
-        headerText$: of(projectSource.shortName),
-        tooltip: projectSource.name
+        projectId: projectRef,
+        headerText$: of(shortName),
+        tooltip: name
       };
       if (sourceTabGroup != null) {
         sourceTabGroup.addTab(this.editorTabFactory.createTab('project-source', tabOptions));
       } else if (existingSourceTab != null) {
-        // The source project may have been changed or renamed
-        this.tabState.updateTab(existingSourceTab.groupId, existingSourceTab.index, tabOptions);
+        // The source project may have been changed or renamed. Most remote changes to the project are to other
+        // properties, and updating the tab makes the tab groups emit, so only update it if the source has changed.
+        if (!isEqual(this.sourceTabSource, { projectRef, name, shortName })) {
+          this.tabState.updateTab(existingSourceTab.groupId, existingSourceTab.index, tabOptions);
+        }
       } else {
         this.tabState.addTab('source', this.editorTabFactory.createTab('project-source', tabOptions));
       }
+      this.sourceTabSource = { projectRef, name, shortName };
     } else if (existingSourceTab != null) {
       // Remove from the group the tab is actually in, which is not the 'source' group when tab groups are
       // consolidated for small screens
