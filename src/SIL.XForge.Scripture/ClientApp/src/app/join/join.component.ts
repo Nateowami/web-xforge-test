@@ -11,7 +11,7 @@ import { combineLatest } from 'rxjs';
 import { distinctUntilChanged, filter, map } from 'rxjs/operators';
 import { AnonymousService } from 'xforge-common/anonymous.service';
 import { AuthService } from 'xforge-common/auth.service';
-import { CommandError, isServerUnreachableError } from 'xforge-common/command.service';
+import { CommandError, isNetworkError } from 'xforge-common/command.service';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { DialogService } from 'xforge-common/dialog.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
@@ -227,7 +227,7 @@ export class JoinComponent extends DataLoadingComponent {
     }
     if (knownErrorCode != null) {
       await this.showJoinError(knownErrorCode);
-    } else if (!this.onlineStatusService.isOnline || isServerUnreachableError(error)) {
+    } else if (!this.onlineStatusService.isOnline || isNetworkError(error)) {
       // The connect dialog is not shown once a join has started, so this is where a lost connection is reported
       await this.dialogService.message('join.please_connect_to_use_link');
     } else {
