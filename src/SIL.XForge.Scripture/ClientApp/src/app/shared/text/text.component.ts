@@ -311,6 +311,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   private currentUserDoc?: UserDoc;
   private readonly cursorColorStorageKey = 'cursor_color';
   private isDestroyed: boolean = false;
+  /** Counts calls to bindQuill, so that a call can tell whether a newer one has started while it was waiting. */
+  private bindGeneration: number = 0;
   private localPresenceChannel?: LocalPresence<PresenceData>;
   private localPresenceDoc?: LocalPresence<Range | null>;
   private localCursorElement?: HTMLElement | null;
@@ -373,11 +375,9 @@ export class TextComponent implements AfterViewInit, OnDestroy {
         if (this._placeholder != null) return this._placeholder;
         // Without a text location there is no way to tell why there is nothing to show. Usually the host has not
         // worked out the location yet, as when the editor is still loading a project. Show nothing rather than an
-        // error.
-        if (this.id == null) return '';
-        // Only seen when an earlier bind of this same location set 'no-content' and a rebind has since cleared the
-        // project to fetch it again. The rebind will set the state once it has the project.
-        if (this.project == null) return this.transloco.translate('text.loading');
+        // error. bindQuill only sets 'no-content' for a location after it has the project, so the project check is
+        // only there for the type checker.
+        if (this.id == null || this.project == null) return '';
 
         const bookId = Canon.bookNumberToId(this.id.bookNum);
         const bookName = this.transloco.translate(`canon.book_names.${bookId}`);
@@ -1129,31 +1129,10 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  /** Does the project referred to by this.id contain metadata for a book, with a chapter, as specified by this.id? In
-   * other words, does the project "have" the book and chapter, whether or not it has been downloaded to the client's
-   * IndexedDB? */
-  async projectHasText(): Promise<boolean> {
-    if (this.id == null) throw new Error('Invalid state. id is null.');
-    const id: TextDocId = this.id;
-    this.project = undefined;
-    if (!this.userProjects?.includes(this.projectId)) {
-      this.loadingState = 'permission-denied';
-      return false;
-    }
-    const profileDoc: SFProjectProfileDoc = await this.projectService.getProfile(this.projectId);
-    // If the location changed while the profile was being fetched, a newer bindQuill is checking the new location and
-    // owns the loading state. Writing this result now would show this location's message for the new one.
-    if (!isEqual(this.id, id)) return false;
-    if (profileDoc.data == null) throw new Error('Failed to fetch project profile.');
-    this.project = profileDoc.data;
-    const chapterExists = this.project.texts.some(
-      t => t.bookNum === id.bookNum && t.chapters.some(c => c.number === id.chapterNum)
-    );
-    if (chapterExists) {
-      return true;
-    }
-    this.loadingState = 'no-content';
-    return false;
+  /** Does the project contain metadata for a book, with a chapter, as specified by id? In other words, does the project
+   * "have" the book and chapter, whether or not it has been downloaded to the client's IndexedDB? */
+  private static projectHasText(project: SFProjectProfile, id: TextDocId): boolean {
+    return project.texts.some(t => t.bookNum === id.bookNum && t.chapters.some(c => c.number === id.chapterNum));
   }
 
   private attachPresences(textDoc: TextDoc): void {
@@ -1211,18 +1190,36 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     if (this.isDestroyed) {
       return;
     }
+    // bindQuill runs again whenever the location changes or the text is created or rewritten, which can be while an
+    // earlier call is still waiting. Only the latest call may change state, so an earlier call stops at its next await.
+    const bind: number = ++this.bindGeneration;
     this.loadingState = 'loading';
 
     this.viewModel.unbind();
     await this.dismissPresences();
+    if (bind !== this.bindGeneration) return;
     if (this._id == null) {
       this.loadingState = 'no-content';
       return;
     }
 
-    if (!(await this.projectHasText())) {
+    const id: TextDocId = this._id;
+    this.project = undefined;
+    if (!this.userProjects.includes(id.projectId)) {
+      this.loadingState = 'permission-denied';
+      this.loaded.emit();
+      return;
+    }
+    const profileDoc: SFProjectProfileDoc = await this.projectService.getProfile(id.projectId);
+    if (bind !== this.bindGeneration) return;
+    if (profileDoc.data == null) throw new Error('Failed to fetch project profile.');
+    this.project = profileDoc.data;
+
+    if (!TextComponent.projectHasText(this.project, id)) {
+      this.loadingState = 'no-content';
       // If we are online, watch for the creation of the text document
       await this.subscribeToTextDocumentCreationAsync(this.onlineStatusService.isOnline);
+      if (bind !== this.bindGeneration) return;
       this.loaded.emit();
       return;
     }
@@ -1231,7 +1228,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     // the text in IndexedDB, we will unfortunately briefly show that a book is unavailable offline, before it loads.
     // But if getText does not return, then we are showing a good message.
     this.loadingState = 'offline-or-loading';
-    const textDoc = await this.projectService.getText(this._id);
+    const textDoc = await this.projectService.getText(id);
+    if (bind !== this.bindGeneration) return;
 
     // When the user appears offline, ensure that the user's ops are not sent to ShareDB by pausing sending.
     // This will prevent the ViewModel's fixSegment offline-specific logic causing issues with a flaky connection.
