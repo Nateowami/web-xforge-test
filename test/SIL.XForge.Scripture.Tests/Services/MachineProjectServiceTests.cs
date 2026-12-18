@@ -69,6 +69,7 @@ public class MachineProjectServiceTests
     private const string LanguageRegion = "nz";
     private const string LanguageScript = "latn";
     private const string LanguageTag = "he";
+    private const string DraftGenerationRequest01 = "draftGenerationRequest01";
 
     [Test]
     public async Task BuildProjectForBackgroundJobAsync_DoesNotRecordBuildInProgressErrors()
@@ -89,7 +90,12 @@ public class MachineProjectServiceTests
         // A pre-translation job has been queued
         await env.SetupProjectSecretAsync(
             Project01,
-            new ServalData { PreTranslationJobId = Job01, PreTranslationQueuedAt = DateTime.UtcNow }
+            new ServalData
+            {
+                PreTranslationDraftGenerationRequestId = DraftGenerationRequest01,
+                PreTranslationJobId = Job01,
+                PreTranslationQueuedAt = DateTime.UtcNow,
+            }
         );
 
         // SUT
@@ -106,6 +112,7 @@ public class MachineProjectServiceTests
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationErrorMessage);
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
+        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId);
     }
 
     [Test]
@@ -127,7 +134,12 @@ public class MachineProjectServiceTests
         // A pre-translation job has been queued
         await env.SetupProjectSecretAsync(
             Project01,
-            new ServalData { PreTranslationJobId = Job01, PreTranslationQueuedAt = DateTime.UtcNow }
+            new ServalData
+            {
+                PreTranslationDraftGenerationRequestId = DraftGenerationRequest01,
+                PreTranslationJobId = Job01,
+                PreTranslationQueuedAt = DateTime.UtcNow,
+            }
         );
 
         // SUT
@@ -142,6 +154,7 @@ public class MachineProjectServiceTests
         env.ExceptionHandler.DidNotReceive().ReportException(Arg.Any<Exception>());
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
+        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId);
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationErrorMessage);
         Assert.IsFalse(env.Projects.Get(Project01).TranslateConfig.DraftConfig.DraftInProgress);
     }
@@ -258,7 +271,12 @@ public class MachineProjectServiceTests
         // A pre-translation job has been queued
         await env.SetupProjectSecretAsync(
             Project01,
-            new ServalData { PreTranslationJobId = Job01, PreTranslationQueuedAt = DateTime.UtcNow }
+            new ServalData
+            {
+                PreTranslationDraftGenerationRequestId = DraftGenerationRequest01,
+                PreTranslationJobId = Job01,
+                PreTranslationQueuedAt = DateTime.UtcNow,
+            }
         );
 
         // SUT
@@ -274,6 +292,7 @@ public class MachineProjectServiceTests
         env.ExceptionHandler.Received(1).ReportException(ex);
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
+        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId);
         Assert.AreEqual(ex.Message, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationErrorMessage);
         Assert.IsFalse(env.Projects.Get(Project01).TranslateConfig.DraftConfig.DraftInProgress);
         Assert.IsFalse(env.Projects.Get(Project01).TranslateConfig.DraftConfig.LastDraftSuccessful);
@@ -701,6 +720,7 @@ public class MachineProjectServiceTests
         var env = new TestEnvironment();
         var servalData = new ServalData
         {
+            PreTranslationDraftGenerationRequestId = DraftGenerationRequest01,
             PreTranslationEngineId = TranslationEngine01,
             PreTranslationJobId = Job01,
             PreTranslationQueuedAt = DateTime.UtcNow,
@@ -746,6 +766,11 @@ public class MachineProjectServiceTests
         );
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
+        // The build is still in progress on Serval, so a cancellation must still be associated with its request
+        Assert.AreEqual(
+            DraftGenerationRequest01,
+            env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId
+        );
         await env
             .TranslationEnginesClient.Received(1)
             .StartBuildAsync(TranslationEngine01, translationBuildConfig, CancellationToken.None);
