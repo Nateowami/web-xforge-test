@@ -208,15 +208,19 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
     if (node.insight != null) {
       const insight: LynxInsight = node.insight;
 
-      // Show action menu overlay in editor. An insight in another chapter is shown by following its link.
-      const navigated: boolean = await this.navInsight(insight);
-      if (!navigated) {
-        this.editorInsightState.updateDisplayState({
-          activeInsightIds: [insight.id],
-          promptActive: false,
-          actionOverlayActive: true
-        });
+      if (this.isInOtherChapter(insight)) {
+        // The editor shows the insight from the link once the chapter opens. If the navigation fails, the
+        // insight is not shown here, as its range would put the cursor at the wrong place in this chapter.
+        await this.navInsight(insight);
+        return;
       }
+
+      // Show action menu overlay in editor
+      this.editorInsightState.updateDisplayState({
+        activeInsightIds: [insight.id],
+        promptActive: false,
+        actionOverlayActive: true
+      });
     }
   }
 
@@ -521,31 +525,27 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
     }
   }
 
-  private async navInsight(insight: LynxInsight): Promise<boolean> {
+  private isInOtherChapter(insight: LynxInsight): boolean {
     if (this.activeBookChapter?.bookId == null || this.activeBookChapter?.chapter == null) {
       return false;
     }
 
-    const activeBookNum: number = Canon.bookIdToNumber(this.activeBookChapter.bookId);
-
-    if (
-      insight.textDocId.bookNum !== activeBookNum ||
+    return (
+      insight.textDocId.bookNum !== Canon.bookIdToNumber(this.activeBookChapter.bookId) ||
       insight.textDocId.chapterNum !== this.activeBookChapter.chapter
-    ) {
-      const insightBookId: string = Canon.bookNumberToId(insight.textDocId.bookNum);
+    );
+  }
 
-      // Navigate to book/chapter with insight id as query params
-      await this.router.navigate(
-        ['/projects', this.activatedProject.projectId, 'translate', insightBookId, insight.textDocId.chapterNum],
-        {
-          queryParams: this.editorInsightState.getInsightLinkQueryParams(insight.id)
-        }
-      );
+  private async navInsight(insight: LynxInsight): Promise<void> {
+    const insightBookId: string = Canon.bookNumberToId(insight.textDocId.bookNum);
 
-      return true;
-    }
-
-    return false;
+    // Navigate to book/chapter with insight id as query params
+    await this.router.navigate(
+      ['/projects', this.activatedProject.projectId, 'translate', insightBookId, insight.textDocId.chapterNum],
+      {
+        queryParams: this.editorInsightState.getInsightLinkQueryParams(insight.id)
+      }
+    );
   }
 
   /**
