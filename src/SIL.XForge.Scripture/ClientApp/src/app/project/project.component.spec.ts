@@ -1,7 +1,8 @@
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { ErrorHandler } from '@angular/core';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
-import { ActivatedRoute, ActivatedRouteSnapshot, Router } from '@angular/router';
+import { ActivatedRoute, ActivatedRouteSnapshot, Params, Router } from '@angular/router';
 import { TranslocoService } from '@ngneat/transloco';
 import { User } from 'realtime-server/lib/esm/common/models/user';
 import { createTestUser } from 'realtime-server/lib/esm/common/models/user-test-data';
@@ -13,7 +14,7 @@ import {
   SFProjectUserConfig
 } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { createTestProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config-test-data';
-import { of } from 'rxjs';
+import { BehaviorSubject, of } from 'rxjs';
 import { anything, deepEqual, mock, resetCalls, verify, when } from 'ts-mockito';
 import { AuthService } from 'xforge-common/auth.service';
 import { DialogService } from 'xforge-common/dialog.service';
@@ -26,6 +27,7 @@ import { ResumeCheckingService } from '../checking/checking/resume-checking.serv
 import { SFProjectProfileDoc } from '../core/models/sf-project-profile-doc';
 import { SFProjectUserConfigDoc } from '../core/models/sf-project-user-config-doc';
 import { SF_TYPE_REGISTRY } from '../core/models/sf-type-registry';
+import { SFProjectService } from '../core/sf-project.service';
 import { ProjectComponent } from './project.component';
 
 const mockedAuthService = mock(AuthService);
@@ -35,6 +37,7 @@ const mockedRouter = mock(Router);
 const mockedTranslocoService = mock(TranslocoService);
 const mockResumeCheckingService = mock(ResumeCheckingService);
 const mockedDialogService = mock(DialogService);
+const mockedErrorHandler = mock(ErrorHandler);
 
 describe('ProjectComponent', () => {
   configureTestingModule(() => ({
@@ -47,6 +50,7 @@ describe('ProjectComponent', () => {
       { provide: TranslocoService, useMock: mockedTranslocoService },
       { provide: ResumeCheckingService, useMock: mockResumeCheckingService },
       { provide: DialogService, useMock: mockedDialogService },
+      { provide: ErrorHandler, useMock: mockedErrorHandler },
       provideHttpClient(withInterceptorsFromDi()),
       provideHttpClientTesting()
     ]
@@ -239,15 +243,55 @@ describe('ProjectComponent', () => {
     verify(mockedRouter.navigate(deepEqual(['projects', 'project1', 'checking', 'JHN', '1']), anything())).once();
     expect().nothing();
   }));
+
+  it('does not navigate to the previous project after the route changes to a project the user is not on yet', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setProjectData({
+      memberProjectIdSuffixes: [1],
+      role: SFProjectRole.CommunityChecker,
+      checkingEnabled: false
+    });
+    env.fixture.detectChanges();
+    tick();
+
+    // The attempt for project1 is waiting for checking to be re-enabled when the route moves on to project2
+    env.routeParams$.next({ projectId: 'project2' });
+    tick();
+
+    env.setCheckingEnabled(true);
+    verify(mockedRouter.navigate(anything(), anything())).never();
+    expect().nothing();
+  }));
+
+  it('reports a failed navigation attempt and still navigates on a later user doc change', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setProjectData({ memberProjectIdSuffixes: [1] });
+    const projectService = TestBed.inject(SFProjectService);
+    const error = new Error('profile failed to load');
+    const getProfile = projectService.getProfile.bind(projectService);
+    let calls = 0;
+    spyOn(projectService, 'getProfile').and.callFake(id => (calls++ === 0 ? Promise.reject(error) : getProfile(id)));
+    env.fixture.detectChanges();
+    tick();
+
+    verify(mockedErrorHandler.handleError(error)).once();
+    verify(mockedRouter.navigate(anything(), anything())).never();
+
+    env.changeUserDoc();
+    tick();
+    verify(mockedRouter.navigate(deepEqual(['projects', 'project1', 'translate', 'MAT']), anything())).once();
+    expect().nothing();
+  }));
 });
 
 class TestEnvironment {
   readonly component: ProjectComponent;
   readonly fixture: ComponentFixture<ProjectComponent>;
   readonly realtimeService: TestRealtimeService = TestBed.inject<TestRealtimeService>(TestRealtimeService);
+  readonly routeParams$ = new BehaviorSubject<Params>({ projectId: 'project1' });
 
   constructor(enableSharing = false) {
-    when(mockedActivatedRoute.params).thenReturn(of({ projectId: 'project1' }));
+    when(mockedActivatedRoute.params).thenReturn(this.routeParams$);
     when(mockedUserService.currentUserId).thenReturn('user01');
     when(mockedUserService.currentProjectId(anything())).thenReturn('project1');
     when(mockedUserService.getCurrentUser()).thenCall(() =>
@@ -279,7 +323,7 @@ class TestEnvironment {
     } = {}
   ): void {
     if (args.projectIdSuffix != null) {
-      when(mockedActivatedRoute.params).thenReturn(of({ projectId: `project${args.projectIdSuffix}` }));
+      this.routeParams$.next({ projectId: `project${args.projectIdSuffix}` });
     }
     const memberProjectIdSuffixes: number[] = args.memberProjectIdSuffixes ?? [];
     for (const projectIdSuffix of memberProjectIdSuffixes) {
