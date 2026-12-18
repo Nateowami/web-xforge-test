@@ -2257,6 +2257,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
 
   /** The texts shown alongside the target that follow its selected segment: the project source and resource tabs. */
   private get parallelTexts(): TextComponent[] {
+    // A resource tab only renders its text once it has a project id, so resourceText can be undefined despite its type.
     const texts: TextComponent[] = (this.resourceTabs?.map(tab => tab.resourceText) ?? []).filter(text => text != null);
     if (this.hasSource && this.source != null) {
       texts.unshift(this.source);
