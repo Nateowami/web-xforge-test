@@ -12,6 +12,22 @@ import { VerseRef } from '@sillsdev/scripture';
 import { SelectableProject } from '../core/models/selectable-project';
 import { TextsByBookId } from '../core/models/texts-by-book-id';
 
+/** Whether the verse is in a chapter of the given texts, between verse 1 and the chapter's last verse. */
+export function isVerseInTexts(verseRef: VerseRef, textsByBookId: TextsByBookId): boolean {
+  const chapter = textsByBookId[verseRef.book]?.chapters.find(c => c.number === verseRef.chapterNum);
+  return chapter != null && verseRef.verseNum >= 1 && verseRef.verseNum <= chapter.lastVerse;
+}
+
+export type VerseRangeError = 'verseDifferentBookOrChapter' | 'verseBeforeStart';
+
+/** Returns why a verse range from start to end is not allowed, or null if it is in one chapter and in order. */
+export function verseRangeError(start: VerseRef, end: VerseRef): VerseRangeError | null {
+  if (start.BBBCCC !== end.BBBCCC) {
+    return 'verseDifferentBookOrChapter';
+  }
+  return start.verseNum <= end.verseNum ? null : 'verseBeforeStart';
+}
+
 export class SFValidators {
   static verseStr(textsByBookId?: TextsByBookId): ValidatorFn {
     return function validateVerseStr(control: AbstractControl): ValidationErrors | null {
@@ -42,19 +58,7 @@ export class SFValidators {
         return null;
       }
 
-      let isRangeValid = false;
-      if (verseRef.book in textsByBookId) {
-        const chapters = textsByBookId[verseRef.book].chapters.map(c => c.number);
-        if (chapters.includes(verseRef.chapterNum)) {
-          const chapterIndex = chapters.indexOf(verseRef.chapterNum);
-          const lastVerse = textsByBookId[verseRef.book].chapters[chapterIndex].lastVerse;
-          if (verseRef.verseNum >= 1 && verseRef.verseNum <= lastVerse) {
-            isRangeValid = true;
-          }
-        }
-      }
-
-      return isRangeValid ? null : { verseRange: true };
+      return isVerseInTexts(verseRef, textsByBookId) ? null : { verseRange: true };
     };
   }
 
@@ -87,11 +91,8 @@ export class SFValidators {
     ) {
       return null;
     }
-    if (scriptureStartRef.BBBCCC !== scriptureEndRef.BBBCCC) {
-      return { verseDifferentBookOrChapter: true };
-    }
-    const isAfterStart: boolean = scriptureStartRef.verseNum <= scriptureEndRef.verseNum;
-    return isAfterStart ? null : { verseBeforeStart: true };
+    const error: VerseRangeError | null = verseRangeError(scriptureStartRef, scriptureEndRef);
+    return error == null ? null : { [error]: true };
   }
 
   static requireIfEndReferenceProvided(group: UntypedFormGroup): ValidationErrors | null {
