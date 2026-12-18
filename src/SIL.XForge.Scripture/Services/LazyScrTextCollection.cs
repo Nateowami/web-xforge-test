@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Paratext.Data;
@@ -145,19 +146,25 @@ public class LazyScrTextCollection : IScrTextCollection
     /// <param name="projectId">The Paratext project identifier.</param>
     /// <param name="settings">The project's settings.</param>
     /// <returns>
-    /// The base project for a derived translation (e.g. a back translation) whose base project is present, otherwise
-    /// the project itself.
+    /// The root of the chain of base projects for a derived translation (e.g. a back translation of a daughter
+    /// translation), stopping at the first base project that is not present, otherwise the project itself.
     /// </returns>
-    /// <remarks>Paratext uses the base project's versification for a derived translation.</remarks>
+    /// <remarks>
+    /// Paratext uses the base project's versification for a derived translation, and the base project may itself be
+    /// a derived translation.
+    /// </remarks>
     private SFVersificationTable.VersificationOwner GetVersificationOwner(string projectId, ProjectSettings settings)
     {
-        if (
+        HashSet<string> visited = [projectId];
+        while (
             settings.TranslationInfo is { IsValidDerivedTranslation: true, BaseProjectGuid: HexId baseProjectId }
+            && visited.Add(baseProjectId.Id)
             && GetProjectPath(baseProjectId.Id) is string baseProjectPath
             && ReadSettings(baseProjectPath) is ProjectSettings baseSettings
         )
         {
-            return new SFVersificationTable.VersificationOwner(baseProjectId.Id, GetVersificationType(baseSettings));
+            projectId = baseProjectId.Id;
+            settings = baseSettings;
         }
 
         return new SFVersificationTable.VersificationOwner(projectId, GetVersificationType(settings));
