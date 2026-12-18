@@ -17,23 +17,20 @@ export class QuillEditorSegmentService extends EditorSegmentService {
 
     for (const op of ops) {
       if (op.insert != null) {
-        if (isString(op.insert)) {
-          const length: number = op.insert.length;
-          const segment: string | undefined = op.attributes?.segment as string | undefined;
+        // Embeds take up one index. Those inside a segment (e.g. footnotes) carry its segment attribute.
+        const length: number = isString(op.insert) ? op.insert.length : 1;
+        const segment: string | undefined = op.attributes?.segment as string | undefined;
 
-          if (isString(segment)) {
-            if (segmentMap.has(segment)) {
-              const existingRange = segmentMap.get(segment)!;
-              existingRange.length += length;
-            } else {
-              segmentMap.set(segment, { index: currentIndex, length });
-            }
+        if (isString(segment)) {
+          if (segmentMap.has(segment)) {
+            const existingRange = segmentMap.get(segment)!;
+            existingRange.length += length;
+          } else {
+            segmentMap.set(segment, { index: currentIndex, length });
           }
-
-          currentIndex += length;
-        } else {
-          currentIndex++; // Account for embeds
         }
+
+        currentIndex += length;
       }
     }
 
