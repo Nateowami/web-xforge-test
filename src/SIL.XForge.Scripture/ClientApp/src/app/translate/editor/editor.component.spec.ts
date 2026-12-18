@@ -233,6 +233,7 @@ describe('EditorComponent', () => {
     env.setProjectUserConfig({
       selectedBookNum: 40,
       selectedChapterNum: 2,
+      lastChapterNumByBook: { 40: 2 },
       selectedSegment: 'verse_2_1',
       selectedSegmentChecksum: 12345
     });
@@ -340,6 +341,34 @@ describe('EditorComponent', () => {
     expect(env.component.chapters.length).toEqual(50);
   }));
 
+  it('remembers the last chapter viewed in each book and opens it when that book is chosen again', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setProjectUserConfig();
+    env.routeWithParams({ projectId: 'project01', bookId: 'LUK', chapter: '2' });
+    env.wait();
+    env.routeWithParams({ projectId: 'project01', bookId: 'MRK' });
+    env.wait();
+    expect(env.getProjectUserConfigDoc().data!.lastChapterNumByBook).toEqual({ 41: 1, 42: 2 });
+    const navigateSpy = spyOn(env.router, 'navigate').and.resolveTo(true);
+
+    env.component.setBook(42);
+    expect(navigateSpy).toHaveBeenCalledWith(['projects', 'project01', 'translate', 'LUK', 2]);
+
+    // A book the user has not viewed opens without a chapter, so the editor picks its first chapter
+    env.component.setBook(43);
+    expect(navigateSpy).toHaveBeenCalledWith(['projects', 'project01', 'translate', 'JHN']);
+    env.dispose();
+  }));
+
+  it('opens the last chapter viewed in a book when the route has no chapter', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setProjectUserConfig({ selectedBookNum: 40, selectedChapterNum: 1, lastChapterNumByBook: { 42: 2 } });
+    env.routeWithParams({ projectId: 'project01', bookId: 'LUK' });
+    env.wait();
+    expect(env.component.chapter).toBe(2);
+    env.dispose();
+  }));
+
   describe('Show editor tabs in single pane setting', () => {
     it('shows the source tab if showEditorTabsInSinglePane is undefined', fakeAsync(() => {
       const navigationParams: Params = { projectId: 'project01', bookId: 'MRK' };
@@ -397,7 +426,12 @@ describe('EditorComponent', () => {
 
     it('start with previously selected segment', fakeAsync(() => {
       const env = new TestEnvironment();
-      env.setProjectUserConfig({ selectedBookNum: 40, selectedChapterNum: 2, selectedSegment: 'verse_2_1' });
+      env.setProjectUserConfig({
+        selectedBookNum: 40,
+        selectedChapterNum: 2,
+        lastChapterNumByBook: { 40: 2 },
+        selectedSegment: 'verse_2_1'
+      });
       env.wait();
       expect(env.bookName).toEqual('Matthew');
       expect(env.component.chapter).toBe(2);
@@ -705,7 +739,7 @@ describe('EditorComponent', () => {
     it('user can edit a chapter with permission', fakeAsync(() => {
       const env = new TestEnvironment();
       env.setCurrentUser('user03');
-      env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 2 });
+      env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 2, lastChapterNumByBook: { 42: 2 } });
       env.routeWithParams({ projectId: 'project01', bookId: 'LUK' });
       env.wait();
       expect(env.bookName).toEqual('Luke');
@@ -1110,7 +1144,7 @@ describe('EditorComponent', () => {
     it('prevents editing and informs user when text doc is corrupted', fakeAsync(() => {
       const env = new TestEnvironment();
       env.setupProject();
-      env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 3 });
+      env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 3, lastChapterNumByBook: { 42: 3 } });
       env.routeWithParams({ projectId: 'project01', bookId: 'LUK' });
       env.wait();
       expect(env.component.hasEditRight).toBe(true);
@@ -4132,7 +4166,7 @@ describe('EditorComponent', () => {
           }
         });
         env.setCurrentUser('user03');
-        env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 2 });
+        env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 2, lastChapterNumByBook: { 42: 2 } });
         env.routeWithParams({ projectId: 'project01', bookId: 'LUK' });
         env.wait();
 
@@ -4156,7 +4190,7 @@ describe('EditorComponent', () => {
           }
         });
         env.setCurrentUser('user03');
-        env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 2 });
+        env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 2, lastChapterNumByBook: { 42: 2 } });
         env.routeWithParams({ projectId: 'project01', bookId: 'LUK' });
         env.wait();
 
@@ -4185,6 +4219,7 @@ describe('EditorComponent', () => {
         env.setProjectUserConfig({
           selectedBookNum: 42,
           selectedChapterNum: 2,
+          lastChapterNumByBook: { 42: 2 },
           lynxInsightState: {
             autoCorrectionsEnabled: true,
             assessmentsEnabled: true
@@ -4216,6 +4251,7 @@ describe('EditorComponent', () => {
         env.setProjectUserConfig({
           selectedBookNum: 42,
           selectedChapterNum: 2,
+          lastChapterNumByBook: { 42: 2 },
           lynxInsightState: {
             autoCorrectionsEnabled: false,
             assessmentsEnabled: false
@@ -4247,6 +4283,7 @@ describe('EditorComponent', () => {
         env.setProjectUserConfig({
           selectedBookNum: 42,
           selectedChapterNum: 2,
+          lastChapterNumByBook: { 42: 2 },
           lynxInsightState: {
             autoCorrectionsEnabled: true,
             assessmentsEnabled: true
@@ -4278,6 +4315,7 @@ describe('EditorComponent', () => {
         env.setProjectUserConfig({
           selectedBookNum: 42,
           selectedChapterNum: 2,
+          lastChapterNumByBook: { 42: 2 },
           lynxInsightState: {
             autoCorrectionsEnabled: false,
             assessmentsEnabled: true
@@ -4309,6 +4347,7 @@ describe('EditorComponent', () => {
         env.setProjectUserConfig({
           selectedBookNum: 42,
           selectedChapterNum: 2,
+          lastChapterNumByBook: { 42: 2 },
           lynxInsightState: {
             autoCorrectionsEnabled: true,
             assessmentsEnabled: false

@@ -37,6 +37,15 @@ export class SFProjectUserConfigService extends SFProjectDataService<SFProjectUs
       selectedChapterNum: {
         bsonType: 'int'
       },
+      lastChapterNumByBook: {
+        bsonType: 'object',
+        patternProperties: {
+          '^[0-9]+$': {
+            bsonType: 'int'
+          }
+        },
+        additionalProperties: false
+      },
       selectedBiblicalTermsCategory: {
         bsonType: 'string'
       },
@@ -179,6 +188,7 @@ export class SFProjectUserConfigService extends SFProjectDataService<SFProjectUs
       this.pathTemplate(puc => puc.selectedQuestionRef!),
       this.pathTemplate(puc => puc.selectedBookNum!),
       this.pathTemplate(puc => puc.selectedChapterNum!),
+      this.pathTemplate(puc => puc.lastChapterNumByBook!),
       this.pathTemplate(puc => puc.selectedBiblicalTermsCategory!),
       this.pathTemplate(puc => puc.selectedBiblicalTermsFilter!),
       this.pathTemplate(puc => puc.selectedDraftTargetParatextId!),
