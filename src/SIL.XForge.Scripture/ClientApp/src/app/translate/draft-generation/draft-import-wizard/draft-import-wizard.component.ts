@@ -527,6 +527,7 @@ export class DraftImportWizardComponent implements OnInit {
   async projectSelected(paratextId: string | undefined): Promise<void> {
     const selection = ++this.projectSelectionCount;
     if (paratextId == null) {
+      this.isLoadingProject = false;
       this.targetProjectDoc$.next(undefined);
       this.projectSelectionForm.patchValue({ targetParatextId: undefined });
       this.selectedParatextProject = undefined;
@@ -537,6 +538,7 @@ export class DraftImportWizardComponent implements OnInit {
 
     const paratextProject = this.projects.find(p => p.paratextId === paratextId);
     if (paratextProject == null) {
+      this.isLoadingProject = false;
       this.canEditProject = false;
       this.targetProjectDoc$.next(undefined);
       this.projectSelectionForm.patchValue({ targetParatextId: undefined });
@@ -569,9 +571,11 @@ export class DraftImportWizardComponent implements OnInit {
           if (selection !== this.projectSelectionCount) return;
           await this.loadTargetProjectAndValidate(projectDoc);
         } finally {
-          this.isLoadingProject = false;
+          // A newer selection owns the flag now, and may still be loading its own project
+          if (selection === this.projectSelectionCount) this.isLoadingProject = false;
         }
       } else {
+        this.isLoadingProject = false;
         // We require the user to be able to connect to the project and edit texts
         this.canEditProject = paratextProject.isConnectable && roleCanEditTexts(paratextProject.role);
         this.targetProjectDoc$.next(undefined);
