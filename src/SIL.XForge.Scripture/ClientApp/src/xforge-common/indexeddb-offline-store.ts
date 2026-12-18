@@ -1,11 +1,17 @@
 import { Injectable } from '@angular/core';
 import { isEqual, isObjectLike } from 'lodash-es';
-import { environment } from '../environments/environment';
 import { OfflineData, OfflineStore } from './offline-store';
 import { ObjectFilter, performQuery, PrimitiveType, QueryParameters, QueryResults } from './query-parameters';
 import { TypeRegistry } from './type-registry';
 
-const DATABASE_NAME = 'xforge';
+export const DATABASE_NAME = 'xforge';
+
+/**
+ * The version of the offline database's schema, i.e. its object stores and their indexes. Existing offline databases
+ * are only upgraded to a changed schema when this version changes, so increment it whenever a registered type or its
+ * INDEX_PATHS change. sf-type-registry.spec.ts fails until this is done.
+ */
+export const OFFLINE_DB_VERSION = 9;
 
 function getAllFromCursor<T extends OfflineData>(
   store: IDBObjectStore | IDBIndex,
@@ -195,7 +201,7 @@ export class IndexeddbOfflineStore extends OfflineStore {
       if (!window.indexedDB) {
         return reject(new Error('IndexedDB is not available in this browser. Please use a different browser.'));
       }
-      const request = window.indexedDB.open(DATABASE_NAME, environment.offlineDBVersion);
+      const request = window.indexedDB.open(DATABASE_NAME, OFFLINE_DB_VERSION);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
         const db = request.result;
