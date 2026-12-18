@@ -19,6 +19,5 @@ export const environment = {
   realtimeSecurePort: 5005,
   realtimeUrl: '/',
   authDomain: 'http://localhost:5100/auth0',
-  authClientId: 'sf-mock-frontend-client',
-  offlineDBVersion: 9
+  authClientId: 'sf-mock-frontend-client'
 };
