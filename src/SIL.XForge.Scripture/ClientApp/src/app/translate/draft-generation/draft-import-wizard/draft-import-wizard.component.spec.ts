@@ -475,8 +475,46 @@ describe('DraftImportWizardComponent', () => {
     expect(env.component.projectSelectionForm.valid).toBe(false);
     expect(env.component.selectedParatextProject).toBeUndefined();
     expect(env.component.canEditProject).toBe(true);
+    expect(env.component.isLoadingProject).toBe(false);
     expect(env.component.targetProjectDoc$.value).toBeUndefined();
     expect(env.errorNotices).not.toContain('You do not have permission to edit this project');
+    env.component.close();
+  }));
+
+  it('does not advance while the latest project loads when an earlier project finishes loading first', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.wait();
+    when(mockTextDocService.userHasGeneralEditRight(anything())).thenReturn(false);
+    const resolveProject = new Map<string, () => void>();
+    when(mockProjectService.get(anything())).thenCall(
+      (id: string) =>
+        new Promise(resolve =>
+          resolveProject.set(id, () =>
+            resolve(TestBed.inject(TestRealtimeService).subscribe(SFProjectProfileDoc.COLLECTION, id))
+          )
+        )
+    );
+
+    // The user selects one project, then another before the first has loaded
+    env.selectProject('paratext03');
+    env.selectProject('paratext04');
+    expect(resolveProject.size).toBe(2);
+
+    // The first project finishing must not end the loading of the second, whose permissions are not checked yet
+    resolveProject.get('project03')!();
+    env.wait();
+    expect(env.component.isLoadingProject).toBe(true);
+    expect(env.component.projectReadyToImport).toBe(false);
+    env.nextButton(1).click();
+    env.wait();
+    env.isStepVisible(1);
+
+    resolveProject.get('project04')!();
+    env.wait();
+    expect(env.component.isLoadingProject).toBe(false);
+    expect(env.component.canEditProject).toBe(false);
+    expect(env.errorNotices).toContain('You do not have permission to edit this project');
+    expect(env.nextButton(1).disabled).toBe(true);
     env.component.close();
   }));
 
