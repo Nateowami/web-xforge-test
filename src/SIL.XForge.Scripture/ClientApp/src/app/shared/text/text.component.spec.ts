@@ -513,8 +513,10 @@ describe('TextComponent', () => {
     env.waitForEditor();
 
     expect(Array.from(env.component.segments).map(([ref]) => ref)).toEqual(['s_1', 's_2', 'p_1', 'verse_2_1']);
-    // the old title/header branch made one segment for the whole op and left the second line without one
-    expect(env.component.getSegmentRange('s_1')!.index).toBeLessThan(env.component.getSegmentRange('s_2')!.index);
+    // Each empty line is its own zero-length segment, right after the chapter embed at index 0.
+    expect(env.component.getSegmentRange('s_1')).toEqual({ index: 1, length: 0 });
+    expect(env.component.getSegmentRange('s_2')).toEqual({ index: 2, length: 0 });
+    expect(env.component.getSegmentRange('p_1')).toEqual({ index: 3, length: 1 });
     expect(env.component.getSegmentText('verse_2_1')).toEqual('Verse one.');
     TestEnvironment.waitForPresenceTimer();
   }));
