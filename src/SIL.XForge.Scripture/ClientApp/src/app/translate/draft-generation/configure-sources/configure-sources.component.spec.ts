@@ -256,7 +256,7 @@ describe('ConfigureSourcesComponent', () => {
 
       // Simulate failed response
       when(mockedSFProjectService.onlineUpdateDraftSources(anything(), anything())).thenReject(
-        new CommandError(CommandErrorCode.Other, '504 Gateway Timeout')
+        new CommandError(CommandErrorCode.Other, '504 Gateway Timeout', undefined, 504)
       );
 
       // SUT
