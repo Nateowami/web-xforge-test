@@ -16,17 +16,29 @@ namespace SIL.XForge.Scripture.Services;
 /// <see cref="ScrTextCollection.FindById"/>, but Scripture Forge does not add its projects to the
 /// <see cref="ScrTextCollection"/>, so without this class the versification customizations are ignored.
 /// </remarks>
-/// <param name="getVersificationProjectId">
-/// Gets the ID of the project whose versification a project uses, i.e. the base project of a derived translation.
+/// <param name="getVersificationOwner">
+/// Gets the project whose versification a project uses (i.e. the base project of a derived translation) and its
+/// versification type, or <c>null</c> if the project is not in the sync directory.
 /// </param>
 /// <param name="getCustomVersification">
 /// Gets the path and contents of a project's custom.vrs file, or <c>null</c> if there is none.
 /// </param>
 public class SFVersificationTable(
-    Func<string, string> getVersificationProjectId,
+    Func<string, SFVersificationTable.VersificationOwner?> getVersificationOwner,
     Func<string, (string Path, string Contents)?> getCustomVersification
 ) : ParatextVersificationTable
 {
+    /// <summary>
+    /// The project whose versification a project uses, and that project's versification type.
+    /// </summary>
+    /// <param name="ProjectId">The Paratext project identifier.</param>
+    /// <param name="Type">The versification type, which any customizations in the project's custom.vrs modify.</param>
+    public sealed record VersificationOwner(string ProjectId, ScrVersType Type)
+    {
+        /// <summary>The versification name ParatextData uses for the project.</summary>
+        public string VersName => $"{Type}-{ProjectId}";
+    }
+
     private readonly object _syncObj = new object();
 
     /// <summary> The custom.vrs contents that each versification loaded by this class was created from. </summary>
@@ -38,12 +50,14 @@ public class SFVersificationTable(
         if (parts.Length != 2)
             return base.Get(versName);
 
-        // Paratext gives a derived translation the base project's own versification, so that they are equal.
-        string versificationProjectId = getVersificationProjectId(parts[1]);
-        string ownerVersName = $"{parts[0]}-{versificationProjectId}";
+        // Paratext gives a derived translation the base project's own versification, so that they are equal
+        VersificationOwner? owner = getVersificationOwner(parts[1]);
+        if (owner is null)
+            return base.Get(versName);
+        string ownerVersName = owner.VersName;
 
         // The files are read outside the lock so that concurrent requests do not wait on each other's file access
-        (string Path, string Contents)? customVersification = getCustomVersification(versificationProjectId);
+        (string Path, string Contents)? customVersification = getCustomVersification(owner.ProjectId);
         lock (_syncObj)
         {
             if (
@@ -59,14 +73,8 @@ public class SFVersificationTable(
 
             if (customVersification is not null && !Exists(ownerVersName))
             {
-                if (
-                    !Enum.TryParse(parts[0], out ScrVersType type)
-                    || !Enum.IsDefined(type)
-                    || type == ScrVersType.Unknown
-                )
-                    type = ScrVersType.English;
                 using var reader = new StringReader(customVersification.Value.Contents);
-                Load(reader, customVersification.Value.Path, new ScrVers(type), ownerVersName);
+                Load(reader, customVersification.Value.Path, new ScrVers(owner.Type), ownerVersName);
                 _loadedContents[ownerVersName] = customVersification.Value.Contents;
             }
 
