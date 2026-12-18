@@ -754,7 +754,7 @@ describe('EditorDraftComponent', () => {
       // Does not report network related issues to bugsnag
       when(
         mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
-      ).thenReject(new CommandError(CommandErrorCode.Other, '504 Gateway Timeout'));
+      ).thenReject(new CommandError(CommandErrorCode.Other, '504 Gateway Timeout', undefined, 504));
       component.applyDraft();
       tick();
       verify(
