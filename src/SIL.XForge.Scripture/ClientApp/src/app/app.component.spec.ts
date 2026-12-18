@@ -74,7 +74,7 @@ const mockedDialogService = mock(DialogService);
 class MockComponent {}
 
 const ROUTES: Route[] = [
-  { path: 'projects/:projectId/settings', component: MockComponent },
+  { path: 'projects/:projectId/settings', component: MockComponent, canActivate: [SettingsAuthGuard] },
   { path: 'projects/:projectId', component: MockComponent },
   { path: 'projects/:projectId/translate/:bookId', component: MockComponent },
   { path: 'projects/:projectId/translate', component: MockComponent },
@@ -411,7 +411,7 @@ describe('AppComponent', () => {
     expect(env.location.path()).toEqual('/projects/project01/settings');
   }));
 
-  it('shows the project deleted dialog to a serval admin removed from a project they were on', fakeAsync(() => {
+  it('keeps a serval admin removed from a project on a page its route guards still allow', fakeAsync(() => {
     const env = new TestEnvironment();
     env.setCurrentUser('user05');
     when(mockedAuthService.currentUserRoles).thenReturn([SystemRole.ServalAdmin]);
@@ -422,17 +422,35 @@ describe('AppComponent', () => {
 
     expect(env.selectedProjectId).toEqual('project01');
     env.removeUserFromProject('project01', 'user05');
+    verify(mockedSettingsAuthGuard.canActivate(anything(), anything())).twice();
+    verify(mockedDialogService.message(anything())).never();
+    verify(mockedSFProjectService.localDelete(anything())).never();
+    tick();
+    expect(env.location.path()).toEqual('/projects/project01/settings');
+  }));
+
+  it('shows the project deleted dialog to a serval admin removed from a page its route guards no longer allow', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setCurrentUser('user05');
+    env.changeUserRole('project01', 'user05', SFProjectRole.ParatextAdministrator);
+    env.navigate(['/projects', 'project01', 'settings']);
+    when(mockedLocationService.pathname).thenReturn('/projects/project01/settings');
+    env.init();
+
+    expect(env.selectedProjectId).toEqual('project01');
+    env.canSeeSettings$.next(false);
+    env.removeUserFromProject('project01', 'user05');
     verify(mockedDialogService.message(anything())).once();
     verify(mockedSFProjectService.localDelete('project01')).once();
     tick();
     expect(env.location.path()).toEqual('/projects');
   }));
 
-  it('shows the project deleted dialog to a user who joined the project after opening it and was then removed', fakeAsync(() => {
+  it('shows the project deleted dialog to a serval admin who joined the project after opening it and was then removed', fakeAsync(() => {
     const env = new TestEnvironment();
     env.setCurrentUser('user05');
-    env.navigate(['/projects', 'project01', 'settings']);
-    when(mockedLocationService.pathname).thenReturn('/projects/project01/settings');
+    env.navigate(['/projects', 'project01', 'draft-generation']);
+    when(mockedLocationService.pathname).thenReturn('/projects/project01/draft-generation');
     env.init();
 
     expect(env.selectedProjectId).toEqual('project01');
@@ -881,6 +899,7 @@ class TestEnvironment {
     }
     when(mockedUserService.currentProjectId(anything())).thenReturn('project01');
     when(mockedSettingsAuthGuard.allowTransition(anything())).thenReturn(this.canSeeSettings$);
+    when(mockedSettingsAuthGuard.canActivate(anything(), anything())).thenReturn(this.canSeeSettings$);
     when(mockedSyncAuthGuard.allowTransition(anything())).thenReturn(this.canSync$);
     when(mockedUsersAuthGuard.allowTransition(anything())).thenReturn(this.canSeeUsers$);
     when(mockedNmtDraftAuthGuard.allowTransition(anything())).thenReturn(this.canSeeGenerateDraft$);

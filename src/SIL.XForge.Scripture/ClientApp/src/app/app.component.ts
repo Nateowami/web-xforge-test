@@ -2,7 +2,7 @@ import { BidiModule } from '@angular/cdk/bidi';
 import { BreakpointObserver, BreakpointState } from '@angular/cdk/layout';
 import { CdkScrollable } from '@angular/cdk/scrolling';
 import { AsyncPipe, DOCUMENT } from '@angular/common';
-import { Component, DestroyRef, HostBinding, Inject, OnDestroy, OnInit } from '@angular/core';
+import { Component, DestroyRef, HostBinding, Inject, Injector, OnDestroy, OnInit, ProviderToken } from '@angular/core';
 import { MatButton, MatIconAnchor, MatIconButton } from '@angular/material/button';
 import { MatDivider } from '@angular/material/divider';
 import { MatIcon } from '@angular/material/icon';
@@ -11,7 +11,15 @@ import { MatProgressBar } from '@angular/material/progress-bar';
 import { MatDrawer, MatDrawerContainer } from '@angular/material/sidenav';
 import { MatToolbar, MatToolbarRow } from '@angular/material/toolbar';
 import { MatTooltip } from '@angular/material/tooltip';
-import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import {
+  ActivatedRouteSnapshot,
+  CanActivate,
+  NavigationEnd,
+  Router,
+  RouterLink,
+  RouterOutlet,
+  RouterStateSnapshot
+} from '@angular/router';
 import Bugsnag from '@bugsnag/js';
 import { TranslocoModule } from '@ngneat/transloco';
 import { cloneDeep } from 'lodash-es';
@@ -19,9 +27,10 @@ import { CookieService } from 'ngx-cookie-service';
 import { SystemRole } from 'realtime-server/lib/esm/common/models/system-role';
 import { AuthType, getAuthType, User } from 'realtime-server/lib/esm/common/models/user';
 import { isParatextRole, SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
-import { Observable, Subscription } from 'rxjs';
+import { firstValueFrom, isObservable, Observable, Subscription } from 'rxjs';
 import { filter, map } from 'rxjs/operators';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
+import { AuthGuard } from 'xforge-common/auth.guard';
 import { AuthService } from 'xforge-common/auth.service';
 import { AvatarComponent } from 'xforge-common/avatar/avatar.component';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
@@ -141,7 +150,8 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
     private readonly brandingService: BrandingService,
     onlineStatusService: OnlineStatusService,
     readonly experimentalFeatures: ExperimentalFeaturesService,
-    private destroyRef: DestroyRef
+    private destroyRef: DestroyRef,
+    private readonly injector: Injector
   ) {
     super(noticeService, 'AppComponent');
     this.breakpointObserver
@@ -360,8 +370,8 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
           }
         });
 
-        // Serval admins can view projects they are not a member of, so only a change from being on the project to
-        // not being on it means the user was removed.
+        // Serval and system admins can view projects they are not a member of, so only a change from being on the
+        // project to not being on it means the user was removed.
         let wasOnProject: boolean =
           this.currentUserDoc != null && this.currentUserDoc.id in (this._selectedProjectDoc.data?.userRoles ?? {});
         this.selectedProjectChangedSub?.unsubscribe();
@@ -371,9 +381,7 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
             this.projectFont = this.fontService.getFontFamilyFromProject(this._selectedProjectDoc.data);
             const isOnProject: boolean = this.currentUserDoc.id in this._selectedProjectDoc.data.userRoles;
             if (wasOnProject && !isOnProject) {
-              // The user has been removed from the project
-              void this.showProjectDeletedDialog();
-              void this.projectService.localDelete(this._selectedProjectDoc.id);
+              void this.onRemovedFromProject(this._selectedProjectDoc.id);
             }
             wasOnProject = isOnProject;
 
@@ -495,6 +503,34 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
     this.versionNumberClickCount++;
     if (this.versionNumberClickCount >= 7) {
       this.featureFlags.showDeveloperTools.enabled = true;
+    }
+  }
+
+  private async onRemovedFromProject(projectId: string): Promise<void> {
+    // A site role can still let the user see this page, such as a Serval admin on the project's settings
+    if (await this.currentRouteGuardsAllow()) return;
+    void this.showProjectDeletedDialog();
+    void this.projectService.localDelete(projectId);
+  }
+
+  /** Runs the current route's canActivate guards again, so the routes stay the one place that says who can see what. */
+  private async currentRouteGuardsAllow(): Promise<boolean> {
+    const state: RouterStateSnapshot = this.router.routerState.snapshot;
+    let route: ActivatedRouteSnapshot = state.root;
+    while (route.firstChild != null) route = route.firstChild;
+    // AuthGuard only checks that the user is logged in, so on its own (the project overview) it says nothing about
+    // whether the user can see the project
+    const guards = (route.routeConfig?.canActivate ?? []).filter(guard => guard !== AuthGuard);
+    if (guards.length === 0) return false;
+    try {
+      for (const guard of guards) {
+        // The app's route guards are all classes. A functional guard would throw here, and be treated as a denial.
+        const result = this.injector.get(guard as ProviderToken<CanActivate>).canActivate(route, state);
+        if ((isObservable(result) ? await firstValueFrom(result) : await result) !== true) return false;
+      }
+      return true;
+    } catch {
+      return false;
     }
   }
 
