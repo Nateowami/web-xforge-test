@@ -270,7 +270,8 @@ export class AuthService {
 
   async logOut(): Promise<void> {
     let proceedWithLogout: boolean = true;
-    // Changes can be waiting to be sent while online too, e.g. just after reconnecting or when the server is not responding
+    // Changes can be waiting to be sent while online too, e.g. just after reconnecting or when the server is not
+    // responding
     if (await this.hasUnsavedChanges()) {
       const isOnline: boolean = this.onlineStatusService.isOnline;
       proceedWithLogout = await this.dialogService.confirmWithOptions({
