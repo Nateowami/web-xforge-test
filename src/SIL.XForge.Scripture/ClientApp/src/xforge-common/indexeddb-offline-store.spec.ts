@@ -62,6 +62,42 @@ describe('IndexeddbOfflineStore', () => {
     });
     expect(await store.getAllIds(TestDoc.COLLECTION)).toEqual(['doc01', 'doc02']);
   });
+
+  it('reports that it is outdated when a newer version of the app upgrades the database', async () => {
+    let outdated = false;
+    store.outdated$.subscribe(() => (outdated = true));
+    await store.getAll(TestDoc.COLLECTION);
+
+    // This would never finish if the store kept its connection open
+    await createDatabase(OFFLINE_DB_VERSION + 1, () => {});
+
+    expect(outdated).toBe(true);
+    await expectAsync(store.getAll(TestDoc.COLLECTION)).toBeRejectedWithError(DOMException, /version/i);
+    // The failed open is not kept, so the database can be deleted (as on log out) and then created again
+    await store.deleteDB();
+    expect(await store.getAll(TestDoc.COLLECTION)).toEqual([]);
+  });
+
+  it('reports that it is outdated when the database has a newer version', async () => {
+    let outdated = false;
+    store.outdated$.subscribe(() => (outdated = true));
+    await createDatabase(OFFLINE_DB_VERSION + 1, () => {});
+
+    await expectAsync(store.getAll(TestDoc.COLLECTION)).toBeRejected();
+
+    expect(outdated).toBe(true);
+  });
+
+  it('does not report that it is outdated when the database is deleted by another tab', async () => {
+    let outdated = false;
+    store.outdated$.subscribe(() => (outdated = true));
+    await store.getAll(TestDoc.COLLECTION);
+
+    await deleteDatabase();
+
+    expect(outdated).toBe(false);
+    expect(await store.getAll(TestDoc.COLLECTION)).toEqual([]);
+  });
 });
 
 async function createDatabase(version: number, upgrade: (db: IDBDatabase) => void): Promise<void> {
