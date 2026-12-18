@@ -1,7 +1,15 @@
 import { EditorTabType } from 'realtime-server/lib/esm/scriptureforge/models/editor-tab';
 import { TabInfo } from '../../../shared/sf-tab-group';
 
-export interface EditorTabInfo extends TabInfo<EditorTabType> {
+/**
+ * Remembers the revision shown in a history or draft tab. Moving a tab to another tab group recreates its component,
+ * which restores this revision when it first loads, rather than showing the default one.
+ */
+export interface RevisionState {
+  revisionTimestamp?: string;
+}
+
+export interface EditorTabInfo extends TabInfo<EditorTabType>, RevisionState {
   /**
    * If set, only a single instance of this tab is allowed with uniqueness determined by tab type and projectId.
    */
@@ -16,10 +24,4 @@ export interface EditorTabInfo extends TabInfo<EditorTabType> {
    * The SF project id if tab is a project/resource tab.
    */
   projectId?: string;
-
-  /**
-   * The timestamp of the revision shown in a history or draft tab. Moving a tab to another tab group recreates its
-   * component, so this is used to show the same revision again rather than the default one.
-   */
-  revisionTimestamp?: string;
 }
