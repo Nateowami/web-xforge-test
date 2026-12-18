@@ -92,10 +92,10 @@ describe('JoinComponent', () => {
   }));
 
   it('check sharing link skipped offline', fakeAsync(() => {
-    when(mockedDialogService.message(anything())).thenResolve();
     new TestEnvironment({ isOnline: false, isLoggedIn: true });
     verify(mockedSFProjectService.onlineJoinWithShareKey(anything())).never();
-    verify(mockedDialogService.message(anything())).once();
+    verify(mockedDialogService.openMessage('join.please_connect_to_use_link')).once();
+    verify(mockedDialogService.message(anything())).never();
     verify(mockedRouter.navigateByUrl('/projects', anything())).once();
     expect().nothing();
   }));
@@ -185,24 +185,51 @@ describe('JoinComponent', () => {
     expect().nothing();
   }));
 
-  it('does not join when coming online while offline dialog is open', fakeAsync(() => {
-    let closeDialog: () => void = () => {};
-    const callback = (_: TestEnvironment): void => {
-      when(mockedDialogService.message('join.please_connect_to_use_link')).thenReturn(
-        new Promise<void>(resolve => (closeDialog = resolve))
-      );
-    };
-    const env = new TestEnvironment({ callback, isOnline: false, isLoggedIn: true });
-    verify(mockedDialogService.message('join.please_connect_to_use_link')).once();
+  it('closes the offline dialog and joins when the connection comes back while it is open', fakeAsync(() => {
+    const env = new TestEnvironment({ isOnline: false, isLoggedIn: true, offlineDialogStaysOpen: true });
+    verify(mockedDialogService.openMessage('join.please_connect_to_use_link')).once();
+
+    // Further offline emissions do not open the dialog again
+    env.onlineStatus = false;
+    verify(mockedDialogService.openMessage(anything())).once();
 
     env.onlineStatus = true;
-    env.onlineStatus = false;
-    closeDialog();
-    tick();
+
+    expect(env.offlineDialogClose).toHaveBeenCalledTimes(1);
+    verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).once();
+    verify(mockedRouter.navigateByUrl('/projects/project01', anything())).once();
+    verify(mockedRouter.navigateByUrl('/projects', anything())).never();
+  }));
+
+  it('does not join when the connection comes back after the user closed the offline dialog', fakeAsync(() => {
+    const env = new TestEnvironment({ isOnline: false, isLoggedIn: true });
+    verify(mockedRouter.navigateByUrl('/projects', anything())).once();
+
+    env.onlineStatus = true;
 
     verify(mockedSFProjectService.onlineJoinWithShareKey(anything())).never();
-    verify(mockedDialogService.message(anything())).once();
     verify(mockedRouter.navigateByUrl('/projects', anything())).once();
+    expect().nothing();
+  }));
+
+  it('reports an unrecognized server error that arrives while the app is offline', fakeAsync(() => {
+    let rejectJoin: (reason: any) => void = () => {};
+    const callback = (_: TestEnvironment): void => {
+      when(mockedSFProjectService.onlineJoinWithShareKey(anything())).thenReturn(
+        new Promise<string>((_, reject) => (rejectJoin = reject))
+      );
+    };
+    const env = new TestEnvironment({ callback, isLoggedIn: true });
+
+    env.onlineStatus = false;
+    rejectJoin(
+      new CommandError(CommandErrorCode.InternalError, 'Error invoking joinWithShareKey: boom', undefined, 500)
+    );
+    tick();
+
+    verify(mockedErrorHandler.handleError(anything())).once();
+    verify(mockedDialogService.message('join.please_connect_to_use_link')).never();
+    verify(mockedDialogService.openMessage(anything())).never();
     expect().nothing();
   }));
 
@@ -350,6 +377,8 @@ interface TestEnvironmentConstructorArgs {
   isLoggedIn?: boolean;
   shareKey?: string;
   locale?: string;
+  /** Whether the "please connect" dialog stays open until the component closes it, rather than closing at once. */
+  offlineDialogStaysOpen?: boolean;
   callback?: (env: TestEnvironment) => void;
 }
 
@@ -360,12 +389,14 @@ class TestEnvironment {
   readonly testOnlineStatusService: TestOnlineStatusService = TestBed.inject(
     OnlineStatusService
   ) as TestOnlineStatusService;
+  readonly offlineDialogClose: jasmine.Spy = jasmine.createSpy('close');
 
   constructor({
     isOnline = true,
     isLoggedIn = false,
     shareKey = 'abc123',
     locale,
+    offlineDialogStaysOpen = false,
     callback
   }: TestEnvironmentConstructorArgs = {}) {
     when(mockedActivatedRoute.params).thenReturn(of({ shareKey, locale }));
@@ -375,6 +406,12 @@ class TestEnvironment {
     }
     when(mockedSFProjectService.onlineJoinWithShareKey(anything())).thenResolve('project01');
     when(mockedDialogService.message(anything())).thenResolve();
+    when(mockedDialogService.openMessage(anything())).thenCall(() => {
+      let closed: () => void = () => {};
+      const result = offlineDialogStaysOpen ? new Promise<void>(resolve => (closed = resolve)) : Promise.resolve();
+      this.offlineDialogClose.and.callFake(() => closed());
+      return { dialogRef: { close: this.offlineDialogClose }, result };
+    });
     this.testOnlineStatusService.setIsOnline(isOnline);
     when(mockedLocationService.origin).thenReturn('/');
     when(mockedAnonymousService.checkShareKey(anything())).thenResolve({
