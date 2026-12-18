@@ -32,6 +32,7 @@ import { SFProjectService } from '../../../../../core/sf-project.service';
 import { EditorSegmentService } from '../base-services/editor-segment.service';
 import { EDITOR_INSIGHT_DEFAULTS, LynxInsight, LynxInsightConfig } from '../lynx-insight';
 import { LynxInsightStateService } from '../lynx-insight-state.service';
+import { QuillEditorSegmentService } from '../quill-services/quill-editor-segment.service';
 import { LynxInsightsPanelHeaderComponent } from './lynx-insights-panel-header/lynx-insights-panel-header.component';
 import {
   InsightDescription,
@@ -737,9 +738,13 @@ describe('LynxInsightsPanelComponent', () => {
       { insert: { verse: { number: '2', style: 'v' } } },
       { insert: 'Then “ the poor wine.', attributes: { segment: 'verse_2_2' } },
       { insert: { verse: { number: '3', style: 'v' } } },
+      { insert: 'Jesus', attributes: { segment: 'verse_2_3' } },
+      { insert: { note: { caller: '+', style: 'f' } }, attributes: { segment: 'verse_2_3' } },
+      { insert: ' wept.', attributes: { segment: 'verse_2_3' } },
+      { insert: { verse: { number: '4', style: 'v' } } },
       {
         insert: 'When the wine ran out, the mother of Jesus said to him, They have no wine.',
-        attributes: { segment: 'verse_2_3' }
+        attributes: { segment: 'verse_2_4' }
       }
     ];
 
@@ -751,13 +756,27 @@ describe('LynxInsightsPanelComponent', () => {
         .indexOf(text);
     }
 
+    const segmentService = new QuillEditorSegmentService();
+
     function processInsightText(env: TestEnvironment, index: number, length: number): InsightRangeSampleText {
       const insight = createTestInsight('insight', 'warning', 'Test', testTextDocId, { index, length });
-      return (env.component as any).processInsightText(insight, { ops: chapterOps }).sampleTextParts;
+      const segments = segmentService.parseSegments(chapterOps);
+      return (env.component as any).processInsightText(insight, { ops: chapterOps }, segments).sampleTextParts;
+    }
+
+    /** Creates a test environment whose segment service finds segments the same way the real one does. */
+    function createEnv(): TestEnvironment {
+      return new TestEnvironment({
+        insights: [testInsight1, testInsight2],
+        callback: () =>
+          when(mockEditorSegmentService.getSegmentRefs(anything(), anything())).thenCall((range, segments) =>
+            segmentService.getSegmentRefs(range, segments)
+          )
+      });
     }
 
     it('should not include text from the previous verse', fakeAsync(() => {
-      const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
+      const env = createEnv();
 
       expect(processInsightText(env, indexOf('“'), 1)).toEqual({
         preText: 'Then ',
@@ -767,7 +786,7 @@ describe('LynxInsightsPanelComponent', () => {
     }));
 
     it('should not include text from the next verse', fakeAsync(() => {
-      const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
+      const env = createEnv();
 
       expect(processInsightText(env, indexOf('wine.') + 4, 1)).toEqual({
         preText: 'Then “ the poor wine',
@@ -777,12 +796,22 @@ describe('LynxInsightsPanelComponent', () => {
     }));
 
     it('should trim partial words when the verse is longer than the sample', fakeAsync(() => {
-      const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
+      const env = createEnv();
 
       expect(processInsightText(env, indexOf('mother'), 6)).toEqual({
         preText: 'the wine ran out, the ',
         insightText: 'mother',
         postText: ' of Jesus said to him,'
+      });
+    }));
+
+    it('should include the end of a verse that contains a footnote', fakeAsync(() => {
+      const env = createEnv();
+
+      expect(processInsightText(env, indexOf('Jesus'), 5)).toEqual({
+        preText: '',
+        insightText: 'Jesus',
+        postText: ' wept.'
       });
     }));
   });
