@@ -24,7 +24,6 @@ import {
   tap
 } from 'rxjs';
 import { debounceTime, distinctUntilChanged, map, observeOn, scan, withLatestFrom } from 'rxjs/operators';
-import { ActivatedBookChapterService } from 'xforge-common/activated-book-chapter.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { EditorReadyService } from '../base-services/editor-ready.service';
 import { InsightRenderService } from '../base-services/insight-render.service';
@@ -68,7 +67,6 @@ export class LynxInsightEditorObjectsComponent implements OnChanges, OnInit, OnD
     private readonly editorReadyService: EditorReadyService,
     private readonly overlayService: LynxInsightOverlayService,
     private readonly lynxWorkspaceService: LynxWorkspaceService,
-    private readonly activatedBookChapterService: ActivatedBookChapterService,
     @Inject(DOCUMENT) private readonly document: Document
   ) {}
 
@@ -126,26 +124,6 @@ export class LynxInsightEditorObjectsComponent implements OnChanges, OnInit, OnD
       .subscribe(([event]) => {
         if (this.insightsEnabled) {
           this.handleMouseOver(event.target as HTMLElement);
-        }
-      });
-
-    this.activatedBookChapterService.activatedBookChapter$
-      .pipe(quietTakeUntilDestroyed(this.destroyRef))
-      .subscribe(() => {
-        // Clear display state when changing chapters.
-        // This happens before active insights are assigned from the problems panel.
-        this.insightState.clearDisplayState();
-
-        // The insights panel links to an insight in another chapter with the insight id as a query param.
-        // Navigating from a route without a chapter recreates the editor, and with it this component, after the panel
-        // has assigned the active insight, so show the linked insight here.
-        const linkedInsightId: string | undefined = this.insightState.getLinkedInsightId();
-        if (linkedInsightId != null) {
-          this.insightState.updateDisplayState({
-            activeInsightIds: [linkedInsightId],
-            promptActive: false,
-            actionOverlayActive: true
-          });
         }
       });
 
@@ -210,10 +188,6 @@ export class LynxInsightEditorObjectsComponent implements OnChanges, OnInit, OnD
                       return EMPTY;
                     }
 
-                    // The chapter has loaded, so the linked insight is shown from the display state from here on.
-                    // Drop the link so that it does not show the insight again when this component is recreated.
-                    this.insightState.clearInsightLink();
-
                     // Check display state to render action overlay or cursor active state
                     return this.insightState.displayState$.pipe(
                       scan(
@@ -262,6 +236,8 @@ export class LynxInsightEditorObjectsComponent implements OnChanges, OnInit, OnD
   }
 
   ngOnDestroy(): void {
+    // The insight state service outlives the editor, so do not leave its display state for the next editor
+    this.insightState.clearDisplayState();
     if (this.editor != null) {
       this.insightRenderService.removeAllInsightFormatting(this.editor);
     }

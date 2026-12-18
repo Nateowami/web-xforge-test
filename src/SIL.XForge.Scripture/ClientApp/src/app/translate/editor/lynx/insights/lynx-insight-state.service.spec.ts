@@ -1,12 +1,12 @@
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { ActivationEnd, provideRouter, Router } from '@angular/router';
 import { Json0OpBuilder } from 'realtime-server/lib/esm/common/utils/json0-op-builder';
 import { LynxInsightFilter, LynxInsightType } from 'realtime-server/lib/esm/scriptureforge/models/lynx-insight';
 import { createTestProject } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { createTestProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config-test-data';
 import { TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
-import { BehaviorSubject, firstValueFrom, Subject } from 'rxjs';
+import { BehaviorSubject, first, firstValueFrom, Subject } from 'rxjs';
 import { anything, capture, instance, mock, resetCalls, verify, when } from 'ts-mockito';
 import { ActivatedBookChapterService, RouteBookChapter } from 'xforge-common/activated-book-chapter.service';
 import { ActivatedProjectUserConfigService } from 'xforge-common/activated-project-user-config.service';
@@ -15,7 +15,7 @@ import { configureTestingModule } from 'xforge-common/test-utils';
 import { SFProjectDoc } from '../../../../core/models/sf-project-doc';
 import { SFProjectUserConfigDoc } from '../../../../core/models/sf-project-user-config-doc';
 import { TextDocId } from '../../../../core/models/text-doc';
-import { LynxInsight } from './lynx-insight';
+import { LynxInsight, LynxInsightDisplayState } from './lynx-insight';
 import { LynxInsightFilterService } from './lynx-insight-filter.service';
 import { LynxInsightStateService } from './lynx-insight-state.service';
 import { LynxWorkspaceService } from './lynx-workspace.service';
@@ -77,7 +77,7 @@ describe('LynxInsightStateService', () => {
 
   configureTestingModule(() => ({
     providers: [
-      provideRouter([]),
+      provideRouter([{ path: '', children: [] }]),
       LynxInsightStateService,
       { provide: LynxInsightFilterService, useMock: mockInsightFilterService },
       { provide: ActivatedBookChapterService, useMock: mockActivatedBookChapterService },
@@ -252,36 +252,64 @@ describe('LynxInsightStateService', () => {
     });
   });
 
-  describe('insight link', () => {
-    it('should read the insight id from the link query params', fakeAsync(() => {
+  describe('chapter change', () => {
+    // Like ActivatedBookChapterService, change the chapter while the router activates the next route
+    function changeChapterOnNextNavigation(router: Router): void {
+      router.events
+        .pipe(first(event => event instanceof ActivationEnd))
+        .subscribe(() => activatedBookChapter.next({ bookId: 'MAT', chapter: 2 }));
+    }
+
+    afterEach(() => activatedBookChapter.next({ bookId: 'MAT', chapter: 1 }));
+
+    it('should clear the display state', async () => {
+      service.updateDisplayState({ activeInsightIds: ['test-1'], promptActive: true, actionOverlayActive: true });
+
+      activatedBookChapter.next({ bookId: 'MAT', chapter: 2 });
+
+      const state = await firstValueFrom(service.displayState$);
+      expect(state).toEqual({ activeInsightIds: [], cursorActiveInsightIds: [] });
+      expect(service.isActionOverlayActive()).toBeFalse();
+    });
+
+    it('should show the insight that the url links to, then remove the link', fakeAsync(() => {
       const router: Router = TestBed.inject(Router);
-      void router.navigate([], { queryParams: service.getInsightLinkQueryParams('test-1') });
+      changeChapterOnNextNavigation(router);
+      service.updateDisplayState({ activeInsightIds: ['test-2'], promptActive: true });
+
+      let navigated: boolean | undefined;
+      void router
+        .navigate([], { queryParams: { 'draft-active': true, ...service.getInsightLinkQueryParams('test-3') } })
+        .then(result => (navigated = result));
       tick();
 
-      expect(router.url).toBe('/?insight=test-1');
-      expect(service.getLinkedInsightId()).toBe('test-1');
-    }));
-
-    it('should remove only the insight link from the url', fakeAsync(() => {
-      const router: Router = TestBed.inject(Router);
-      void router.navigateByUrl('/?draft-active=true&insight=test-1');
-      tick();
-
-      service.clearInsightLink();
-      tick();
-
+      expect(service.isActionOverlayActive()).toBeTrue();
+      let state: LynxInsightDisplayState | undefined;
+      service.displayState$.subscribe(s => (state = s));
+      expect(state).toEqual({
+        activeInsightIds: ['test-3'],
+        promptActive: false,
+        actionOverlayActive: true,
+        cursorActiveInsightIds: []
+      });
+      // Removing the link must wait for the linked navigation to finish, or it would cancel it
+      expect(navigated).toBeTrue();
       expect(router.url).toBe('/?draft-active=true');
-      expect(service.getLinkedInsightId()).toBeUndefined();
     }));
 
     it('should not navigate when the url does not link to an insight', fakeAsync(() => {
       const router: Router = TestBed.inject(Router);
+      changeChapterOnNextNavigation(router);
+      void router.navigateByUrl('/?draft-active=true');
+      tick();
       const navigateSpy = spyOn(router, 'navigate').and.callThrough();
 
-      service.clearInsightLink();
+      activatedBookChapter.next({ bookId: 'MAT', chapter: 3 });
       tick();
 
       expect(navigateSpy).not.toHaveBeenCalled();
+      expect(service.isActionOverlayActive()).toBeFalse();
+      expect(router.url).toBe('/?draft-active=true');
     }));
   });
 
