@@ -229,7 +229,7 @@ describe('HistoryChooserComponent', () => {
     expect(env.component.chapter).toBeDefined();
 
     when(mockedProjectService.onlineSetIsValid(anything(), anything(), anything(), anything())).thenReject(
-      new CommandError(CommandErrorCode.Other, '504 Gateway Timeout')
+      new CommandError(CommandErrorCode.Other, '504 Gateway Timeout', undefined, 504)
     );
     env.clickRevertHistoryButton();
     verify(mockedDialogService.confirm(anything(), anything())).once();
