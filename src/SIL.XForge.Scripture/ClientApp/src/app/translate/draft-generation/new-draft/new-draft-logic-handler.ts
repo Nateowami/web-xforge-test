@@ -30,7 +30,7 @@ export interface ExcludedDraftingBook {
   reason: DraftingBookExclusionReason;
 }
 
-export type NewDraftAbortMode = 'config_changed' | 'project_syncing' | 'no_access' | 'init_failure' | null;
+export type NewDraftAbortMode = 'config_changed' | 'project_syncing' | 'no_access' | 'init_failure' | 'offline' | null;
 
 /**
  * Returns the book IDs in a ScriptureRange, dropping the chapter-level detail. Useful when only the set of books
