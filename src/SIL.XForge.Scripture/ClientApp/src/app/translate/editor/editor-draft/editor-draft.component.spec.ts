@@ -332,6 +332,10 @@ describe('EditorDraftComponent', () => {
         { attributes: { segment: 'verse_1_3', 'para-contents': true }, insert: 'Draft verse 3. ' },
         { insert: '\n', attributes: { para: { style: 'p' } } },
         { attributes: { segment: 'verse_1_3/p_1', 'para-contents': true }, insert: { blank: true } },
+        { insert: '\n', attributes: { para: { style: 'p' } } },
+        { attributes: { segment: 'verse_1_3/p_2', 'para-contents': true }, insert: 'More of verse 3. ' },
+        { insert: '\n', attributes: { para: { style: 'p' } } },
+        { attributes: { segment: 'verse_1_3/p_3', 'para-contents': true }, insert: { blank: true } },
         { insert: '\n', attributes: { para: { style: 'p' } } }
       ];
       when(mockDraftHandlingService.getBookDraft(anything(), anything())).thenResolve(
@@ -343,13 +347,19 @@ describe('EditorDraftComponent', () => {
       selectTargetSegment('verse_1_2/p_1', true);
       expect(highlightedSegments()).toEqual(['verse_1_1-2', 'verse_1_1-2/p_1']);
 
-      // The blank paragraph after verse 3 is not highlighted
+      // The blank paragraph within verse 3 is highlighted, but the one at the end of verse 3 is not
       selectTargetSegment('verse_1_3-4', true);
-      expect(highlightedSegments()).toEqual(['verse_1_3']);
+      expect(highlightedSegments()).toEqual(['verse_1_3', 'verse_1_3/p_1', 'verse_1_3/p_2']);
 
       // A verse list
       selectTargetSegment('verse_1_2,3', true);
-      expect(highlightedSegments()).toEqual(['verse_1_1-2', 'verse_1_1-2/p_1', 'verse_1_3']);
+      expect(highlightedSegments()).toEqual([
+        'verse_1_1-2',
+        'verse_1_1-2/p_1',
+        'verse_1_3',
+        'verse_1_3/p_1',
+        'verse_1_3/p_2'
+      ]);
 
       // A segment that is not in a verse, such as a heading, cannot be matched to the draft
       selectTargetSegment('s_1', true);

@@ -438,28 +438,30 @@ describe('TextComponent', () => {
 
   describe('scrollToHighlight', () => {
     /** Loads MAT 1 into a text that is too short to show verse 5 without scrolling. */
-    function setUpScrollableText(): {
+    function setUpScrollableText(scrollToHighlight: boolean): {
       env: TestEnvironment;
+      textElement: HTMLElement;
       scrollContainer: HTMLElement;
       isSegmentInView: () => boolean;
     } {
-      const env = new TestEnvironment();
+      const env = new TestEnvironment({ scrollToHighlight });
       env.fixture.detectChanges();
       env.id = new TextDocId('project01', 40, 1);
       env.waitForEditor();
+      const textElement: HTMLElement = env.fixture.debugElement.query(By.directive(TextComponent)).nativeElement;
       const scrollContainer: HTMLElement = env.component.editor!.root;
       scrollContainer.style.height = '60px';
       scrollContainer.style.overflowY = 'auto';
-      const segment: Element = env.component.getSegmentElement('verse_1_5')!;
-      const isSegmentInView = (): boolean =>
-        segment.getBoundingClientRect().top >= scrollContainer.getBoundingClientRect().top &&
-        segment.getBoundingClientRect().bottom <= scrollContainer.getBoundingClientRect().bottom;
-      return { env, scrollContainer, isSegmentInView };
+      const isSegmentInView = (): boolean => {
+        const segmentBounds: DOMRect = env.component.getSegmentElement('verse_1_5')!.getBoundingClientRect();
+        const containerBounds: DOMRect = scrollContainer.getBoundingClientRect();
+        return segmentBounds.top >= containerBounds.top && segmentBounds.bottom <= containerBounds.bottom;
+      };
+      return { env, textElement, scrollContainer, isSegmentInView };
     }
 
     it('scrolls the highlighted segment into view only when it is not visible', fakeAsync(() => {
-      const { env, scrollContainer, isSegmentInView } = setUpScrollableText();
-      env.component.scrollToHighlight = true;
+      const { env, scrollContainer, isSegmentInView } = setUpScrollableText(true);
       expect(isSegmentInView()).toBe(false);
 
       env.component.highlight(['verse_1_5']);
@@ -473,30 +475,49 @@ describe('TextComponent', () => {
       TestEnvironment.waitForPresenceTimer();
     }));
 
-    it('does not scroll to the highlighted segment when not enabled', fakeAsync(() => {
-      const { env, isSegmentInView } = setUpScrollableText();
+    it('does not scroll to the highlighted segment or watch for being shown when not enabled', fakeAsync(() => {
+      const resizeObserver = fakeResizeObserver();
+      const { env, textElement, isSegmentInView } = setUpScrollableText(false);
 
       env.component.highlight(['verse_1_5']);
       tick();
       expect(isSegmentInView()).toBe(false);
+      expect(resizeObserver.isObserved(textElement)).toBe(false);
       TestEnvironment.waitForPresenceTimer();
     }));
 
-    it('scrolls the highlighted segment into view when the text is shown', fakeAsync(() => {
+    it('scrolls to the last highlighted segment when the text is shown, after the highlight is cleared', fakeAsync(() => {
       const resizeObserver = fakeResizeObserver();
-      const { env, scrollContainer, isSegmentInView } = setUpScrollableText();
-      env.component.scrollToHighlight = true;
-      const textElement: HTMLElement = env.fixture.debugElement.query(By.directive(TextComponent)).nativeElement;
+      const { env, textElement, scrollContainer, isSegmentInView } = setUpScrollableText(true);
+      expect(resizeObserver.isObserved(textElement)).toBe(true);
 
       // The text is in a tab that is not the active tab when the highlight changes, so it loses its scroll position
       resizeObserver.setShown(textElement, false);
       env.component.highlight(['verse_1_5']);
       tick();
       scrollContainer.scrollTop = 0;
+      // Clicking the tab takes focus from the target text, which clears the highlight before the tab is shown
+      env.component.clearHighlight();
+      tick();
       expect(isSegmentInView()).toBe(false);
 
       resizeObserver.setShown(textElement, true);
       expect(isSegmentInView()).toBe(true);
+      TestEnvironment.waitForPresenceTimer();
+    }));
+
+    it('does not scroll to a segment highlighted before the text changed', fakeAsync(() => {
+      const resizeObserver = fakeResizeObserver();
+      const { env, textElement, scrollContainer, isSegmentInView } = setUpScrollableText(true);
+      resizeObserver.setShown(textElement, false);
+      env.component.highlight(['verse_1_5']);
+      tick();
+      scrollContainer.scrollTop = 0;
+
+      // The new contents also have a verse_1_5 segment, but it was not highlighted
+      env.component.setContents(env.component.editor!.getContents(), 'api');
+      resizeObserver.setShown(textElement, true);
+      expect(isSegmentInView()).toBe(false);
       TestEnvironment.waitForPresenceTimer();
     }));
   });
@@ -1942,6 +1963,7 @@ class MockQuill extends Quill {
     [isRightToLeft]="isTextRightToLeft"
     [isReadOnly]="isReadOnly"
     [enablePresence]="enablePresence"
+    [scrollToHighlight]="scrollToHighlight"
     (presenceChange)="onPresenceChange($event)"
   ></app-text>`,
   imports: [TextComponent]
@@ -1953,6 +1975,7 @@ class HostComponent {
   initialPlaceHolder: string | undefined;
   isTextRightToLeft: boolean = false;
   isReadOnly: boolean = false;
+  scrollToHighlight: boolean = false;
   id?: TextDocId;
   remotePresences?: RemotePresences;
 
@@ -1980,13 +2003,15 @@ class TestEnvironment {
     chapterNum,
     presenceEnabled = true,
     callback,
-    placeholderInput
+    placeholderInput,
+    scrollToHighlight = false
   }: {
     textDoc?: RichText.DeltaOperation[];
     chapterNum?: number;
     presenceEnabled?: boolean;
     callback?: (env: TestEnvironment) => void;
     placeholderInput?: string;
+    scrollToHighlight?: boolean;
   } = {}) {
     when(mockedTranslocoService.translate<string>(anything())).thenCall(
       (translationStringKey: string) => translationStringKey
@@ -2089,6 +2114,8 @@ class TestEnvironment {
     }
 
     this.fixture = TestBed.createComponent(HostComponent);
+    // TextComponent reads scrollToHighlight once, when its view is initialized
+    this.fixture.componentInstance.scrollToHighlight = scrollToHighlight;
     this.fixture.detectChanges();
     this.component = this.fixture.componentInstance.textComponent;
     this.hostComponent = this.fixture.componentInstance;
