@@ -73,7 +73,7 @@ public interface IParatextService
         IEnumerable<IDocument<NoteThread>> noteThreadDocs,
         Dictionary<int, ChapterDelta> chapterDeltas,
         Dictionary<string, ParatextUserProfile> ptProjectUsers,
-        Dictionary<int, Delta>? sfChapterDeltasBeforeSync = null
+        Dictionary<int, Delta> sfChapterDeltasBeforeSync
     );
     int UpdateCommentTag(UserSecret userSecret, string paratextId, NoteTag noteTag);
     Task<BiblicalTermsChanges> GetBiblicalTermsAsync(UserSecret userSecret, string paratextId, IEnumerable<int> books);
