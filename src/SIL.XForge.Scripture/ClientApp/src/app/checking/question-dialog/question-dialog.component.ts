@@ -54,10 +54,10 @@ export interface QuestionDialogResult {
 
 export interface QuestionDialogComponentData extends QuestionDialogData {
   /**
-   * Saves the question. The dialog stays open, showing that it is saving, until this resolves. It closes if this
-   * resolves to true, and otherwise stays open so the user can try again or cancel.
+   * Saves the question. The dialog stays open, showing that it is saving, until this resolves. It closes with the saved
+   * question, or stays open if this resolves to undefined, so the user can try again or cancel.
    */
-  saveQuestion: (result: QuestionDialogResult) => Promise<boolean>;
+  saveQuestion: (result: QuestionDialogResult) => Promise<QuestionDoc | undefined>;
 }
 
 @Component({
@@ -110,7 +110,7 @@ export class QuestionDialogComponent implements OnInit {
   private _question: Readonly<Question | undefined>;
 
   constructor(
-    private readonly dialogRef: MatDialogRef<QuestionDialogComponent, QuestionDialogResult | 'close'>,
+    private readonly dialogRef: MatDialogRef<QuestionDialogComponent, QuestionDoc | 'close'>,
     @Inject(MAT_DIALOG_DATA) private data: QuestionDialogComponentData,
     readonly i18n: I18nService,
     readonly dialogService: DialogService,
@@ -236,14 +236,14 @@ export class QuestionDialogComponent implements OnInit {
       audio: this.textAndAudio.audioAttachment ?? {}
     };
     this.isSaving = true;
-    let saved: boolean;
+    let questionDoc: QuestionDoc | undefined;
     try {
-      saved = await this.data.saveQuestion(result);
+      questionDoc = await this.data.saveQuestion(result);
     } finally {
       this.isSaving = false;
     }
-    if (saved) {
-      this.dialogRef.close(result);
+    if (questionDoc != null) {
+      this.dialogRef.close(questionDoc);
     }
   }
 
