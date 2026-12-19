@@ -1,5 +1,6 @@
 import { Component, ViewChild } from '@angular/core';
 import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { TranslocoService } from '@ngneat/transloco';
 import { VerseRef } from '@sillsdev/scripture';
 import { QuillService } from 'ngx-quill';
@@ -31,7 +32,13 @@ import { SFProjectProfileDoc } from '../../core/models/sf-project-profile-doc';
 import { SF_TYPE_REGISTRY } from '../../core/models/sf-type-registry';
 import { TextDoc, TextDocId } from '../../core/models/text-doc';
 import { SFProjectService } from '../../core/sf-project.service';
-import { getCombinedVerseTextDoc, getEmptyChapterDoc, getPoetryVerseTextDoc, getTextDoc } from '../test-utils';
+import {
+  fakeResizeObserver,
+  getCombinedVerseTextDoc,
+  getEmptyChapterDoc,
+  getPoetryVerseTextDoc,
+  getTextDoc
+} from '../test-utils';
 import { provideQuillRegistrations } from './quill-editor-registration/quill-providers';
 import { getAttributesAtPosition } from './quill-util';
 import { TextNoteDialogComponent, TextNoteType } from './text-note-dialog/text-note-dialog.component';
@@ -429,28 +436,70 @@ describe('TextComponent', () => {
     expect(window.getComputedStyle(titleSegment, '::before').content).toEqual('none');
   }));
 
-  it('scrolls a segment into view only when it is not visible', fakeAsync(() => {
-    const env = new TestEnvironment();
-    env.fixture.detectChanges();
-    env.id = new TextDocId('project01', 40, 1);
-    env.waitForEditor();
-    const scrollContainer: HTMLElement = env.component.editor!.root;
-    scrollContainer.style.height = '60px';
-    scrollContainer.style.overflowY = 'auto';
-    const segment: Element = env.component.getSegmentElement('verse_1_5')!;
-    const isSegmentInView = (): boolean =>
-      segment.getBoundingClientRect().top >= scrollContainer.getBoundingClientRect().top &&
-      segment.getBoundingClientRect().bottom <= scrollContainer.getBoundingClientRect().bottom;
-    expect(isSegmentInView()).toBe(false);
+  describe('scrollToHighlight', () => {
+    /** Loads MAT 1 into a text that is too short to show verse 5 without scrolling. */
+    function setUpScrollableText(): {
+      env: TestEnvironment;
+      scrollContainer: HTMLElement;
+      isSegmentInView: () => boolean;
+    } {
+      const env = new TestEnvironment();
+      env.fixture.detectChanges();
+      env.id = new TextDocId('project01', 40, 1);
+      env.waitForEditor();
+      const scrollContainer: HTMLElement = env.component.editor!.root;
+      scrollContainer.style.height = '60px';
+      scrollContainer.style.overflowY = 'auto';
+      const segment: Element = env.component.getSegmentElement('verse_1_5')!;
+      const isSegmentInView = (): boolean =>
+        segment.getBoundingClientRect().top >= scrollContainer.getBoundingClientRect().top &&
+        segment.getBoundingClientRect().bottom <= scrollContainer.getBoundingClientRect().bottom;
+      return { env, scrollContainer, isSegmentInView };
+    }
 
-    env.component.scrollSegmentIntoView('verse_1_5');
-    expect(isSegmentInView()).toBe(true);
+    it('scrolls the highlighted segment into view only when it is not visible', fakeAsync(() => {
+      const { env, scrollContainer, isSegmentInView } = setUpScrollableText();
+      env.component.scrollToHighlight = true;
+      expect(isSegmentInView()).toBe(false);
 
-    const scrollTop: number = scrollContainer.scrollTop;
-    env.component.scrollSegmentIntoView('verse_1_5');
-    expect(scrollContainer.scrollTop).toEqual(scrollTop);
-    TestEnvironment.waitForPresenceTimer();
-  }));
+      env.component.highlight(['verse_1_5']);
+      tick();
+      expect(isSegmentInView()).toBe(true);
+
+      const scrollTop: number = scrollContainer.scrollTop;
+      env.component.highlight(['verse_1_5']);
+      tick();
+      expect(scrollContainer.scrollTop).toEqual(scrollTop);
+      TestEnvironment.waitForPresenceTimer();
+    }));
+
+    it('does not scroll to the highlighted segment when not enabled', fakeAsync(() => {
+      const { env, isSegmentInView } = setUpScrollableText();
+
+      env.component.highlight(['verse_1_5']);
+      tick();
+      expect(isSegmentInView()).toBe(false);
+      TestEnvironment.waitForPresenceTimer();
+    }));
+
+    it('scrolls the highlighted segment into view when the text is shown', fakeAsync(() => {
+      const resizeObserver = fakeResizeObserver();
+      const { env, scrollContainer, isSegmentInView } = setUpScrollableText();
+      env.component.scrollToHighlight = true;
+      const textElement: HTMLElement = env.fixture.debugElement.query(By.directive(TextComponent)).nativeElement;
+
+      // The text is in a tab that is not the active tab when the highlight changes, so it loses its scroll position
+      resizeObserver.setShown(textElement, false);
+      env.component.highlight(['verse_1_5']);
+      tick();
+      scrollContainer.scrollTop = 0;
+      expect(isSegmentInView()).toBe(false);
+
+      resizeObserver.setShown(textElement, true);
+      expect(isSegmentInView()).toBe(true);
+      TestEnvironment.waitForPresenceTimer();
+    }));
+  });
 
   it('correctly labels verse segments after line breaks', fakeAsync(() => {
     const env = new TestEnvironment();
