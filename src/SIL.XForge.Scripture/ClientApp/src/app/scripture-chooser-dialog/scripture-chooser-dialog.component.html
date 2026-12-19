@@ -61,6 +61,9 @@
           </h1>
           <div mat-dialog-content>
             <div class="reference">{{ getBookName(selection.book) }} {{ selection.chapter }}</div>
+            @if (versesLoading) {
+              <mat-progress-bar mode="indeterminate" class="verses-loading"></mat-progress-bar>
+            }
             @for (verse of verses; track verse) {
               @if (
                 data.input?.book === selection.book &&
@@ -90,6 +93,9 @@
           </div>
           <div mat-dialog-content>
             <div class="reference">{{ getBookName(data.rangeStart?.book) }} {{ data.rangeStart?.chapter }}</div>
+            @if (versesLoading) {
+              <mat-progress-bar mode="indeterminate" class="verses-loading"></mat-progress-bar>
+            }
             @for (verse of verses; track verse) {
               @if (
                 data.input?.book === data.rangeStart?.book &&
