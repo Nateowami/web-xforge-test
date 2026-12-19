@@ -196,16 +196,14 @@ export class ProjectAuthGuard {
   ) {}
 
   canActivate(next: ActivatedRouteSnapshot, state: RouterStateSnapshot): Observable<boolean | RedirectCommand> {
+    if (next.queryParams['sharing'] === 'true') {
+      // Old sharing links. The join page logs the user in if needed.
+      return of(redirectTo(this.router, ['/join', next.queryParams['shareKey']]));
+    }
     const projectId: string = next.params['projectId'];
-    // Old sharing links are for users who are not on the project yet. The project page forwards them to join it.
-    const isOldSharingLink: boolean = next.queryParams['sharing'] === 'true';
     return this.authGuard
       .canActivate(next, state)
-      .pipe(
-        switchMap(isLoggedIn =>
-          isLoggedIn && !isOldSharingLink ? from(this.checkUserOnProject(projectId)) : of(isLoggedIn)
-        )
-      );
+      .pipe(switchMap(isLoggedIn => (isLoggedIn ? from(this.checkUserOnProject(projectId)) : of(false))));
   }
 
   /**
