@@ -13,6 +13,7 @@ import {
   compareProjectsForSorting,
   expandNumbers,
   getBookFileNameDigits,
+  getExistingChapterNum,
   getUnsupportedTags,
   isBadDelta,
   parseDate,
@@ -314,6 +315,37 @@ describe('shared utils', () => {
       expect(parseDate(true)).toBeUndefined();
     });
   });
+
+  describe('getExistingChapterNum', () => {
+    // Book 40 (MAT) has only chapter 3, as when a Paratext book has content in one chapter only
+    const project = createTestProjectProfile({
+      texts: [
+        {
+          bookNum: 40,
+          hasSource: false,
+          chapters: [{ number: 3, lastVerse: 1, isValid: true, permissions: {} }],
+          permissions: {}
+        },
+        { bookNum: 41, hasSource: false, chapters: [], permissions: {} }
+      ]
+    });
+
+    it('returns the chapter when the book has it', () => {
+      expect(getExistingChapterNum(project, 40, 3)).toBe(3);
+    });
+
+    it("returns the book's first chapter when the book does not have the chapter or none is given", () => {
+      expect(getExistingChapterNum(project, 40, 1)).toBe(3);
+      expect(getExistingChapterNum(project, 40)).toBe(3);
+    });
+
+    it('returns undefined when the book is missing or has no chapters', () => {
+      expect(getExistingChapterNum(project, 42, 1)).toBeUndefined();
+      expect(getExistingChapterNum(project, 41, 1)).toBeUndefined();
+      expect(getExistingChapterNum(undefined, 40, 3)).toBeUndefined();
+    });
+  });
+
   describe('checkAppAccess function', () => {
     const userId = 'user01';
     const projectRoute = '/projects/project01';

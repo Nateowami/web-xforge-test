@@ -3,7 +3,6 @@ import { Router } from '@angular/router';
 import { Canon } from '@sillsdev/scripture';
 import { Operation } from 'realtime-server/lib/esm/common/models/project-rights';
 import { SF_PROJECT_RIGHTS, SFProjectDomain } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-rights';
-import { TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { combineLatest, from, merge, Observable, of } from 'rxjs';
 import {
   delay,
@@ -24,6 +23,7 @@ import { areStringArraysEqual } from 'xforge-common/util/string-util';
 import { QuestionDoc } from '../../core/models/question-doc';
 import { SFProjectProfileDoc } from '../../core/models/sf-project-profile-doc';
 import { SFProjectService } from '../../core/sf-project.service';
+import { getExistingChapterNum } from '../../shared/utils';
 import { CheckingQuestionsService } from './checking-questions.service';
 import { ResumeBaseService } from './resume-base.service';
 
@@ -70,12 +70,12 @@ export class ResumeCheckingService extends ResumeBaseService {
       tap(([projectDoc]) => (projectId = projectDoc?.id || '')),
       map(([projectDoc, projectUserConfigDoc]) => {
         const config = projectUserConfigDoc?.data;
-        const lastBook: TextInfo | undefined = projectDoc?.data?.texts.find(t => t.bookNum === config?.selectedBookNum);
-        if (config?.selectedBookNum && config?.selectedChapterNum && lastBook != null) {
-          const doesLastChapterExist: boolean = lastBook.chapters.some(c => c.number === config.selectedChapterNum);
-          const chapterNum: number = doesLastChapterExist
-            ? config.selectedChapterNum
-            : (lastBook.chapters[0]?.number ?? 1);
+        const chapterNum: number | undefined = getExistingChapterNum(
+          projectDoc?.data,
+          config?.selectedBookNum,
+          config?.selectedChapterNum
+        );
+        if (config?.selectedBookNum && config?.selectedChapterNum && chapterNum != null) {
           return of(this.getLinkTokens(projectDoc!, config.selectedBookNum, chapterNum));
         }
 
