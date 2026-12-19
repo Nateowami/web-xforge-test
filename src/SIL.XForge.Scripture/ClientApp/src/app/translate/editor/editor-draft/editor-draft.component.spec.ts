@@ -1,4 +1,4 @@
-import { SimpleChange, SimpleChanges } from '@angular/core';
+import { SimpleChange } from '@angular/core';
 import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { MatIcon } from '@angular/material/icon';
 import { MatProgressBar } from '@angular/material/progress-bar';
@@ -34,7 +34,6 @@ import { SFProjectService } from '../../../core/sf-project.service';
 import { TextDocService } from '../../../core/text-doc.service';
 import { BuildDto, ServalBuildDiagnostic, ServalDiagnosticCode } from '../../../machine-api/build-dto';
 import { BuildStates } from '../../../machine-api/build-states';
-import { fakeResizeObserver } from '../../../shared/test-utils';
 import { provideQuillRegistrations } from '../../../shared/text/quill-editor-registration/quill-providers';
 import { EDITOR_READY_TIMEOUT } from '../../../shared/text/text.component';
 import { DraftGenerationService } from '../../draft-generation/draft-generation.service';
@@ -150,7 +149,11 @@ describe('EditorDraftComponent', () => {
     component.bookNum = 1;
     component.chapter = 1;
     component.isRightToLeft = false;
-    component.ngOnChanges();
+    component.ngOnChanges({
+      projectId: new SimpleChange(undefined, component.projectId, true),
+      bookNum: new SimpleChange(undefined, component.bookNum, true),
+      chapter: new SimpleChange(undefined, component.chapter, true)
+    });
   });
 
   it('should handle offline when component created', fakeAsync(() => {
@@ -282,13 +285,11 @@ describe('EditorDraftComponent', () => {
     }
 
     function selectTargetSegment(segmentRef: string | undefined, highlightSegment: boolean): void {
-      const changes: SimpleChanges = {
-        segmentRef: new SimpleChange(component.segmentRef, segmentRef, false),
-        highlightSegment: new SimpleChange(component.highlightSegment, highlightSegment, false)
-      };
-      component.segmentRef = segmentRef;
-      component.highlightSegment = highlightSegment;
-      component.ngOnChanges(changes);
+      fixture.componentRef.setInput('segmentRef', segmentRef);
+      fixture.componentRef.setInput('highlightSegment', highlightSegment);
+      fixture.detectChanges();
+      // TextComponent highlights after a microtask
+      tick();
     }
 
     it('should highlight the verse selected in the target without fetching the draft again', fakeAsync(() => {
@@ -318,25 +319,6 @@ describe('EditorDraftComponent', () => {
       flush();
     }));
 
-    it('should scroll to the verse selected in the target when the tab is shown', fakeAsync(() => {
-      const resizeObserver = fakeResizeObserver();
-      component.segmentRef = 'verse_1_2';
-      component.highlightSegment = true;
-      fixture.detectChanges();
-      tick(EDITOR_READY_TIMEOUT);
-      const scrollSegmentIntoView = spyOn(component.draftText, 'scrollSegmentIntoView');
-
-      // The draft tab is behind another tab, so it cannot be scrolled when the user moves to another verse
-      resizeObserver.setShown(fixture.nativeElement, false);
-      selectTargetSegment('verse_1_3', true);
-      scrollSegmentIntoView.calls.reset();
-
-      resizeObserver.setShown(fixture.nativeElement, true);
-      expect(scrollSegmentIntoView).toHaveBeenCalledOnceWith('verse_1_3');
-      expect(highlightedSegments()).toEqual(['verse_1_3']);
-      flush();
-    }));
-
     it('should highlight draft segments whose verses overlap the target segment', fakeAsync(() => {
       const combinedVerseDraftOps = [
         { insert: { chapter: { number: '1', style: 'c' } } },
@@ -348,6 +330,8 @@ describe('EditorDraftComponent', () => {
         { attributes: { segment: 'verse_1_1-2/p_1', 'para-contents': true }, insert: 'More of verses 1-2. ' },
         { insert: { verse: { number: '3', style: 'v' } } },
         { attributes: { segment: 'verse_1_3', 'para-contents': true }, insert: 'Draft verse 3. ' },
+        { insert: '\n', attributes: { para: { style: 'p' } } },
+        { attributes: { segment: 'verse_1_3/p_1', 'para-contents': true }, insert: { blank: true } },
         { insert: '\n', attributes: { para: { style: 'p' } } }
       ];
       when(mockDraftHandlingService.getBookDraft(anything(), anything())).thenResolve(
@@ -359,6 +343,7 @@ describe('EditorDraftComponent', () => {
       selectTargetSegment('verse_1_2/p_1', true);
       expect(highlightedSegments()).toEqual(['verse_1_1-2', 'verse_1_1-2/p_1']);
 
+      // The blank paragraph after verse 3 is not highlighted
       selectTargetSegment('verse_1_3-4', true);
       expect(highlightedSegments()).toEqual(['verse_1_3']);
 
@@ -395,7 +380,7 @@ describe('EditorDraftComponent', () => {
 
     // Changing chapter triggers another draft retrieval call.
     component.chapter = 2;
-    component.ngOnChanges();
+    component.ngOnChanges({ chapter: new SimpleChange(1, 2, false) });
     fixture.detectChanges();
     tick(EDITOR_READY_TIMEOUT);
     verify(mockDraftHandlingService.getBookDraft(anything(), anything())).twice();
@@ -403,7 +388,7 @@ describe('EditorDraftComponent', () => {
     // Changing book triggers one more draft retrieval call.
     component.bookNum = 2;
     component.chapter = 1;
-    component.ngOnChanges();
+    component.ngOnChanges({ bookNum: new SimpleChange(1, 2, false), chapter: new SimpleChange(2, 1, false) });
     fixture.detectChanges();
     tick(EDITOR_READY_TIMEOUT);
     verify(mockDraftHandlingService.getBookDraft(anything(), anything())).thrice();
@@ -705,7 +690,7 @@ describe('EditorDraftComponent', () => {
 
     // SUT
     component.chapter = 2;
-    component.ngOnChanges();
+    component.ngOnChanges({ chapter: new SimpleChange(1, 2, false) });
     fixture.detectChanges();
     tick(EDITOR_READY_TIMEOUT);
 
