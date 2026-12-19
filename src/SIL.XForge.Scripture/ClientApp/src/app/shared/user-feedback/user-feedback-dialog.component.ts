@@ -1,6 +1,6 @@
 import { CdkScrollable } from '@angular/cdk/scrolling';
 import { CdkTextareaAutosize } from '@angular/cdk/text-field';
-import { Component, DestroyRef, Inject, OnInit, Optional } from '@angular/core';
+import { Component, DestroyRef, Inject, OnInit } from '@angular/core';
 import { FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButton } from '@angular/material/button';
 import {
@@ -108,7 +108,7 @@ export class UserFeedbackDialogComponent implements OnInit {
     private readonly brandingService: BrandingService,
     private readonly activatedProjectService: ActivatedProjectService,
     private readonly destroyRef: DestroyRef,
-    @Optional() @Inject(MAT_DIALOG_DATA) private readonly data?: UserFeedbackDialogData
+    @Inject(MAT_DIALOG_DATA) private readonly data: UserFeedbackDialogData
   ) {}
 
   get siteName(): string {
@@ -133,7 +133,7 @@ export class UserFeedbackDialogComponent implements OnInit {
     if (!isPopulatedString(feedback?.trim())) return;
     const feedbackParams: UserFeedbackParams = {
       type: FeedbackType.HowSfImpactedProject,
-      source: this.data?.source ?? FeedbackSourcePage.GenerateDraftPage,
+      source: this.data.source,
       permission: this.feedbackForm.controls.permission.value,
       feedback
     };

@@ -17,6 +17,15 @@ import {
   UserFeedbackDialogResult
 } from './user-feedback-dialog.component';
 
+/** The pages that show the feedback notice. */
+export type FeedbackNoticePage = Exclude<FeedbackSourcePage, FeedbackSourcePage.None>;
+
+/** The transloco key, under `user_feedback`, of the question the notice asks on each page. */
+const FEEDBACK_PROMPT_KEYS: Record<FeedbackNoticePage, string> = {
+  [FeedbackSourcePage.GenerateDraftPage]: 'how_has_drafting_helped_your_project',
+  [FeedbackSourcePage.CommunityCheckingPage]: 'has_community_checking_helped_your_project'
+};
+
 @Component({
   selector: 'app-user-feedback',
   imports: [NoticeComponent, TranslocoModule, MatIconButton, MatIcon, MatTooltip],
@@ -25,7 +34,7 @@ import {
 })
 export class UserFeedbackComponent {
   /** The page the notice is shown on, which determines the message and is recorded with the feedback. */
-  @Input() source: FeedbackSourcePage = FeedbackSourcePage.GenerateDraftPage;
+  @Input({ required: true }) source!: FeedbackNoticePage;
   /** Whether to show a button that lets the user dismiss the notice. */
   @HostBinding('class.dismissible') @Input() dismissible: boolean = false;
   @Output() submitted = new EventEmitter<void>();
@@ -41,8 +50,8 @@ export class UserFeedbackComponent {
     return this.brandingService.siteName;
   }
 
-  get isCommunityCheckingPage(): boolean {
-    return this.source === FeedbackSourcePage.CommunityCheckingPage;
+  get promptKey(): string {
+    return FEEDBACK_PROMPT_KEYS[this.source];
   }
 
   get issueMailTo(): string {

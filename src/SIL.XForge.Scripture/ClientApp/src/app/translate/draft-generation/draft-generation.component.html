@@ -188,7 +188,10 @@
                 </div>
               </app-notice>
             } @else if (showUserFeedbackNotice) {
-              <app-user-feedback (submitted)="hasUserSubmittedFeedback = true"></app-user-feedback>
+              <app-user-feedback
+                [source]="FeedbackSourcePage.GenerateDraftPage"
+                (submitted)="hasUserSubmittedFeedback = true"
+              ></app-user-feedback>
             }
             @if (!isDraftInProgress(draftJob) && !hasAnyCompletedBuild) {
               <section class="action-button-strip">
