@@ -2,12 +2,12 @@
   @if (page === "abort") {
     <div class="abort-screen">
       <mat-icon class="abort-icon" color="primary">info</mat-icon>
-      @if (abortedOffline) {
-        <p>{{ t("abort.offline") }}</p>
-      } @else if (abortMode === "config_changed") {
+      @if (abortMode === "config_changed") {
         <p>{{ t("abort.config_changed") }}</p>
       } @else if (abortMode === "project_syncing") {
         <p>{{ t("abort.project_syncing") }}</p>
+      } @else if (abortMode === "offline") {
+        <p>{{ t("abort.offline") }}</p>
       } @else if (inaccessibleProjectNames.length > 0) {
         <p>{{ t("abort.no_access_list_heading") }}</p>
         <ul class="inaccessible-projects">
