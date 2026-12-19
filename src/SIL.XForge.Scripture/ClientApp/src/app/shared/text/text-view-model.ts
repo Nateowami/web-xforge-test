@@ -8,7 +8,7 @@ import { isString } from '../../../type-utils';
 import { TextDoc, TextDocId } from '../../core/models/text-doc';
 import { LynxTextModelConverter } from '../../translate/editor/lynx/insights/lynx-editor';
 import { isBadDelta } from '../utils';
-import { getVerseStrFromSegmentRef } from '../verse-utils';
+import { getSegmentsInVerses } from '../verse-utils';
 import { getAttributesAtPosition, getRetainCount } from './quill-util';
 import { USFM_STYLE_DESCRIPTIONS } from './usfm-style-descriptions';
 
@@ -370,37 +370,12 @@ export class TextViewModel implements OnDestroy, LynxTextModelConverter {
     return Array.from(this._segments.keys()).filter(r => r.indexOf(ref + '/') === 0);
   }
 
-  /** Get the segments that fall within a given verse reference. A segment is considered
-   * to be in the reference if (1) its ref is in the format verse_c_v or verse_c_v-w, and that
-   * ref is within the given verse reference, or (2) its ref is not in that format, but the
-   * first preceding segment with a ref in that format is within the given verse reference.
-   * For example, the result for MAT 1:1 can be as follows: [verse_1_1, verse_1_1/p_1, s_1]
-   */
+  /** Get the segments of this chapter that fall within a given verse reference. See getSegmentsInVerses(). */
   getVerseSegments(verseRef?: VerseRef): string[] {
-    const segmentsInVerseRef: string[] = [];
     if (verseRef == null || !this.textDocId?.isSameBookAndChapter(verseRef)) {
-      return segmentsInVerseRef;
+      return [];
     }
-    const verses: VerseRef[] = verseRef.allVerses();
-    const startVerseNum: number = verses[0].verseNum;
-    const lastVerseNum: number = verses[verses.length - 1].verseNum;
-    let matchStartNum = 0;
-    let matchLastNum = 0;
-    for (const segment of this._segments.keys()) {
-      const verseStr: string | undefined = getVerseStrFromSegmentRef(segment);
-      if (verseStr != null) {
-        // update numbers for the new verse
-        const verseParts: string[] = verseStr.split('-');
-        matchStartNum = Number.parseInt(verseParts[0]);
-        matchLastNum = Number.parseInt(verseParts[verseParts.length - 1]);
-      }
-      const matchStartsWithin: boolean = matchStartNum >= startVerseNum && matchStartNum <= lastVerseNum;
-      const matchEndsWithin: boolean = matchLastNum >= startVerseNum && matchLastNum <= lastVerseNum;
-      if (matchStartsWithin || matchEndsWithin) {
-        segmentsInVerseRef.push(segment);
-      }
-    }
-    return segmentsInVerseRef;
+    return getSegmentsInVerses(this._segments.keys(), verseRef);
   }
 
   getSegmentRange(ref: string): Range | undefined {
