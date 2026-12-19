@@ -788,6 +788,15 @@ public class ParatextSyncRunnerTests
         const int newCheckingNoteTagId = 7;
         env.ParatextService.UpdateCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
             .Returns(newCheckingNoteTagId);
+        env.SetupParatextNoteTags(
+            new NoteTag
+            {
+                TagId = env.checkingNoteTagId,
+                Icon = "flag1",
+                Name = "Peter's Tag",
+            },
+            TestEnvironment.CheckingNoteTag(newCheckingNoteTagId)
+        );
 
         await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
 
@@ -819,6 +828,88 @@ public class ParatextSyncRunnerTests
                 Arg.Any<string>(),
                 newCheckingNoteTagId
             );
+    }
+
+    [Test]
+    public async Task SyncAsync_UnsetsCheckingNoteTagIdWhenParatextTagReplacedIt()
+    {
+        var env = new TestEnvironment();
+        Book[] books = [new Book("MAT", 1)];
+        env.SetupSFData(true, false, false, books);
+        env.SetupPTData(books);
+        Assert.That(env.GetProject().CheckingConfig.NoteTagId, Is.EqualTo(env.checkingNoteTagId), "setup");
+        // After send/receive, the tag with the stored ID is a tag a Paratext user added
+        env.SetupParatextNoteTags(
+            new NoteTag
+            {
+                TagId = env.checkingNoteTagId,
+                Icon = "flag1",
+                Name = "Peter's Tag",
+            }
+        );
+
+        await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
+
+        SFProject project = env.VerifyProjectSync(true);
+        Assert.That(project.CheckingConfig.NoteTagId, Is.Null);
+    }
+
+    [Test]
+    public async Task SyncAsync_StoresCheckingNoteTagIdFoundAfterSendReceive()
+    {
+        var env = new TestEnvironment();
+        Book[] books = [new Book("MAT", 1)];
+        env.SetupSFData(true, false, false, books);
+        env.SetupPTData(books);
+        // The checking tag has a different ID after send/receive. Match it by name, ignoring case, as Paratext does.
+        const int checkingNoteTagId = 8;
+        env.SetupParatextNoteTags(
+            new NoteTag
+            {
+                TagId = env.checkingNoteTagId,
+                Icon = "flag1",
+                Name = "Peter's Tag",
+            },
+            new NoteTag
+            {
+                TagId = checkingNoteTagId,
+                Icon = "flag2",
+                Name = NoteTag.checkingTagName.ToUpperInvariant(),
+            }
+        );
+
+        await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
+
+        SFProject project = env.VerifyProjectSync(true);
+        Assert.That(project.CheckingConfig.NoteTagId, Is.EqualTo(checkingNoteTagId));
+    }
+
+    [Test]
+    public async Task SyncAsync_DoesNotCreateCheckingNoteTagForAnswersInBooksNotInProject()
+    {
+        var env = new TestEnvironment();
+        Book[] books = [new Book("MAT", 1)];
+        env.SetupSFData(true, false, false, books);
+        env.SetupPTData(books);
+        await env.SetupUndefinedNoteTag("project01", true);
+        // Questions stay in the database for a book that is no longer in the project
+        int bookNum = Canon.BookIdToNumber("LUK");
+        env.RealtimeService.GetRepository<Question>()
+            .Add(
+                new Question
+                {
+                    Id = "project01:questionLUK1",
+                    DataId = "questionLUK1",
+                    ProjectRef = "project01",
+                    VerseRef = new VerseRefData(bookNum, 1, 1),
+                    Answers = [new Answer { DataId = "answer01", Status = AnswerStatus.Exportable }],
+                }
+            );
+
+        await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
+
+        env.VerifyProjectSync(true);
+        env.ParatextService.DidNotReceive().UpdateCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>());
     }
 
     [Test]
@@ -3799,6 +3890,7 @@ public class ParatextSyncRunnerTests
                     FullName = (string)x[1],
                     IsRightToLeft = false,
                     Editable = true,
+                    NoteTags = [CheckingNoteTag(checkingNoteTagId)],
                 });
             ParatextService.GetLatestSharedVersion(Arg.Any<UserSecret>(), "target").Returns("beforeSR");
             ParatextService.GetLatestSharedVersion(Arg.Any<UserSecret>(), "source").Returns("beforeSR", "afterSR");
@@ -4573,6 +4665,25 @@ public class ParatextSyncRunnerTests
                 .GetRepository<SFProject>()
                 .UpdateAsync(p => p.Id == projectId, u => u.Set(p => p.NoteTags, noteTags));
         }
+
+        public static NoteTag CheckingNoteTag(int tagId) =>
+            new NoteTag
+            {
+                TagId = tagId,
+                Icon = NoteTag.checkingTagIcon,
+                Name = NoteTag.checkingTagName,
+            };
+
+        public void SetupParatextNoteTags(params NoteTag[] noteTags) =>
+            ParatextService
+                .GetParatextSettings(Arg.Any<UserSecret>(), Arg.Any<string>())
+                .Returns(x => new ParatextSettings
+                {
+                    FullName = (string)x[1],
+                    IsRightToLeft = false,
+                    Editable = true,
+                    NoteTags = noteTags,
+                });
 
         public Task AddAnswerToQuestion(string projectId, string bookId, int chapter)
         {
