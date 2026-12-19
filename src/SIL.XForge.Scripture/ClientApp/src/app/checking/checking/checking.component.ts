@@ -191,6 +191,8 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
   private _chapter?: number;
   private questionsQuery?: RealtimeQuery<QuestionDoc>;
   private _activeQuestionVerseRef?: VerseRef;
+  /** The verse the chapter audio is playing, while the audio player is open. */
+  private audioVerseRef?: VerseRef;
   private questionsSub?: Subscription;
   private textAudioQuery?: RealtimeQuery<TextAudioDoc>;
   private projectDeleteSub?: Subscription;
@@ -231,6 +233,15 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
     return undefined;
   }
 
+  /**
+   * The verse to highlight in the scripture panel: the verse the chapter audio is playing while the audio player is
+   * open, otherwise the active question's verse. This is the panel's only source for its active verse, so refreshes of
+   * the question list cannot pull the highlight away from the audio.
+   */
+  get scripturePanelActiveVerse(): VerseRef | undefined {
+    return this.showScriptureAudioPlayer ? this.audioVerseRef : this.activeQuestionVerseRef;
+  }
+
   get appliedQuestionFilterKey(): string | undefined {
     return this.questionFilters.get(this.activeQuestionFilter);
   }
@@ -248,6 +259,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
           : undefined;
 
       this._scriptureAudioPlayer?.stop();
+      this.audioVerseRef = undefined;
 
       if (!this.chapterHasAudio && !this.hideChapterText) {
         this.hideChapterAudio();
@@ -1209,8 +1221,8 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
 
     const verseStr: string | undefined = getVerseStrFromSegmentRef(segmentRef);
     if (verseStr != null) {
-      const verseRef: VerseRef = new VerseRef(Canon.bookNumberToId(this.book!), this.chapter!.toString(), verseStr);
-      this.scripturePanel!.activeVerse = verseRef;
+      this.audioVerseRef = new VerseRef(Canon.bookNumberToId(this.book!), this.chapter!.toString(), verseStr);
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -1233,14 +1245,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
         : forceStopAndHide
           ? false
           : !this.showScriptureAudioPlayer;
-
-    if (this.scripturePanel === undefined) return;
-
-    if (this.showScriptureAudioPlayer) {
-      this.scripturePanel.activeVerse = undefined;
-    } else {
-      this.scripturePanel.activeVerse = this.activeQuestionVerseRef;
-    }
+    this.audioVerseRef = undefined;
     this.changeDetector.markForCheck();
   }
 
@@ -1521,13 +1526,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
     // If the chapter has changed, stop the audio player. Book changes are handled elsewhere
     const hasActiveChapterChanged: boolean =
       this._activeQuestionVerseRef?.chapterNum !== questionDoc?.data?.verseRef.chapterNum;
-    const verseRef: VerseRef | undefined =
-      questionDoc?.data == null ? undefined : toVerseRef(questionDoc.data.verseRef);
-    // Keep the same instance when the verse is unchanged. A new instance re-triggers the scripture panel's activeVerse
-    // binding, which would pull the highlight away from the verse the chapter audio is playing.
-    if (verseRef?.toString() !== this._activeQuestionVerseRef?.toString()) {
-      this._activeQuestionVerseRef = verseRef;
-    }
+    this._activeQuestionVerseRef = questionDoc?.data == null ? undefined : toVerseRef(questionDoc.data.verseRef);
     if (hasActiveChapterChanged && this.isAudioPlaying()) {
       this._scriptureAudioPlayer?.stop();
     }
