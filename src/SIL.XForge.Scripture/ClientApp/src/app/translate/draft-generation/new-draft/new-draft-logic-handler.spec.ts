@@ -3,8 +3,9 @@ import { Canon } from '@sillsdev/scripture';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { ProjectScriptureRange } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
 import { BehaviorSubject, filter, firstValueFrom, of } from 'rxjs';
-import { instance, mock, resetCalls, verify, when } from 'ts-mockito';
+import { anything, instance, mock, resetCalls, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
+import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { SFProjectProfileDoc } from '../../../core/models/sf-project-profile-doc';
 import { SFProjectService } from '../../../core/sf-project.service';
 import { chapterCounts } from '../../../shared/progress-service/progress.service';
@@ -13,8 +14,6 @@ import { DraftSource, DraftSourcesAsArrays } from '../draft-source';
 import { DraftSourcesService } from '../draft-sources.service';
 import { DraftProgressService } from './draft-progress.service';
 import { ExcludedDraftingBook, NewDraftLogicHandler } from './new-draft-logic-handler';
-
-const mockDestroyRef = { onDestroy: () => () => {}, destroyed: false } as unknown as DestroyRef;
 
 function allBooksExcept(excludedBooks: string[]): string {
   return new VerboseScriptureRange(
@@ -952,6 +951,60 @@ describe('NewDraftLogicHandler', () => {
       expect(env.selectedDraftingScriptureRange).toBe('');
       expect(env.logicHandler.inputMode).toBe('draft_books');
     });
+
+    it('rethrows a progress fetch failure while online', async () => {
+      const env = new TestEnvironment(teamStartingToTranslateGenesis);
+      await env.waitForInit();
+      when(mockedDraftProgressService.getChaptersWithContent('draft-source-1-id')).thenReject(new Error('failed'));
+
+      await expectAsync(env.logicHandler.reload()).toBeRejectedWithError('failed');
+    });
+
+    it('waits until back online and retries when the progress fetch fails because the app went offline', async () => {
+      const env = new TestEnvironment({
+        ...teamStartingToTranslateGenesis,
+        draftingSourceBooksChapters: 'GEN1-50',
+        targetProjectBooksChapters: 'GEN1-5',
+        targetProjectBooksChaptersAfterReload: 'GEN1-10'
+      });
+      await env.waitForInit();
+      // Going offline while the fetch is in flight fails it (504 from the service worker in production).
+      when(mockedDraftProgressService.getChaptersWithContent('draft-source-1-id'))
+        .thenCall(() => {
+          env.online$.next(false);
+          return Promise.reject(new Error('504 Gateway Timeout'));
+        })
+        .thenResolve(new VerboseScriptureRange('GEN1-50'));
+
+      let settled = false;
+      const reload = env.logicHandler.reload().then(() => (settled = true));
+      await new Promise(resolve => setTimeout(resolve));
+      expect(settled).toBe(false);
+
+      env.online$.next(true);
+      await reload;
+
+      expect(env.availableTargetTrainingScriptureRange).toBe('GEN1-10');
+    });
+
+    it('does not retry if destroyed while waiting to be back online', async () => {
+      const env = new TestEnvironment(teamStartingToTranslateGenesis);
+      await env.waitForInit();
+      when(mockedDraftProgressService.getChaptersWithContent('draft-source-1-id')).thenCall(() => {
+        env.online$.next(false);
+        return Promise.reject(new Error('504 Gateway Timeout'));
+      });
+      void env.logicHandler.reload();
+      await new Promise(resolve => setTimeout(resolve));
+      resetCalls(mockedDraftProgressService);
+
+      env.destroy();
+      env.online$.next(true);
+      await new Promise(resolve => setTimeout(resolve));
+
+      verify(mockedDraftProgressService.getChaptersWithContent(anything())).never();
+      expect().nothing();
+    });
   });
 
   describe('selectTargetTrainingChapters', () => {
@@ -1093,6 +1146,7 @@ const mockedActivatedProjectService = mock(ActivatedProjectService);
 const mockedSFProjectService = mock(SFProjectService);
 const mockedDraftSourcesService = mock(DraftSourcesService);
 const mockedDraftProgressService = mock(DraftProgressService);
+const mockedOnlineStatusService = mock(OnlineStatusService);
 
 interface TestState {
   lastSelectedTranslationScriptureRanges: ProjectScriptureRange[] | undefined;
@@ -1139,6 +1193,18 @@ class TestEnvironment {
   draftSourcesService = instance(mockedDraftSourcesService);
   draftProgressService = instance(mockedDraftProgressService);
 
+  readonly online$ = new BehaviorSubject<boolean>(true);
+  onlineStatusService = instance(mockedOnlineStatusService);
+
+  private readonly destroyCallbacks: (() => void)[] = [];
+  readonly destroyRef = {
+    onDestroy: (callback: () => void) => {
+      this.destroyCallbacks.push(callback);
+      return () => {};
+    },
+    destroyed: false
+  } as unknown as DestroyRef;
+
   constructor(state: TestState, sources$?: BehaviorSubject<DraftSourcesAsArrays>) {
     const project = createTestProjectProfile({
       texts: (state.targetTextBooks ?? []).map(bookId => ({
@@ -1179,6 +1245,9 @@ class TestEnvironment {
     when(mockedActivatedProjectService.projectDoc).thenReturn({ data: project } as SFProjectProfileDoc);
     when(mockedActivatedProjectService.projectDoc$).thenReturn(of({ data: project } as SFProjectProfileDoc));
     when(mockedSFProjectService.getProfile(projectId)).thenResolve({ data: project } as SFProjectProfileDoc);
+
+    when(mockedOnlineStatusService.onlineStatus$).thenReturn(this.online$);
+    when(mockedOnlineStatusService.isOnline).thenCall(() => this.online$.value);
 
     when(mockedDraftSourcesService.getDraftProjectSources()).thenReturn(
       sources$ ??
@@ -1222,12 +1291,17 @@ class TestEnvironment {
       this.activatedProjectService,
       this.draftSourcesService,
       this.draftProgressService,
-      mockDestroyRef
+      this.onlineStatusService,
+      this.destroyRef
     );
   }
 
   async waitForInit(): Promise<void> {
     await firstValueFrom(this.logicHandler.status$.pipe(filter(status => status === 'input')));
+  }
+
+  destroy(): void {
+    for (const callback of this.destroyCallbacks) callback();
   }
 
   async waitForAbort(): Promise<void> {
