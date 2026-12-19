@@ -519,15 +519,66 @@ describe('CheckingComponent', () => {
       env.waitForSliderUpdate();
     }));
 
-    it('ignores remote removal of a book or chapter that is not displayed', fakeAsync(() => {
+    it('only updates the book and chapter lists when a book or chapter that is not displayed is removed', fakeAsync(() => {
       const env = new TestEnvironment({ user: CHECKER_USER, projectBookRoute: 'JHN', projectChapterRoute: 1 });
       env.waitForSliderUpdate();
+      expect(env.component.books).toEqual([40, 43]);
+      expect(env.component.chapters).toEqual([1, 2]);
 
       env.updateProjectRemotely(op => op.remove(p => p.texts[0].chapters, 1));
       env.updateProjectRemotely(op => op.remove(p => p.texts, 1));
       verify(mockedDialogService.message(anything())).never();
       expect(env.component.book).toEqual(43);
+      expect(env.component.books).toEqual([43]);
+      expect(env.component.chapters).toEqual([1]);
       env.waitForSliderUpdate();
+    }));
+
+    it('opens a routed book that the offline copy of the project does not have yet but the server does', fakeAsync(() => {
+      // The server's copy has GEN, which a sync added while the user was away
+      spyOn(SFProjectDoc.prototype, 'onlineFetch').and.callFake(async function (this: SFProjectDoc) {
+        await this.submitJson0Op(
+          op =>
+            op.add(p => p.texts, {
+              bookNum: 1,
+              hasSource: false,
+              chapters: [{ number: 1, lastVerse: 31, isValid: true, permissions: {} }],
+              permissions: {}
+            }),
+          false
+        );
+      });
+      const env = new TestEnvironment({ user: CHECKER_USER, projectBookRoute: 'GEN', projectChapterRoute: 1 });
+      env.waitForSliderUpdate();
+
+      verify(mockedDialogService.message(anything())).never();
+      expect(env.component.book).toEqual(1);
+      expect(env.component.chapter).toEqual(1);
+      expect(env.component.books).toEqual([1, 40, 43]);
+    }));
+
+    it('does not say a routed book was deleted while offline', fakeAsync(() => {
+      const onlineFetch = spyOn(SFProjectDoc.prototype, 'onlineFetch').and.callThrough();
+      const env = new TestEnvironment({
+        user: CHECKER_USER,
+        projectBookRoute: 'GEN',
+        projectChapterRoute: 1,
+        hasConnection: false
+      });
+      env.waitForSliderUpdate();
+
+      verify(mockedDialogService.message(anything())).never();
+      expect(onlineFetch).not.toHaveBeenCalled();
+      expect(env.component.book).toEqual(1);
+    }));
+
+    it('leaves the page without a message when the route names a book ID that does not exist', fakeAsync(() => {
+      const env = new TestEnvironment({ user: CHECKER_USER, projectBookRoute: 'XYZ', projectChapterRoute: 1 });
+      env.waitForSliderUpdate();
+
+      verify(mockedDialogService.message(anything())).never();
+      expect(env.location.path()).toEqual('/projects/project01/checking');
+      expect(env.component.book).toBeUndefined();
     }));
 
     [
