@@ -51,13 +51,11 @@
     }
   </div>
 
-  @if (canCreateQuestion && showFeedbackNotice) {
+  @if (showFeedbackNotice) {
     <app-user-feedback
       class="feedback-notice"
       [source]="feedbackSourcePage"
       [requireReferenceProject]="true"
-      (submitted)="onFeedbackSubmitted()"
-      (dismissed)="onFeedbackNoticeDismissed()"
     ></app-user-feedback>
   }
 
