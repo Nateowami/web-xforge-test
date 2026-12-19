@@ -2670,10 +2670,16 @@ public class ParatextServiceTests
             Start = rti.contextBefore.Length,
             Length = rti.selectedText.Length,
         };
-        // SF last had thread5 at the location it was reattached to
+        // SF's anchor for thread5 covers the comment's original selection, so only the changed reattachment
+        // stops it from being kept
+        TextAnchor sfAnchor5 = new TextAnchor
+        {
+            Start = env.ContextBefore.Length - 1,
+            Length = "Text selected thread5".Length + 2,
+        };
         await noteThreadDocs
             .Single(t => t.Data.DataId == "dataId5")
-            .SubmitJson0OpAsync(op => op.Set(t => t.Position, reattachedAnchor));
+            .SubmitJson0OpAsync(op => op.Set(t => t.Position, sfAnchor5));
         Dictionary<int, ChapterDelta> chapterDeltas = env.GetChapterDeltasByBook(1, env.ContextBefore, "Text selected");
         Dictionary<int, Delta> sfChapterDeltasBeforeSync = chapterDeltas.ToDictionary(
             kvp => kvp.Key,
