@@ -3096,6 +3096,52 @@ public class SFProjectServiceTests
     }
 
     [Test]
+    public async Task DeleteProjectAsync_BecameSourceDuringDeletion()
+    {
+        var env = new TestEnvironment();
+        var source = new TranslateSource { ProjectRef = Project01, ParatextId = "paratext_" + Project01 };
+        var otherSource = new TranslateSource { ProjectRef = SourceOnly, ParatextId = "pt_source_no_suggestions" };
+
+        // Another admin makes Project01 a source of Project02 after the source check has run
+        env.EventMetricService.SaveEventMetricAsync(
+                Project01,
+                User01,
+                nameof(SFProjectService.DeleteProjectAsync),
+                EventScope.Settings,
+                Arg.Any<Dictionary<string, object>>(),
+                Arg.Any<object?>(),
+                Arg.Any<TimeSpan?>(),
+                Arg.Any<Exception?>()
+            )
+            .Returns(async _ =>
+                await env
+                    .RealtimeService.GetRepository<SFProject>()
+                    .UpdateAsync(
+                        Project02,
+                        u =>
+                        {
+                            u.Set(p => p.TranslateConfig.Source, source);
+                            u.Set(p => p.TranslateConfig.DraftConfig.DraftingSources, [source]);
+                            u.Set(p => p.TranslateConfig.DraftConfig.TrainingSources, [otherSource, source]);
+                        }
+                    )
+            );
+
+        // SUT
+        await env.Service.DeleteProjectAsync(User01, Project01);
+
+        Assert.That(env.ContainsProject(Project01), Is.False);
+        SFProject project02 = env.GetProject(Project02);
+        Assert.That(project02.TranslateConfig.Source, Is.Null);
+        Assert.That(project02.TranslateConfig.DraftConfig.DraftingSources, Is.Empty);
+        Assert.That(
+            project02.TranslateConfig.DraftConfig.TrainingSources.Select(s => s.ProjectRef),
+            Is.EqualTo([SourceOnly])
+        );
+        Assert.That(env.GetProject(Project03).TranslateConfig.Source?.ProjectRef, Is.EqualTo(SourceOnly));
+    }
+
+    [Test]
     public async Task DeleteProjectAsync_SyncRunning()
     {
         var env = new TestEnvironment();
