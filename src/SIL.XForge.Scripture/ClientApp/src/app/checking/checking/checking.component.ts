@@ -21,7 +21,7 @@ import { ActivatedRoute, NavigationBehaviorOptions, Router } from '@angular/rout
 import { TranslocoModule } from '@ngneat/transloco';
 import { Canon, VerseRef } from '@sillsdev/scripture';
 import { AngularSplitModule, SplitComponent } from 'angular-split';
-import { cloneDeep, debounce } from 'lodash-es';
+import { cloneDeep, debounce, isEqual } from 'lodash-es';
 import { Operation } from 'realtime-server/lib/esm/common/models/project-rights';
 import { Answer, AnswerStatus } from 'realtime-server/lib/esm/scriptureforge/models/answer';
 import { AudioTiming } from 'realtime-server/lib/esm/scriptureforge/models/audio-timing';
@@ -201,6 +201,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
   private projectRemoteChangesSub?: Subscription;
   private questionsRemoteChangesSub?: Subscription;
   private textDeletedSub?: Subscription;
+  private textsChangedSub?: Subscription;
   private text?: TextInfo;
   private _scriptureAudioPlayer?: CheckingScriptureAudioPlayerComponent;
   private _showScriptureAudioPlayer: boolean = false;
@@ -570,7 +571,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
               throw new Error('Project has no texts');
             }
 
-            this.books = this.projectDoc.data.texts.map(t => t.bookNum).sort((a, b) => a - b) ?? [];
+            this.books = this.getProjectBooks();
             this.initQuestionFilters();
 
             this.projectUserConfigDoc = await this.projectService.getUserConfig(
@@ -615,6 +616,12 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
               .pipe(quietTakeUntilDestroyed(this.destroyRef))
               .subscribe(() => this.onRemovedFromProject());
 
+            // A sync can add or remove books and chapters, so keep the book and chapter chooser's lists current
+            this.textsChangedSub?.unsubscribe();
+            this.textsChangedSub = this.projectDoc.changes$
+              .pipe(quietTakeUntilDestroyed(this.destroyRef))
+              .subscribe(() => this.updateBooksAndChapters());
+
             // A sync that deletes the displayed book or chapter removes it from the project's texts
             this.textDeletedSub?.unsubscribe();
             this.textDeletedSub = this.projectDoc.changes$
@@ -630,8 +637,20 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
 
           // The route can name a book or chapter that a sync has since removed, such as from a bookmark or refresh
           if (routeBookNum != null && !this.projectHasText(routeBookNum, routeChapterNum)) {
-            this.onTextDeleted(routeProjectId);
-            return;
+            // Canon.bookIdToNumber() returns 0 for an ID that is not a book, so it can't have been deleted
+            if (routeBookNum === 0) {
+              void this.router.navigateByUrl(`/projects/${routeProjectId}/checking`, { replaceUrl: true });
+              return;
+            }
+            // The project's offline copy can be older than the server's, such as when a sync added the book while
+            // the user was away, so only say it was deleted once the server agrees. Offline, load the page as usual.
+            if (this.onlineStatusService.isOnline) {
+              await this.projectDoc!.onlineFetch();
+              if (!this.projectHasText(routeBookNum, routeChapterNum)) {
+                this.onTextDeleted(routeProjectId);
+                return;
+              }
+            }
           }
 
           // If book/chapter is specified in route, use routed book/chapter even if it contains no questions
@@ -1570,6 +1589,25 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
       ]);
     }, changeUpdateDelayMs);
     this.changeDetector.markForCheck();
+  }
+
+  private getProjectBooks(): number[] {
+    return this.projectDoc?.data?.texts.map(t => t.bookNum).sort((a, b) => a - b) ?? [];
+  }
+
+  private updateBooksAndChapters(): void {
+    const books: number[] = this.getProjectBooks();
+    // Only replace the lists when they change, as the project doc changes for many other reasons
+    if (!isEqual(books, this.books)) {
+      this.books = books;
+      this.changeDetector.markForCheck();
+    }
+    this.text = this.projectDoc?.data?.texts.find(t => t.bookNum === this.book);
+    const chapters: number[] = this.text?.chapters.map(c => c.number) ?? [];
+    if (!isEqual(chapters, this.chapters)) {
+      this.chapters = chapters;
+      this.changeDetector.markForCheck();
+    }
   }
 
   private projectHasText(bookNum: number, chapterNum: number | undefined): boolean {
