@@ -574,6 +574,10 @@ public class ParatextSyncRunner : IParatextSyncRunner
         IReadOnlyCollection<IDocument<Question>> questionDocs = await _conn.GetAndFetchDocsAsync<Question>(questionIds);
 
         ParatextSettings? settings = _paratextService.GetParatextSettings(_userSecret, paratextId);
+        // Resolve the checking note tag once, before the answers are exported book by book below
+        if (settings != null && !_paratextService.IsResource(paratextId))
+            await UpdateCheckingNoteTag(paratextId, questionDocs);
+
         double i = 0.0;
         foreach (TextInfo text in _projectDoc.Data.Texts)
         {
@@ -1351,20 +1355,6 @@ public class ParatextSyncRunner : IParatextSyncRunner
         else
             oldNotesElem = new XElement("notes", new XAttribute("version", "1.1"));
 
-        if (
-            _projectDoc.Data.CheckingConfig.NoteTagId == null
-            && _projectDoc.Data.CheckingConfig.AnswerExportMethod != CheckingAnswerExport.None
-        )
-        {
-            bool hasExportableAnswers =
-                (
-                    _projectDoc.Data.CheckingConfig.AnswerExportMethod == CheckingAnswerExport.All
-                    && questionDocs.Any(q => q.Data.Answers.Count > 0)
-                ) || questionDocs.Any(q => q.Data.Answers.Any(a => a.Status == AnswerStatus.Exportable));
-            if (hasExportableAnswers)
-                await UpdateCheckingNoteTag(_projectDoc.Data.ParatextId);
-        }
-
         XElement notesElem = await _notesMapper.GetNotesChangelistAsync(
             oldNotesElem,
             questionDocs,
@@ -1712,35 +1702,38 @@ public class ParatextSyncRunner : IParatextSyncRunner
         }
     }
 
-    private async Task UpdateCheckingNoteTag(string targetParatextId)
+    /// <summary>
+    /// Finds or creates the checking note tag in Paratext, if there are answers to export.
+    /// </summary>
+    /// <remarks>
+    /// This runs on every sync, not just the first, because the tag can be lost after it is created. If a Paratext user
+    /// adds a tag with the same ID before the send/receive that first sends SF's tag, the Paratext tag replaces it.
+    /// The next sync then finds no checking tag, creates it again, and stores its new ID.
+    /// </remarks>
+    private async Task UpdateCheckingNoteTag(
+        string targetParatextId,
+        IReadOnlyCollection<IDocument<Question>> questionDocs
+    )
     {
-        int noteTagId = _projectDoc.Data.CheckingConfig.NoteTagId ?? NoteTag.notSetId;
-        if (noteTagId != NoteTag.notSetId)
+        string answerExportMethod = _projectDoc.Data.CheckingConfig.AnswerExportMethod;
+        if (!CheckingEnabled || answerExportMethod == CheckingAnswerExport.None)
             return;
-        var newNoteTag = new NoteTag
+        bool hasExportableAnswers =
+            (answerExportMethod == CheckingAnswerExport.All && questionDocs.Any(q => q.Data.Answers.Count > 0))
+            || questionDocs.Any(q => q.Data.Answers.Any(a => a.Status == AnswerStatus.Exportable));
+        if (!hasExportableAnswers)
+            return;
+
+        var checkingNoteTag = new NoteTag
         {
             TagId = NoteTag.notSetId,
             Icon = NoteTag.checkingTagIcon,
             Name = NoteTag.checkingTagName,
         };
-        noteTagId = _paratextService.UpdateCommentTag(_userSecret, targetParatextId, newNoteTag);
-        await _projectDoc.SubmitJson0OpAsync(op => op.Set(p => p.CheckingConfig.NoteTagId, noteTagId));
+        int noteTagId = _paratextService.UpdateCommentTag(_userSecret, targetParatextId, checkingNoteTag);
+        if (noteTagId != _projectDoc.Data.CheckingConfig.NoteTagId)
+            await _projectDoc.SubmitJson0OpAsync(op => op.Set(p => p.CheckingConfig.NoteTagId, noteTagId));
     }
-
-    /// <summary>
-    /// Gets the ID of the tag that <see cref="IParatextService.UpdateCommentTag"/> would use for the checking tag.
-    /// </summary>
-    /// <remarks>
-    /// This follows ParatextData's <c>CommentTags.FindMatchingTag</c>: the first tag with the same name, or if there is
-    /// none, the first tag with the same icon. Its built-in spelling, biblical term and conflict tags are left out, as
-    /// they cannot match. Returns <c>null</c> if no tag matches, in which case a new tag would be created.
-    /// </remarks>
-    private static int? FindCheckingNoteTagId(IEnumerable<NoteTag> noteTags) =>
-        (
-            noteTags.FirstOrDefault(t =>
-                string.Equals(t.Name, NoteTag.checkingTagName, StringComparison.OrdinalIgnoreCase)
-            ) ?? noteTags.FirstOrDefault(t => t.Icon == NoteTag.checkingTagIcon)
-        )?.TagId;
 
     /// <summary>
     /// Archives all real-time question docs in the database for a book.
@@ -1930,20 +1923,7 @@ public class ParatextSyncRunner : IParatextSyncRunner
                 op.Set(pd => pd.DefaultFont, settings.DefaultFont);
                 op.Set(pd => pd.DefaultFontSize, settings.DefaultFontSize);
                 if (settings.NoteTags != null)
-                {
                     op.Set(pd => pd.NoteTags, settings.NoteTags, _noteTagListEqualityComparer);
-                    // If SF and Paratext created a note tag with the same ID, the Paratext tag replaced
-                    // SF's tag during send/receive. Clear the ID so the next sync creates the checking tag
-                    // again and re-tags the exported answers. Until that sync, the answers exported in this
-                    // sync stay under the Paratext user's tag.
-                    if (
-                        _projectDoc.Data.CheckingConfig.NoteTagId is int checkingNoteTagId
-                        && FindCheckingNoteTagId(settings.NoteTags) != checkingNoteTagId
-                    )
-                    {
-                        op.Unset(pd => pd.CheckingConfig.NoteTagId);
-                    }
-                }
                 if (settings.LanguageRegion != null)
                     op.Set(pd => pd.WritingSystem.Region, settings.LanguageRegion);
                 if (settings.LanguageScript != null)
