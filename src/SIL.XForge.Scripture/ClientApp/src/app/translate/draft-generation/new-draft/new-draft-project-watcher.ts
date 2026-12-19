@@ -17,11 +17,12 @@ export type NewDraftLeaveReason = 'project_syncing' | 'draft_started';
  * Watches the projects involved in a new draft for remote changes that end the draft wizard, and reports them on
  * `leave$`.
  *
- * - The target project being marked as drafting (`draftInProgress` turning on) is reported from the start.
+ * - The target project's `draftInProgress` flag changing from false to true is reported as a draft start from the
+ *   beginning. A flag already true is not: the wizard can only be entered with no build running, so it is stale. The
+ *   backend clears a stale flag before it marks a new draft in progress, so every draft start still flips it.
  * - A project starting to sync is only reported once {@link armSyncWatch} is called. A project that is already syncing
  *   then is the baseline, not a start.
- * - Starting a draft marks the target as drafting and then syncs the projects, so a sync that starts while the target
- *   is marked as drafting is reported as a draft start. This also catches a draft start when the flag was already on.
+ * - A draft start is final: `leave$` completes after it, so the sync that starting a draft causes is not reported.
  */
 export class NewDraftProjectWatcher {
   private readonly leaveReasons$ = new Subject<NewDraftLeaveReason>();
@@ -29,6 +30,7 @@ export class NewDraftProjectWatcher {
 
   private syncWatchArmed = false;
   private wasDraftInProgress: boolean;
+  private draftStarted = false;
 
   constructor(
     private readonly targetDoc: SFProjectProfileDoc,
@@ -64,17 +66,22 @@ export class NewDraftProjectWatcher {
   private watch(projectDoc: SFProjectProfileDoc, isTarget: boolean): void {
     let wasSyncing = projectDoc.data != null && isSFProjectSyncing(projectDoc.data);
     projectDoc.remoteChanges$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(() => {
-      if (projectDoc.data == null) return;
+      if (projectDoc.data == null || this.draftStarted) return;
       const syncing = isSFProjectSyncing(projectDoc.data);
       const syncStarted = this.syncWatchArmed && syncing && !wasSyncing;
       wasSyncing = syncing;
 
-      const draftInProgress = this.isDraftInProgress();
-      const draftMarkedInProgress = isTarget && draftInProgress && !this.wasDraftInProgress;
-      if (isTarget) this.wasDraftInProgress = draftInProgress;
-
-      if (draftMarkedInProgress || (syncStarted && draftInProgress)) this.leaveReasons$.next('draft_started');
-      else if (syncStarted) this.leaveReasons$.next('project_syncing');
+      if (isTarget) {
+        const draftInProgress = this.isDraftInProgress();
+        this.draftStarted = draftInProgress && !this.wasDraftInProgress;
+        this.wasDraftInProgress = draftInProgress;
+        if (this.draftStarted) {
+          this.leaveReasons$.next('draft_started');
+          this.leaveReasons$.complete();
+          return;
+        }
+      }
+      if (syncStarted) this.leaveReasons$.next('project_syncing');
     });
   }
 
