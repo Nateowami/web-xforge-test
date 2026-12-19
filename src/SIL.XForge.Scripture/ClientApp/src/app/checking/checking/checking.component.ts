@@ -53,7 +53,7 @@ import { SFProjectProfileDoc } from '../../core/models/sf-project-profile-doc';
 import { SF_DEFAULT_SHARE_ROLE } from '../../core/models/sf-project-role-info';
 import { SFProjectUserConfigDoc } from '../../core/models/sf-project-user-config-doc';
 import { TextAudioDoc } from '../../core/models/text-audio-doc';
-import { TextDoc, TextDocId } from '../../core/models/text-doc';
+import { TextDocId } from '../../core/models/text-doc';
 import { TextsByBookId } from '../../core/models/texts-by-book-id';
 import { PermissionsService } from '../../core/permissions.service';
 import { SFProjectService } from '../../core/sf-project.service';
@@ -200,7 +200,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
   private audioChangedSub?: Subscription;
   private projectRemoteChangesSub?: Subscription;
   private questionsRemoteChangesSub?: Subscription;
-  private textDeleteSub?: Subscription;
+  private textDeletedSub?: Subscription;
   private text?: TextInfo;
   private _scriptureAudioPlayer?: CheckingScriptureAudioPlayerComponent;
   private _showScriptureAudioPlayer: boolean = false;
@@ -614,6 +614,16 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
             this.projectDeleteSub = this.projectDoc.delete$
               .pipe(quietTakeUntilDestroyed(this.destroyRef))
               .subscribe(() => this.onRemovedFromProject());
+
+            // A sync that deletes the displayed book or chapter removes it from the project's texts
+            this.textDeletedSub?.unsubscribe();
+            this.textDeletedSub = this.projectDoc.changes$
+              .pipe(
+                filter(() => this.book != null && !this.projectHasText(this.book, this.chapter)),
+                take(1),
+                quietTakeUntilDestroyed(this.destroyRef)
+              )
+              .subscribe(() => this.onTextDeleted(routeProjectId));
           }
 
           this.activeQuestionScope = routeScope;
@@ -632,7 +642,6 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
               bookNum: this.book,
               chapterNum: this.chapter
             };
-            void this.subscribeToTextDeletion();
           } else {
             this.defaultQuestionsQuery = await this.checkingQuestionsService.queryAdjacentQuestion(
               this.projectDoc!.id,
@@ -1563,33 +1572,12 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
     this.changeDetector.markForCheck();
   }
 
-  /** Tells the user, and leaves the page, if the displayed chapter is deleted, such as by a Paratext sync. */
-  private async subscribeToTextDeletion(): Promise<void> {
-    this.textDeleteSub?.unsubscribe();
-    const textDocId: TextDocId | undefined = this.textDocId;
-    if (textDocId == null || !this.permissions.canAccessText(textDocId, this.projectDoc?.data)) return;
-
-    const textDoc: TextDoc = await this.projectService.getText(textDocId);
-    // The user may have moved to another chapter while the text was loading
-    if (textDocId !== this.textDocId) return;
-
-    // If the text was deleted before it loaded, such as while a stale cached project still listed it, delete$ will
-    // not emit, but the doc is left unloaded
-    if (!textDoc.isLoaded) {
-      this.onTextDeleted(textDocId.projectId);
-      return;
-    }
-
-    this.textDeleteSub = textDoc.delete$
-      .pipe(quietTakeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.onTextDeleted(textDocId.projectId));
-  }
-
   private projectHasText(bookNum: number, chapterNum: number | undefined): boolean {
     const text: TextInfo | undefined = this.projectDoc?.data?.texts.find(t => t.bookNum === bookNum);
     return text != null && (chapterNum == null || text.chapters.some(c => c.number === chapterNum));
   }
 
+  /** Tells the user the displayed book or chapter no longer exists, then leaves the page. */
   private onTextDeleted(projectId: string): void {
     void this.dialogService.message('editor.text_has_been_deleted').then(() => {
       void this.router.navigateByUrl(`/projects/${projectId}/checking`, { replaceUrl: true });
