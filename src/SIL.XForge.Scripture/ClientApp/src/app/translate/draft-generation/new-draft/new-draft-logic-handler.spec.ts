@@ -1,4 +1,5 @@
 import { DestroyRef } from '@angular/core';
+import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { Canon } from '@sillsdev/scripture';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { DraftingEngine, ProjectScriptureRange } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
@@ -15,7 +16,11 @@ import { DraftSourcesService } from '../draft-sources.service';
 import { SelectableDraftingEngine } from '../drafting-engine/drafting-engine';
 import { DraftingEngineService } from '../drafting-engine/drafting-engine.service';
 import { DraftProgressService } from './draft-progress.service';
-import { ExcludedDraftingBook, NewDraftLogicHandler } from './new-draft-logic-handler';
+import {
+  ExcludedDraftingBook,
+  NewDraftLogicHandler,
+  RELOAD_CONNECTIVITY_RETRY_DELAY_MS
+} from './new-draft-logic-handler';
 
 function allBooksExcept(excludedBooks: string[]): string {
   return new VerboseScriptureRange(
@@ -1006,6 +1011,33 @@ describe('NewDraftLogicHandler', () => {
       expect(env.availableTargetTrainingScriptureRange).toBe('GEN1-10');
     });
 
+    it('retries after a delay when the fetch fails before the app notices the connection is gone', fakeAsync(() => {
+      const env = new TestEnvironment({
+        ...teamStartingToTranslateGenesis,
+        draftingSourceBooksChapters: 'GEN1-50',
+        targetProjectBooksChapters: 'GEN1-5',
+        targetProjectBooksChaptersAfterReload: 'GEN1-10'
+      });
+      flushMicrotasks();
+      // The app still reports itself online, but the server is unreachable, so the ping fails too.
+      when(mockedOnlineStatusService.checkOnline()).thenResolve(false);
+      when(mockedDraftProgressService.getChaptersWithContent('draft-source-1-id'))
+        .thenReject(new Error('504 Gateway Timeout'))
+        .thenResolve(new VerboseScriptureRange('GEN1-50'));
+
+      let settled = false;
+      env.logicHandler.reload().then(
+        () => (settled = true),
+        () => fail('reload should not reject on a connectivity failure')
+      );
+      tick(RELOAD_CONNECTIVITY_RETRY_DELAY_MS - 1);
+      expect(settled).toBe(false);
+
+      tick(1);
+      expect(settled).toBe(true);
+      expect(env.availableTargetTrainingScriptureRange).toBe('GEN1-10');
+    }));
+
     it('does not retry if destroyed while waiting to be back online', async () => {
       const env = new TestEnvironment(teamStartingToTranslateGenesis);
       await env.waitForInit();
@@ -1315,6 +1347,7 @@ class TestEnvironment {
     );
     when(mockedOnlineStatusService.onlineStatus$).thenReturn(this.online$);
     when(mockedOnlineStatusService.isOnline).thenCall(() => this.online$.value);
+    when(mockedOnlineStatusService.checkOnline()).thenCall(async () => this.online$.value);
 
     when(mockedDraftSourcesService.getDraftProjectSources()).thenReturn(
       sources$ ??
