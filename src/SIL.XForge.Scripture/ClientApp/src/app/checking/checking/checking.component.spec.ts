@@ -2935,6 +2935,9 @@ describe('CheckingComponent', () => {
       env.fixture.detectChanges();
       expect(env.isSegmentHighlighted(1, 1)).toBe(false);
       expect(env.isSegmentHighlighted(1, 5)).toBe(true);
+      const questionCountBefore: number = env.questions.length;
+      const activeQuestionId: string | undefined = env.component.questionsList!.activeQuestionDoc?.id;
+      expect(activeQuestionId).toBeDefined();
 
       const dateNow = new Date();
       env.insertQuestion({
@@ -2953,6 +2956,10 @@ describe('CheckingComponent', () => {
       tick();
       env.fixture.detectChanges();
 
+      // The remote insert must have refreshed the list and kept the same question active, which is what re-sends
+      // the active question's verse to the scripture panel.
+      expect(env.questions.length).toEqual(questionCountBefore + 1);
+      expect(env.component.questionsList!.activeQuestionDoc?.id).toBe(activeQuestionId);
       expect(env.component.isAudioPlaying()).toBe(true);
       expect(env.isSegmentHighlighted(1, 1)).toBe(false);
       expect(env.isSegmentHighlighted(1, 2)).toBe(false);
