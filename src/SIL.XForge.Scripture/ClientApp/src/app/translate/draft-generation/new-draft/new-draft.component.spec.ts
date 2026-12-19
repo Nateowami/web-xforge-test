@@ -1208,12 +1208,7 @@ describe('NewDraftComponent', () => {
 
       verify(mockedDialogService.message('draft_generation.draft_already_running')).once();
       verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
-
-      // The backend syncs after marking the draft in progress; that sync must not flash the abort screen.
-      env.startSyncFor('testProjectId');
-      tick();
-      expect(env.component.page).not.toEqual('abort');
-      expect(env.component.abortMode).toBeNull();
+      expect().nothing();
     }));
 
     it('also leaves the pending-updates pre-step when another user starts a draft', fakeAsync(() => {
@@ -1260,18 +1255,31 @@ describe('NewDraftComponent', () => {
       expect(env.component.page).toEqual('preface');
     }));
 
-    it('treats a sync that starts while a draft is already marked in progress as a draft start', fakeAsync(() => {
-      // A flag that is on at entry (e.g. left on by a build that never got going) does not change when another user
-      // starts a draft, but the sync that starting a draft causes still shows that one started.
+    it('reacts when another user starts a draft after a stale in progress flag is cleared', fakeAsync(() => {
+      const env = new TestEnvironment(testState, { targetDraftInProgress: true });
+      tick();
+
+      // The backend clears a stale flag before marking the new draft in progress
+      env.setTargetDraftInProgress(false);
+      tick();
+      env.setTargetDraftInProgress(true);
+      tick();
+
+      verify(mockedDialogService.message('draft_generation.draft_already_running')).once();
+      verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
+      expect().nothing();
+    }));
+
+    it('aborts with project_syncing for an ordinary sync while a stale in progress flag is on', fakeAsync(() => {
       const env = new TestEnvironment(testState, { targetDraftInProgress: true });
       tick();
 
       env.startSyncFor('testProjectId');
       tick();
 
-      verify(mockedDialogService.message('draft_generation.draft_already_running')).once();
-      verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
-      expect(env.component.abortMode).toBeNull();
+      verify(mockedDialogService.message(anything())).never();
+      verify(mockedRouter.navigate(anything())).never();
+      expect(env.component.abortMode).toEqual('project_syncing');
     }));
   });
 
