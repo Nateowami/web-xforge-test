@@ -6,6 +6,7 @@ import { ActivatedProjectService } from 'xforge-common/activated-project.service
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { UserService } from 'xforge-common/user.service';
 import { SFProjectService } from '../../core/sf-project.service';
+import { getExistingChapterNum } from '../../shared/utils';
 import { ResumeBaseService } from './resume-base.service';
 
 /**
@@ -49,10 +50,7 @@ export class ResumeTranslateService extends ResumeBaseService {
         let chapterNum: number;
         if (doesLastSelectedBookExist) {
           bookNum = selectedBookNum;
-          const selectedBookInfo = project?.texts.find(t => t.bookNum === selectedBookNum);
-          const selectedChapterExists =
-            selectedChapterNum != null && selectedBookInfo?.chapters.find(c => c.number === selectedChapterNum) != null;
-          chapterNum = selectedChapterExists ? selectedChapterNum : (selectedBookInfo?.chapters[0]?.number ?? 1);
+          chapterNum = getExistingChapterNum(project, selectedBookNum, selectedChapterNum) ?? 1;
         } else {
           const bookInfo = project?.texts.slice().sort((a, b) => a.bookNum - b.bookNum)[0];
           bookNum = bookInfo?.bookNum ?? Canon.firstBook;
