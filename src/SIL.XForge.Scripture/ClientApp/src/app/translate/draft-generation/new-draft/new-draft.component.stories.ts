@@ -381,6 +381,16 @@ export const Loading: Story = {
   args: { neverLoad: true },
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.loading-indicator')).not.toBeNull());
+    expect(canvasElement.querySelector('.offline-text')).toBeNull();
+  }
+};
+
+/** Loading while offline, e.g. waiting to reconnect to reload progress after syncing before drafting. */
+export const LoadingOffline: Story = {
+  args: { neverLoad: true, online: false },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.loading-indicator')).not.toBeNull());
+    expect(canvasElement.querySelector('.offline-text')?.textContent).toContain('not available offline');
   }
 };
 
