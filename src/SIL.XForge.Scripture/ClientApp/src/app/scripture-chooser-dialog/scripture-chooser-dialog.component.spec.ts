@@ -1,12 +1,13 @@
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { DebugElement, ErrorHandler } from '@angular/core';
+import { DebugElement } from '@angular/core';
 import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { MatDialog, MatDialogConfig, MatDialogRef } from '@angular/material/dialog';
 import { By } from '@angular/platform-browser';
 import { Canon, VerseRef } from '@sillsdev/scripture';
 import { TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { anything, deepEqual, mock, resetCalls, verify, when } from 'ts-mockito';
+import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { ChildViewContainerComponent, configureTestingModule, getTestTranslocoModule } from 'xforge-common/test-utils';
 import { TextDoc, TextDocId } from '../core/models/text-doc';
 import { TextsByBookId } from '../core/models/texts-by-book-id';
@@ -14,7 +15,7 @@ import { SFProjectService } from '../core/sf-project.service';
 import { ScriptureChooserDialogComponent, ScriptureChooserDialogData } from './scripture-chooser-dialog.component';
 
 const mockedProjectService = mock(SFProjectService);
-const mockedErrorHandler = mock(ErrorHandler);
+const mockedErrorReportingService = mock(ErrorReportingService);
 
 describe('ScriptureChooserDialog', () => {
   configureTestingModule(() => ({
@@ -23,7 +24,7 @@ describe('ScriptureChooserDialog', () => {
       provideHttpClient(withInterceptorsFromDi()),
       provideHttpClientTesting(),
       { provide: SFProjectService, useMock: mockedProjectService },
-      { provide: ErrorHandler, useMock: mockedErrorHandler }
+      { provide: ErrorReportingService, useMock: mockedErrorReportingService }
     ]
   }));
 
@@ -258,9 +259,25 @@ describe('ScriptureChooserDialog', () => {
     env.clickWithoutWaiting(env.chapter3);
 
     expect(env.versePaneButtons.length).toEqual(0);
+    expect(env.versesLoadingBar).not.toBeNull();
     tick(1500);
     env.fixture.detectChanges();
     expect(env.versePaneButtons.length).toEqual(21);
+    expect(env.versesLoadingBar).toBeNull();
+  }));
+
+  it('shows a loading bar in the end verse pane until the chapter text loads', fakeAsync(() => {
+    env = new TestEnvironment({
+      projectId: 'project01',
+      verseNumbersInText: TestEnvironment.versesWithout(36, 11),
+      rangeStart: new VerseRef('ROM', '11', '9')
+    });
+    expect(env.versesLoadingBar).not.toBeNull();
+    flush();
+    env.fixture.detectChanges();
+
+    expect(env.versesLoadingBar).toBeNull();
+    expect(env.versePaneButtons.length).toEqual(27);
   }));
 
   it('reports a chapter text that fails to load and offers every verse', fakeAsync(() => {
@@ -271,7 +288,9 @@ describe('ScriptureChooserDialog', () => {
     env.click(env.chapter3);
     env.fixture.detectChanges();
 
-    verify(mockedErrorHandler.handleError(error)).once();
+    // Reported without the error dialog, since every verse is still offered
+    verify(mockedErrorReportingService.silentError(anything(), error)).once();
+    expect(env.versesLoadingBar).toBeNull();
     expect(env.versePaneButtons.length).toEqual(21);
   }));
 
@@ -531,7 +550,7 @@ describe('ScriptureChooserDialog', () => {
       textNeverLoads?: boolean;
     }) {
       resetCalls(mockedProjectService);
-      resetCalls(mockedErrorHandler);
+      resetCalls(mockedErrorReportingService);
       if (args?.textNeverLoads === true) {
         when(mockedProjectService.getText(anything())).thenReturn(new Promise<TextDoc>(() => {}));
       } else {
@@ -649,6 +668,10 @@ describe('ScriptureChooserDialog', () => {
       return this.fixture.debugElement
         .queryAll(By.css('#versePane .mat-mdc-dialog-content button, #rangeEndPane .mat-mdc-dialog-content button'))
         .map(button => button.nativeElement.innerText.trim());
+    }
+
+    get versesLoadingBar(): DebugElement | null {
+      return this.fixture.debugElement.query(By.css('.verses-loading'));
     }
 
     get backoutButton(): DebugElement {
