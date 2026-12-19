@@ -55,9 +55,10 @@ export interface QuestionDialogSaveRequest {
 export interface QuestionDialogComponentData extends QuestionDialogData {
   /**
    * Saves the question. The dialog stays open, showing that it is saving, until this resolves. It closes with the saved
-   * question, or stays open if this resolves to undefined, so the user can try again or cancel.
+   * question. If this resolves to 'close', the question can't be saved (the user may no longer edit questions), and the
+   * dialog closes without saving. If it resolves to undefined, the dialog stays open so the user can try again or cancel.
    */
-  saveQuestion: (request: QuestionDialogSaveRequest) => Promise<QuestionDoc | undefined>;
+  saveQuestion: (request: QuestionDialogSaveRequest) => Promise<QuestionDoc | 'close' | undefined>;
 }
 
 @Component({
@@ -236,14 +237,14 @@ export class QuestionDialogComponent implements OnInit {
       audio: this.textAndAudio.audioAttachment ?? {}
     };
     this.isSaving = true;
-    let questionDoc: QuestionDoc | undefined;
+    let saved: QuestionDoc | 'close' | undefined;
     try {
-      questionDoc = await this.data.saveQuestion(request);
+      saved = await this.data.saveQuestion(request);
     } finally {
       this.isSaving = false;
     }
-    if (questionDoc != null) {
-      this.dialogRef.close(questionDoc);
+    if (saved != null) {
+      this.dialogRef.close(saved);
     }
   }
 
