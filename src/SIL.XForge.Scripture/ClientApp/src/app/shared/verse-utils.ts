@@ -37,6 +37,36 @@ export function getVerseStrFromSegmentRef(segmentRef: string): string | undefine
   return undefined;
 }
 
+/**
+ * Gets the segments, from segment refs in text order, that fall within a given verse reference. The chapter of the
+ * segments is not checked. A segment is considered to be in the reference if (1) its ref is in the format verse_c_v or
+ * verse_c_v-w, and that ref overlaps the given verse reference, or (2) its ref is not in that format, but the first
+ * preceding segment with a ref in that format overlaps the given verse reference.
+ * For example, the result for MAT 1:1 can be as follows: [verse_1_1, verse_1_1/p_1, s_1]
+ */
+export function getSegmentsInVerses(segmentRefs: Iterable<string>, verseRef: VerseRef): string[] {
+  const segmentsInVerseRef: string[] = [];
+  const verses: VerseRef[] = verseRef.allVerses();
+  const startVerseNum: number = verses[0].verseNum;
+  const lastVerseNum: number = verses[verses.length - 1].verseNum;
+  let matchStartNum = 0;
+  let matchLastNum = 0;
+  for (const segment of segmentRefs) {
+    const verseStr: string | undefined = getVerseStrFromSegmentRef(segment);
+    if (verseStr != null) {
+      // update numbers for the new verse
+      const verseParts: string[] = verseStr.split('-');
+      matchStartNum = Number.parseInt(verseParts[0]);
+      matchLastNum = Number.parseInt(verseParts[verseParts.length - 1]);
+    }
+    // This includes a requested verse strictly inside a combined verse, e.g. verse 12 in segment verse_1_11-13
+    if (matchStartNum <= lastVerseNum && matchLastNum >= startVerseNum) {
+      segmentsInVerseRef.push(segment);
+    }
+  }
+  return segmentsInVerseRef;
+}
+
 export function verseSlug(verse: VerseRef): string {
   return 'verse_' + verse.chapterNum + '_' + (verse.verse == null ? verse.verseNum : verse.verse);
 }
