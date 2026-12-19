@@ -1260,19 +1260,18 @@ describe('NewDraftComponent', () => {
       expect(env.component.page).toEqual('preface');
     }));
 
-    it('reacts when another user starts a draft after a stale in progress flag is cleared', fakeAsync(() => {
+    it('treats a sync that starts while a draft is already marked in progress as a draft start', fakeAsync(() => {
+      // A flag that is on at entry (e.g. left on by a build that never got going) does not change when another user
+      // starts a draft, but the sync that starting a draft causes still shows that one started.
       const env = new TestEnvironment(testState, { targetDraftInProgress: true });
       tick();
 
-      // The backend clears a stale flag before marking the new draft in progress
-      env.setTargetDraftInProgress(false);
-      tick();
-      env.setTargetDraftInProgress(true);
+      env.startSyncFor('testProjectId');
       tick();
 
       verify(mockedDialogService.message('draft_generation.draft_already_running')).once();
       verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
-      expect().nothing();
+      expect(env.component.abortMode).toBeNull();
     }));
   });
 
