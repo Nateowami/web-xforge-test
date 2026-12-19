@@ -2918,7 +2918,6 @@ describe('CheckingComponent', () => {
       });
       env.selectQuestion(1);
 
-      env.component.toggleAudio();
       env.mockScriptureAudioAndPlay();
       env.fixture.detectChanges();
       expect(env.component.isAudioPlaying()).toBe(true);
