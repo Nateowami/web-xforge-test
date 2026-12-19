@@ -70,10 +70,10 @@ export abstract class ResumeBaseService {
         // For a route without a chapter (e.g. a book opened from the overview), the editor shows the last chapter
         // viewed in the book, or else the book's first chapter, but does not record it. Record it here, so that the
         // stored chapter belongs to the stored book.
-        const lastChapterNumInBook: number | undefined =
-          projectUserConfigDoc.data?.selectedBookNum === routeBookNum
-            ? projectUserConfigDoc.data.selectedChapterNum
-            : undefined;
+        const isSameBook: boolean = projectUserConfigDoc.data?.selectedBookNum === routeBookNum;
+        const lastChapterNumInBook: number | undefined = isSameBook
+          ? projectUserConfigDoc.data?.selectedChapterNum
+          : undefined;
         const chapterNum: number | undefined =
           routeChapterNum ??
           getExistingChapterNum(this.activatedProjectService.projectDoc?.data, routeBookNum, lastChapterNumInBook);
@@ -90,6 +90,9 @@ export abstract class ResumeBaseService {
           op.set(puc => puc.selectedBookNum!, routeBookNum);
           if (chapterNum != null) {
             op.set(puc => puc.selectedChapterNum!, chapterNum);
+          } else if (!isSameBook) {
+            // Don't leave the previous book's chapter stored against the new book
+            op.unset(puc => puc.selectedChapterNum!);
           }
         });
       }
