@@ -19,6 +19,7 @@ import { saveAs } from 'file-saver';
 import Papa from 'papaparse';
 import { Operation } from 'realtime-server/lib/esm/common/models/project-rights';
 import { SF_PROJECT_RIGHTS, SFProjectDomain } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-rights';
+import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { Chapter, TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { toVerseRef, VerseRefData } from 'realtime-server/lib/esm/scriptureforge/models/verse-ref-data';
 import { asyncScheduler, combineLatest, merge, Subscription } from 'rxjs';
@@ -84,7 +85,6 @@ export class CheckingOverviewComponent extends DataLoadingComponent implements O
   texts: TextInfo[] = [];
   projectId?: string;
   questionsLoaded: boolean = false;
-  showFeedbackNotice: boolean = false;
   readonly feedbackSourcePage = FeedbackSourcePage.CommunityCheckingPage;
 
   private questionDocs = new Map<string, QuestionDoc[]>();
@@ -94,6 +94,9 @@ export class CheckingOverviewComponent extends DataLoadingComponent implements O
   private questionsLoadedSub?: Subscription;
   private projectUserConfigDoc?: SFProjectUserConfigDoc;
   private questionsQuery?: RealtimeQuery<QuestionDoc>;
+  /** When the backend said to show the feedback notice, or undefined if it has not. */
+  private feedbackNoticeAllowedAt?: number;
+  private feedbackNoticeSub?: Subscription;
 
   constructor(
     private readonly destroyRef: DestroyRef,
@@ -244,7 +247,7 @@ export class CheckingOverviewComponent extends DataLoadingComponent implements O
         this.loadingFinished();
       }
 
-      this.showFeedbackNotice = false;
+      this.feedbackNoticeAllowedAt = undefined;
       if (this.canCreateQuestion) void this.loadShowFeedbackNotice(projectId);
 
       this.dataChangesSub?.unsubscribe();
@@ -291,18 +294,14 @@ export class CheckingOverviewComponent extends DataLoadingComponent implements O
     this.questionsQuery?.dispose();
   }
 
-  onFeedbackSubmitted(): void {
-    this.showFeedbackNotice = false;
-  }
-
-  async onFeedbackNoticeDismissed(): Promise<void> {
-    this.showFeedbackNotice = false;
-    const dismissedDates: { [source: string]: string } = {
-      ...this.projectUserConfigDoc?.data?.feedbackNoticeDismissedDates,
-      [this.feedbackSourcePage]: new Date().toJSON()
-    };
-    await this.projectUserConfigDoc?.submitJson0Op(op =>
-      op.set(puc => puc.feedbackNoticeDismissedDates, dismissedDates)
+  get showFeedbackNotice(): boolean {
+    const allowedAt: number | undefined = this.feedbackNoticeAllowedAt;
+    if (!this.canCreateQuestion || allowedAt == null) return false;
+    // The backend only allows the notice if neither date is recent, so a later date means that the user has since
+    // dismissed the notice or sent feedback from it
+    const puc: SFProjectUserConfig | undefined = this.projectUserConfigDoc?.data;
+    return ![puc?.checkingFeedbackDismissalDate, puc?.checkingFeedbackSubmissionDate].some(
+      date => date != null && new Date(date).getTime() >= allowedAt
     );
   }
 
@@ -540,8 +539,12 @@ export class CheckingOverviewComponent extends DataLoadingComponent implements O
     try {
       const showFeedbackNotice: boolean = await this.projectService.onlineShouldShowCheckingFeedbackNotice(projectId);
       // The user may have switched to another project while waiting
-      if (projectId !== this.projectId) return;
-      this.showFeedbackNotice = showFeedbackNotice;
+      if (projectId !== this.projectId || !showFeedbackNotice) return;
+      this.feedbackNoticeAllowedAt = Date.now();
+      this.feedbackNoticeSub?.unsubscribe();
+      this.feedbackNoticeSub = this.projectUserConfigDoc?.changes$
+        .pipe(quietTakeUntilDestroyed(this.destroyRef))
+        .subscribe(() => this.changeDetector.markForCheck());
       this.changeDetector.markForCheck();
     } catch {
       // Leave the notice hidden
