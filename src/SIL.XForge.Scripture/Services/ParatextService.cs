@@ -67,6 +67,12 @@ public class ParatextService : DisposableBase, IParatextService
     /// </summary>
     private const string PlaceholderUsername = "Scripture Forge";
 
+    /// <summary>
+    /// How far ahead of the server's clock a Paratext user's clock is allowed to be, when deciding whether a commit
+    /// dated after a chapter was created by a sync may be the commit it was created from.
+    /// </summary>
+    private static readonly TimeSpan MaxCommitClockSkew = TimeSpan.FromHours(1);
+
     internal HttpClient _registryClient;
     private readonly IOptions<ParatextOptions> _paratextOptions;
     private readonly IRepository<UserSecret> _userSecretRepository;
@@ -2420,7 +2426,6 @@ public class ParatextService : DisposableBase, IParatextService
         DateTime milestonePeriod = DateTime.MaxValue;
         DocumentRevision documentRevision = new DocumentRevision { Timestamp = DateTime.UtcNow };
         int milestoneOps = 0;
-        int milestoneLatestOpIndex = -1;
         for (int i = ops.Length - 1; i >= 0; i--)
         {
             // Emit the op as a milestone if it is:
@@ -2440,7 +2445,7 @@ public class ParatextService : DisposableBase, IParatextService
                 if (milestoneOps > 0)
                 {
                     yield return documentRevision;
-                    milestoneOps = 1;
+                    milestoneOps = 0;
                 }
 
                 // Get the next interval by rounding up to the nearest interval
@@ -2457,21 +2462,16 @@ public class ParatextService : DisposableBase, IParatextService
                     Timestamp = op.Metadata.Timestamp,
                     UserId = op.Metadata.UserId,
                 };
-                milestoneLatestOpIndex = i;
             }
 
             milestoneOps++;
         }
 
-        // If the chapter was created by a sync, and no other ops are in its milestone, the milestone has the same text as
-        // the latest Paratext commit to the book. We return that commit instead, unless there is no such commit, or the
-        // commit's timestamp may be wrong (see below).
-        DocumentRevision? createdByParatextRevision = null;
-        if (milestoneLatestOpIndex == 0 && ops[0].Version == 0 && ops[0].Metadata.Source == OpSource.Paratext)
-        {
-            createdByParatextRevision = documentRevision;
-        }
-        else if (milestoneOps > 0)
+        // A sync creates a chapter with the text of the latest Paratext commit to the book. If no later op shares the
+        // creation's milestone, that milestone has the same text as the commit, so it is only returned below if the
+        // commit is not.
+        bool lastMilestoneIsCreationBySync = milestoneOps == 1 && IsCreationBySync(ops[0]);
+        if (milestoneOps > 0 && !lastMilestoneIsCreationBySync)
         {
             // Emit the last op(s), if not emitted already
             yield return documentRevision;
@@ -2479,6 +2479,7 @@ public class ParatextService : DisposableBase, IParatextService
 
         // Get the earlier op's timestamp (UTC)
         milestonePeriod = ops.FirstOrDefault()?.Metadata.Timestamp ?? DateTime.UtcNow;
+        DateTimeOffset timeStampOffset = new DateTimeOffset(milestonePeriod, TimeSpan.Zero);
 
         // Load the Paratext project
         ScrText? scrText = null;
@@ -2496,16 +2497,6 @@ public class ParatextService : DisposableBase, IParatextService
             // If an error occurs loading the project from disk, just return the revisions from Mongo
         }
 
-        if (scrText is null)
-        {
-            if (createdByParatextRevision is not null)
-            {
-                yield return createdByParatextRevision;
-            }
-
-            yield break;
-        }
-
         // Get the Paratext users
         Dictionary<string, string> paratextUsers = projectDoc.Data.ParatextUsers.ToDictionary(
             user => user.Username,
@@ -2513,33 +2504,52 @@ public class ParatextService : DisposableBase, IParatextService
         );
 
         // Note: The following code is not testable due to ParatextData limitations
-        // Iterate over the Paratext commits earlier than the earliest MongoOp
-        DateTimeOffset timeStampOffset = new DateTimeOffset(milestonePeriod, TimeSpan.Zero);
-        HgRevisionCollection allRevisions = HgRevisionCollection.Get(scrText);
-        HgRevisionCollection revisionCollection = allRevisions.FilterRevisions(r =>
-            r.CommitTimeStamp <= timeStampOffset
-        );
+        HgRevisionCollection? allRevisions = scrText is null ? null : HgRevisionCollection.Get(scrText);
         int bookNum = Canon.BookIdToNumber(book);
-
-        // Commit timestamps come from the Paratext user's clock. If it is ahead of the server's, the commit that the
-        // sync created the chapter from can be dated after the creation, and so is not returned below. Keep the
-        // creation revision if a commit dated shortly after it changes this chapter, as the latest commit returned
-        // below may not contain this chapter's text.
+        using IEnumerator<DocumentRevision> paratextRevisions = (
+            allRevisions is null ? [] : GetParatextRevisions(allRevisions, bookNum, timeStampOffset, paratextUsers)
+        ).GetEnumerator();
+        bool hasParatextRevision = paratextRevisions.MoveNext();
         if (
-            createdByParatextRevision is not null
-            && allRevisions.Any(r =>
-                r.CommitTimeStamp > timeStampOffset
-                && r.CommitTimeStamp <= timeStampOffset.AddHours(1)
-                && new RevisionChangeInfo(allRevisions.VersionedText, r).GetChangesForBook(bookNum)
-                    is BookChanges bookChanges
-                && (bookChanges.Status != Hg.FileStatus.Modified || bookChanges.ChapterHasChange(chapter))
+            lastMilestoneIsCreationBySync
+            && (
+                allRevisions is null
+                || !hasParatextRevision
+                || ChapterMayBeFromCommitDatedAfter(allRevisions, bookNum, chapter, timeStampOffset)
             )
         )
         {
-            yield return createdByParatextRevision;
-            createdByParatextRevision = null;
+            yield return documentRevision;
         }
 
+        while (hasParatextRevision)
+        {
+            yield return paratextRevisions.Current;
+            hasParatextRevision = paratextRevisions.MoveNext();
+        }
+
+        // Clean up the scripture text
+        scrText?.Dispose();
+    }
+
+    /// <summary>
+    /// Whether the op is the one a sync submits when it creates a chapter from Paratext.
+    /// </summary>
+    private static bool IsCreationBySync(Op op) => op.Version == 0 && op.Metadata.Source == OpSource.Paratext;
+
+    /// <summary>
+    /// Gets the Paratext commits that change a book and are dated at or before a time, in the collection's order.
+    /// </summary>
+    private static IEnumerable<DocumentRevision> GetParatextRevisions(
+        HgRevisionCollection allRevisions,
+        int bookNum,
+        DateTimeOffset latestTimestamp,
+        Dictionary<string, string> paratextUsers
+    )
+    {
+        HgRevisionCollection revisionCollection = allRevisions.FilterRevisions(r =>
+            r.CommitTimeStamp <= latestTimestamp
+        );
         foreach (HgRevision revision in revisionCollection)
         {
             // Get the revision summary to see if the book and chapter has changed
@@ -2561,7 +2571,6 @@ public class ParatextService : DisposableBase, IParatextService
             //
             // For this return revision points-in-time, a timestamp for a change made to the book is sufficient.
             paratextUsers.TryGetValue(revision.User, out string? userId);
-            createdByParatextRevision = null;
             yield return new DocumentRevision
             {
                 Source = OpSource.Paratext,
@@ -2569,16 +2578,25 @@ public class ParatextService : DisposableBase, IParatextService
                 UserId = userId,
             };
         }
-
-        // Emit the revision for the chapter's creation by a sync, if no Paratext commit was returned in its place
-        if (createdByParatextRevision is not null)
-        {
-            yield return createdByParatextRevision;
-        }
-
-        // Clean up the scripture text
-        scrText.Dispose();
     }
+
+    /// <summary>
+    /// Whether a commit dated after a sync created a chapter, but within <see cref="MaxCommitClockSkew"/> of it,
+    /// changes that chapter. Commit timestamps come from the Paratext user's clock, so if it is ahead of the server's,
+    /// such a commit may be the one the chapter was created from.
+    /// </summary>
+    private static bool ChapterMayBeFromCommitDatedAfter(
+        HgRevisionCollection allRevisions,
+        int bookNum,
+        int chapter,
+        DateTimeOffset created
+    ) =>
+        allRevisions.Any(r =>
+            r.CommitTimeStamp > created
+            && r.CommitTimeStamp <= created + MaxCommitClockSkew
+            && new RevisionChangeInfo(allRevisions.VersionedText, r).GetChangesForBook(bookNum) is BookChanges changes
+            && (changes.Status != Hg.FileStatus.Modified || changes.ChapterHasChange(chapter))
+        );
 
     protected override void DisposeManagedResources()
     {
