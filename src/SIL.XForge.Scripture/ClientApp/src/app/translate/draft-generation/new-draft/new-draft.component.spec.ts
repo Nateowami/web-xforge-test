@@ -6,8 +6,8 @@ import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { TrainingData } from 'realtime-server/lib/esm/scriptureforge/models/training-data';
 import { DraftingEngine } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
-import { BehaviorSubject, filter, firstValueFrom, Observable, of, Subject } from 'rxjs';
-import { anything, capture, deepEqual, instance, mock, reset, resetCalls, verify, when } from 'ts-mockito';
+import { BehaviorSubject, filter, firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
+import { anything, capture, deepEqual, instance, mock, reset, resetCalls, spy, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { DialogService } from 'xforge-common/dialog.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
@@ -29,6 +29,7 @@ import { DraftSourcesService } from '../draft-sources.service';
 import { DraftingEngineService } from '../drafting-engine/drafting-engine.service';
 import { TrainingDataService } from '../training-data/training-data.service';
 import { DraftProgressService } from './draft-progress.service';
+import { RELOAD_CONNECTIVITY_RETRY_DELAY_MS } from './new-draft-logic-handler';
 import { NewDraftComponent } from './new-draft.component';
 
 const SOURCE_SHORT_NAME = 'DS1';
@@ -1123,6 +1124,28 @@ describe('NewDraftComponent', () => {
       when(mockedProgressService.getChaptersWithContent('draft-source-1-id')).thenResolve(new VerboseScriptureRange());
       env.onlineStatusService.setIsOnline(true);
       tick();
+
+      expect(env.component.page).toEqual('preface');
+      verify(mockedErrorHandler.handleError(anything())).never();
+    }));
+
+    it('retries the reload after a delay when it fails before the app notices it is offline', fakeAsync(() => {
+      const env = new TestEnvironment(testState);
+      tick();
+      // The browser and websocket still look online, but the server is unreachable: the fetch and the ping both fail.
+      when(spy(env.onlineStatusService.httpClient).get('ping', anything())).thenReturn(throwError(() => 'error'));
+      when(mockedProgressService.getChaptersWithContent('draft-source-1-id'))
+        .thenReject(new Error('504 Gateway Timeout'))
+        .thenResolve(new VerboseScriptureRange());
+
+      void env.component.onPendingUpdatesComplete(['draft-source-1-id']);
+      tick();
+
+      verify(mockedErrorHandler.handleError(anything())).never();
+      verify(mockedRouter.navigate(anything())).never();
+      expect(env.component.page).toEqual('loading');
+
+      tick(RELOAD_CONNECTIVITY_RETRY_DELAY_MS);
 
       expect(env.component.page).toEqual('preface');
       verify(mockedErrorHandler.handleError(anything())).never();
