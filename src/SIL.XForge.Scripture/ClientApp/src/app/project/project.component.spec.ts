@@ -1,10 +1,8 @@
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
-import { ActivatedRoute, ActivatedRouteSnapshot, Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoService } from '@ngneat/transloco';
-import { User } from 'realtime-server/lib/esm/common/models/user';
-import { createTestUser } from 'realtime-server/lib/esm/common/models/user-test-data';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
@@ -17,7 +15,6 @@ import { of } from 'rxjs';
 import { anything, deepEqual, mock, verify, when } from 'ts-mockito';
 import { AuthService } from 'xforge-common/auth.service';
 import { DialogService } from 'xforge-common/dialog.service';
-import { UserDoc } from 'xforge-common/models/user-doc';
 import { provideTestRealtime } from 'xforge-common/test-realtime-providers';
 import { TestRealtimeService } from 'xforge-common/test-realtime.service';
 import { configureTestingModule } from 'xforge-common/test-utils';
@@ -145,9 +142,8 @@ describe('ProjectComponent', () => {
     expect().nothing();
   }));
 
-  it('navigates to my projects when the user is not on the project', fakeAsync(() => {
+  it('navigates to my projects when the project does not exist', fakeAsync(() => {
     const env = new TestEnvironment();
-    env.setProjectData({ memberProjectIdSuffixes: [] });
     env.fixture.detectChanges();
     tick();
 
@@ -162,15 +158,6 @@ describe('ProjectComponent', () => {
 
     env.verifyNavigatedToMyProjects();
   }));
-
-  it('navigate old sharing link to new joining link', fakeAsync(() => {
-    const env = new TestEnvironment(true);
-    env.fixture.detectChanges();
-    tick();
-    verify(mockedRouter.navigateByUrl('/join/shareKey01', anything())).once();
-    verify(mockedRouter.navigate(anything(), anything())).never();
-    expect().nothing();
-  }));
 });
 
 class TestEnvironment {
@@ -178,17 +165,11 @@ class TestEnvironment {
   readonly fixture: ComponentFixture<ProjectComponent>;
   readonly realtimeService: TestRealtimeService = TestBed.inject<TestRealtimeService>(TestRealtimeService);
 
-  constructor(enableSharing = false) {
+  constructor() {
     when(mockedActivatedRoute.params).thenReturn(of({ projectId: 'project1' }));
     when(mockedUserService.currentUserId).thenReturn('user01');
     when(mockedUserService.currentProjectId(anything())).thenReturn('project1');
-    when(mockedUserService.getCurrentUser()).thenCall(() =>
-      this.realtimeService.subscribe(UserDoc.COLLECTION, 'user01')
-    );
     when(mockedTranslocoService.translate<string>(anything())).thenReturn('The project link is invalid.');
-    const snapshot = new ActivatedRouteSnapshot();
-    snapshot.queryParams = enableSharing ? { sharing: 'true', shareKey: 'shareKey01' } : {};
-    when(mockedActivatedRoute.snapshot).thenReturn(snapshot);
 
     // Just mock the response.  Testing of the actual service functionality can be in the service spec.
     when(mockResumeCheckingService.resumeLink$).thenReturn(of(['projects', 'project1', 'checking', 'JHN', '1']));
@@ -260,11 +241,6 @@ class TestEnvironment {
         )
       });
     }
-
-    this.realtimeService.addSnapshot<User>(UserDoc.COLLECTION, {
-      id: 'user01',
-      data: createTestUser({ sites: { sf: { projects: memberProjectIdSuffixes.map(suffix => `project${suffix}`) } } })
-    });
   }
 
   verifyNavigatedToMyProjects(): void {
