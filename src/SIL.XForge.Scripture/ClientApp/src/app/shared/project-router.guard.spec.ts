@@ -239,7 +239,7 @@ describe('ProjectAuthGuard', () => {
 
   it('redirects a user who is not on the project to my projects', async () => {
     const env = new ProjectAuthTestEnvironment({ memberOf: [] });
-    env.expectRedirectToMyProjects(await env.canActivate());
+    env.expectRedirect(await env.canActivate(), '/projects');
     expect(env.fetchCount).toBe(1);
     verify(mockedProjectService.getProfile(anything())).never();
   });
@@ -253,7 +253,7 @@ describe('ProjectAuthGuard', () => {
   it('redirects without fetching the user doc when offline', async () => {
     const env = new ProjectAuthTestEnvironment({ memberOf: [], memberOfOnServer: ['project01'] });
     (TestBed.inject(OnlineStatusService) as TestOnlineStatusService).setIsOnline(false);
-    env.expectRedirectToMyProjects(await env.canActivate());
+    env.expectRedirect(await env.canActivate(), '/projects');
     expect(env.fetchCount).toBe(0);
   });
 
@@ -262,9 +262,10 @@ describe('ProjectAuthGuard', () => {
     expect(await env.canActivate()).toBe(false);
   });
 
-  it('allows an old sharing link, which the project page forwards to joining the project', async () => {
-    const env = new ProjectAuthTestEnvironment({ memberOf: [] });
-    expect(await env.canActivate({ sharing: 'true', shareKey: 'shareKey01' })).toBe(true);
+  it('redirects an old sharing link to joining the project, before logging in', async () => {
+    const env = new ProjectAuthTestEnvironment({ memberOf: [], loggedIn: false });
+    env.expectRedirect(await env.canActivate({ sharing: 'true', shareKey: 'shareKey01' }), '/join/shareKey01');
+    verify(mockedAuthGuard.canActivate(anything(), anything())).never();
   });
 });
 
@@ -298,10 +299,10 @@ class ProjectAuthTestEnvironment {
     return firstValueFrom(TestBed.inject(ProjectAuthGuard).canActivate(snapshot, {} as RouterStateSnapshot));
   }
 
-  expectRedirectToMyProjects(result: boolean | RedirectCommand): void {
+  expectRedirect(result: boolean | RedirectCommand, url: string): void {
     expect(result).toBeInstanceOf(RedirectCommand);
     const redirect = result as RedirectCommand;
-    expect(TestBed.inject(Router).serializeUrl(redirect.redirectTo)).toEqual('/projects');
+    expect(TestBed.inject(Router).serializeUrl(redirect.redirectTo)).toEqual(url);
     expect(redirect.navigationBehaviorOptions?.replaceUrl).toBe(true);
   }
 }
