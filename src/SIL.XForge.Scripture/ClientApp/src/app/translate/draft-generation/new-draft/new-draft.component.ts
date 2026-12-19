@@ -102,9 +102,6 @@ export class NewDraftComponent {
 
   pendingProjects: { projectId: string; name: string }[] = [];
 
-  /** Whether the wizard could not load because the user is offline. Shown on the abort screen. */
-  abortedOffline = false;
-
   // Chapter-input errors per book. Every applicable error is listed at once (one per reason), so a user whose input
   // has several problems doesn't have to discover them one blur at a time.
   draftingChapterErrors = new Map<string, ChapterInputError[]>();
@@ -219,27 +216,22 @@ export class NewDraftComponent {
   }
 
   /**
-   * Anticipated failures (no_access, config_changed, project_syncing, or failing to load while offline) show a blocking
-   * abort screen.
+   * Anticipated failures (no_access, config_changed, project_syncing, offline) show a blocking abort screen.
    * Unanticipated failures go to the app-wide error handler and navigate back so the user isn't stranded.
    */
   private async handleAbort(): Promise<void> {
-    const mode = this.logicHandler.abortMode;
-    if (mode === 'no_access' || mode === 'config_changed' || mode === 'project_syncing') {
-      this.page = 'abort';
+    // Loading needs the server, so failing offline is expected. Right after a page load isOnline can still be true while
+    // the server is unreachable (the websocket hasn't failed yet), so also ping the server.
+    const online =
+      this.abortMode !== 'init_failure' ||
+      (this.onlineStatusService.isOnline && (await this.onlineStatusService.checkOnline()));
+    if (!online) this.logicHandler.abort('offline');
+    if (this.abortMode === 'init_failure') {
+      this.errorHandler.handleError(this.logicHandler.initError);
+      this.goBack();
       return;
     }
-    // Loading the wizard needs the server, so failing while offline is expected. Say so rather than reporting an error.
-    // Right after a page load isOnline can still be true while the server is unreachable (the websocket hasn't reported
-    // failure yet), so also ping the server.
-    const online = this.onlineStatusService.isOnline && (await this.onlineStatusService.checkOnline());
-    if (mode === 'init_failure' && !online) {
-      this.abortedOffline = true;
-      this.page = 'abort';
-      return;
-    }
-    this.errorHandler.handleError(this.logicHandler.initError);
-    this.goBack();
+    this.page = 'abort';
   }
 
   get abortMode(): NewDraftAbortMode {
