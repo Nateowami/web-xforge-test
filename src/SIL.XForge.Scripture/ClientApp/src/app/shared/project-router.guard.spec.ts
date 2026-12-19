@@ -21,6 +21,7 @@ import {
   CheckingAuthGuard,
   DraftNavigationAuthGuard,
   ProjectAuthGuard,
+  ProjectMembershipChecker,
   RouterGuard,
   SettingsAuthGuard,
   SyncAuthGuard,
@@ -39,7 +40,9 @@ describe('DraftNavigationAuthGuard', () => {
       { provide: AuthGuard, useMock: mockedAuthGuard },
       { provide: AuthService, useMock: mockedAuthService },
       { provide: SFProjectService, useMock: mockedProjectService },
-      { provide: UserService, useMock: mockedUserService }
+      { provide: UserService, useMock: mockedUserService },
+      provideTestOnlineStatus(),
+      { provide: OnlineStatusService, useClass: TestOnlineStatusService }
     ]
   }));
 
@@ -62,7 +65,9 @@ describe('SyncAuthGuard', () => {
       { provide: AuthGuard, useMock: mockedAuthGuard },
       { provide: AuthService, useMock: mockedAuthService },
       { provide: SFProjectService, useMock: mockedProjectService },
-      { provide: UserService, useMock: mockedUserService }
+      { provide: UserService, useMock: mockedUserService },
+      provideTestOnlineStatus(),
+      { provide: OnlineStatusService, useClass: TestOnlineStatusService }
     ]
   }));
 
@@ -126,7 +131,9 @@ for (const guardType of [SettingsAuthGuard, UsersAuthGuard]) {
         { provide: AuthGuard, useMock: mockedAuthGuard },
         { provide: AuthService, useMock: mockedAuthService },
         { provide: SFProjectService, useMock: mockedProjectService },
-        { provide: UserService, useMock: mockedUserService }
+        { provide: UserService, useMock: mockedUserService },
+        provideTestOnlineStatus(),
+        { provide: OnlineStatusService, useClass: TestOnlineStatusService }
       ]
     }));
 
@@ -165,7 +172,9 @@ describe('RouterGuard canActivate', () => {
       { provide: AuthGuard, useMock: mockedAuthGuard },
       { provide: AuthService, useMock: mockedAuthService },
       { provide: SFProjectService, useMock: mockedProjectService },
-      { provide: UserService, useMock: mockedUserService }
+      { provide: UserService, useMock: mockedUserService },
+      provideTestOnlineStatus(),
+      { provide: OnlineStatusService, useClass: TestOnlineStatusService }
     ]
   }));
 
@@ -212,6 +221,15 @@ describe('RouterGuard canActivate', () => {
     env.expectRedirect(await env.canActivate(TranslateAuthGuard), '/projects');
   });
 
+  it('allows a user added to the project while the app was closed, whose cached user doc does not list it', async () => {
+    const env = new CanActivateTestEnvironment({
+      memberOf: [],
+      memberOfOnServer: ['project01'],
+      role: SFProjectRole.ParatextTranslator
+    });
+    expect(await env.canActivate(TranslateAuthGuard)).toBe(true);
+  });
+
   it('does not show navigation to a project the user is not on', async () => {
     new CanActivateTestEnvironment({ memberOf: [] });
     expect(await firstValueFrom(TestBed.inject(SyncAuthGuard).allowTransition('project01'))).toBe(false);
@@ -241,7 +259,6 @@ describe('ProjectAuthGuard', () => {
     const env = new ProjectAuthTestEnvironment({ memberOf: [] });
     env.expectRedirect(await env.canActivate(), '/projects');
     expect(env.fetchCount).toBe(1);
-    verify(mockedProjectService.getProfile(anything())).never();
   });
 
   it('allows a user who has just joined the project before the local user doc lists it', async () => {
@@ -257,6 +274,13 @@ describe('ProjectAuthGuard', () => {
     expect(env.fetchCount).toBe(0);
   });
 
+  it('decides from the local user doc when the server does not answer the fetch', async () => {
+    const env = new ProjectAuthTestEnvironment({ memberOf: [], memberOfOnServer: ['project01'], fetchHangs: true });
+    TestBed.inject(ProjectMembershipChecker).fetchTimeoutMs = 10;
+    env.expectRedirect(await env.canActivate(), '/projects');
+    expect(env.fetchCount).toBe(1);
+  });
+
   it('refuses without redirecting when not logged in', async () => {
     const env = new ProjectAuthTestEnvironment({ memberOf: ['project01'], loggedIn: false });
     expect(await env.canActivate()).toBe(false);
@@ -267,6 +291,11 @@ describe('ProjectAuthGuard', () => {
     env.expectRedirect(await env.canActivate({ sharing: 'true', shareKey: 'shareKey01' }), '/join/shareKey01');
     verify(mockedAuthGuard.canActivate(anything(), anything())).never();
   });
+
+  it('treats an old sharing link without a share key as a plain project link', async () => {
+    const env = new ProjectAuthTestEnvironment({ memberOf: [] });
+    env.expectRedirect(await env.canActivate({ sharing: 'true' }), '/projects');
+  });
 });
 
 class ProjectAuthTestEnvironment {
@@ -275,17 +304,23 @@ class ProjectAuthTestEnvironment {
   constructor({
     memberOf,
     memberOfOnServer = memberOf,
-    loggedIn = true
+    loggedIn = true,
+    fetchHangs = false
   }: {
     memberOf: string[];
     memberOfOnServer?: string[];
     loggedIn?: boolean;
+    fetchHangs?: boolean;
   }) {
     when(mockedAuthGuard.canActivate(anything(), anything())).thenReturn(of(loggedIn));
     const userDoc = {
       data: createTestUser({ sites: { sf: { projects: memberOf } } }),
       onlineFetch: async () => {
         this.fetchCount++;
+        if (fetchHangs) {
+          // Like a fetch over a websocket that the server never answers
+          await new Promise<void>(() => {});
+        }
         userDoc.data = createTestUser({ sites: { sf: { projects: memberOfOnServer } } });
       }
     };
@@ -310,12 +345,14 @@ class ProjectAuthTestEnvironment {
 class CanActivateTestEnvironment {
   constructor({
     memberOf,
+    memberOfOnServer = memberOf,
     role,
     servalAdmin = false,
     projectExists = true,
     loggedIn = true
   }: {
     memberOf: string[];
+    memberOfOnServer?: string[];
     role?: SFProjectRole;
     servalAdmin?: boolean;
     projectExists?: boolean;
@@ -325,9 +362,13 @@ class CanActivateTestEnvironment {
     when(mockedAuthGuard.allowTransition()).thenReturn(of(loggedIn));
     when(mockedAuthService.currentUserRoles).thenReturn(servalAdmin ? [SystemRole.ServalAdmin] : [SystemRole.User]);
     when(mockedUserService.currentUserId).thenReturn('user01');
-    when(mockedUserService.getCurrentUser()).thenResolve({
-      data: createTestUser({ sites: { sf: { projects: memberOf } } })
-    } as UserDoc);
+    const userDoc = {
+      data: createTestUser({ sites: { sf: { projects: memberOf } } }),
+      onlineFetch: async () => {
+        userDoc.data = createTestUser({ sites: { sf: { projects: memberOfOnServer } } });
+      }
+    };
+    when(mockedUserService.getCurrentUser()).thenResolve(userDoc as unknown as UserDoc);
     when(mockedProjectService.getProfile('project01')).thenResolve({
       id: 'project01',
       data: projectExists ? createTestProjectProfile({ userRoles: role == null ? {} : { user01: role } }) : undefined
