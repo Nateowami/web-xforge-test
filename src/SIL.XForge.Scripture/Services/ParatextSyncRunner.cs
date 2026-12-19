@@ -1718,9 +1718,15 @@ public class ParatextSyncRunner : IParatextSyncRunner
         string answerExportMethod = _projectDoc.Data.CheckingConfig.AnswerExportMethod;
         if (!CheckingEnabled || answerExportMethod == CheckingAnswerExport.None)
             return;
+        // Only questions in books that are exported below can put answers in Paratext
+        HashSet<int> bookNums = [.. _projectDoc.Data.Texts.Select(t => t.BookNum)];
+        List<Question> questions =
+        [
+            .. questionDocs.Where(q => bookNums.Contains(q.Data.VerseRef.BookNum)).Select(q => q.Data),
+        ];
         bool hasExportableAnswers =
-            (answerExportMethod == CheckingAnswerExport.All && questionDocs.Any(q => q.Data.Answers.Count > 0))
-            || questionDocs.Any(q => q.Data.Answers.Any(a => a.Status == AnswerStatus.Exportable));
+            (answerExportMethod == CheckingAnswerExport.All && questions.Any(q => q.Answers.Count > 0))
+            || questions.Any(q => q.Answers.Any(a => a.Status == AnswerStatus.Exportable));
         if (!hasExportableAnswers)
             return;
 
@@ -1734,6 +1740,18 @@ public class ParatextSyncRunner : IParatextSyncRunner
         if (noteTagId != _projectDoc.Data.CheckingConfig.NoteTagId)
             await _projectDoc.SubmitJson0OpAsync(op => op.Set(p => p.CheckingConfig.NoteTagId, noteTagId));
     }
+
+    /// <summary>
+    /// Finds the ID of the checking note tag in a project's note tags, the way <see cref="IParatextService.UpdateCommentTag"/>
+    /// does: by name, ignoring case, and then by icon.
+    /// </summary>
+    /// <returns>The tag ID, or <c>null</c> if the project has no checking note tag.</returns>
+    private static int? FindCheckingNoteTagId(IEnumerable<NoteTag> noteTags) =>
+        (
+            noteTags.FirstOrDefault(t =>
+                string.Equals(t.Name, NoteTag.checkingTagName, StringComparison.OrdinalIgnoreCase)
+            ) ?? noteTags.FirstOrDefault(t => t.Icon == NoteTag.checkingTagIcon)
+        )?.TagId;
 
     /// <summary>
     /// Archives all real-time question docs in the database for a book.
@@ -1923,7 +1941,23 @@ public class ParatextSyncRunner : IParatextSyncRunner
                 op.Set(pd => pd.DefaultFont, settings.DefaultFont);
                 op.Set(pd => pd.DefaultFontSize, settings.DefaultFontSize);
                 if (settings.NoteTags != null)
+                {
                     op.Set(pd => pd.NoteTags, settings.NoteTags, _noteTagListEqualityComparer);
+                    int? storedCheckingNoteTagId = _projectDoc.Data.CheckingConfig.NoteTagId;
+                    int? checkingNoteTagId = FindCheckingNoteTagId(settings.NoteTags);
+                    if (storedCheckingNoteTagId != null && storedCheckingNoteTagId != checkingNoteTagId)
+                    {
+                        // A Paratext tag replaced the checking tag during send/receive. Stop pointing at that tag.
+                        // The next sync with answers to export creates the checking tag again and re-tags them.
+                        Log(
+                            $"CompleteSync: Note tag {storedCheckingNoteTagId} is not the checking note tag after send/receive. Checking note tag is now {checkingNoteTagId?.ToString() ?? "unset"}."
+                        );
+                        if (checkingNoteTagId == null)
+                            op.Unset(pd => pd.CheckingConfig.NoteTagId);
+                        else
+                            op.Set(pd => pd.CheckingConfig.NoteTagId, checkingNoteTagId);
+                    }
+                }
                 if (settings.LanguageRegion != null)
                     op.Set(pd => pd.WritingSystem.Region, settings.LanguageRegion);
                 if (settings.LanguageScript != null)
