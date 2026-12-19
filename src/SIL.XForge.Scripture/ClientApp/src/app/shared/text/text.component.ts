@@ -112,7 +112,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   @Input() lynxInsightsEnabled: boolean = false;
   /**
    * Whether to scroll the highlighted segment into view when it is highlighted, and again when this text is shown, e.g.
-   * when its tab becomes the active tab.
+   * when its tab becomes the active tab. This is read once, when the view is initialized.
    */
   @Input() scrollToHighlight: boolean = false;
   @Output() updated = new EventEmitter<TextUpdatedEvent>(true);
@@ -309,7 +309,11 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   private initialSegmentChecksum?: number;
   private initialSegmentFocus?: boolean;
   private _highlightSegment: boolean = false;
-  private highlightedSegmentRefs: string[] = [];
+  /**
+   * The first segment of the latest highlight. Clearing the highlight keeps it, so that the text still scrolls to it
+   * when shown: clicking a tab takes focus from the target text, which clears the highlight before the tab is shown.
+   */
+  private scrollTargetSegmentRef?: string;
   private highlightMarker?: HTMLElement;
   private _selectionBoundsTop: number = 0;
   private highlightMarkerHeight: number = 0;
@@ -414,6 +418,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   @Input() set id(value: TextDocId | undefined) {
     if (!isEqual(this._id, value)) {
       this._id = value;
+      this.scrollTargetSegmentRef = undefined;
       this.initialSegmentRef = undefined;
       this.initialSegmentChecksum = undefined;
       this.initialSegmentFocus = undefined;
@@ -606,10 +611,12 @@ export class TextComponent implements AfterViewInit, OnDestroy {
         this.updateLocalCursor();
       });
 
-    // A text in a tab that is not the active tab is not displayed, so it cannot be scrolled until its tab is shown
-    elementShown$(this.elementRef.nativeElement)
-      .pipe(quietTakeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.scrollHighlightIntoView());
+    if (this.scrollToHighlight) {
+      // A text in a tab that is not the active tab is not displayed, so it cannot be scrolled until its tab is shown
+      elementShown$(this.elementRef.nativeElement)
+        .pipe(quietTakeUntilDestroyed(this.destroyRef))
+        .subscribe(() => this.scrollHighlightIntoView());
+    }
 
     fromEvent<KeyboardEvent>(this.document, 'keydown')
       .pipe(
@@ -1038,8 +1045,10 @@ export class TextComponent implements AfterViewInit, OnDestroy {
       if (!this.readOnlyEnabled) {
         this.viewModel.updateUsfmDescription();
       }
-      this.highlightedSegmentRefs = refs;
-      this.scrollHighlightIntoView();
+      if (refs.length > 0) {
+        this.scrollTargetSegmentRef = refs[0];
+        this.scrollHighlightIntoView();
+      }
     });
 
     this.highlightMarkerVisible = segmentRefs.length > 0;
@@ -1128,6 +1137,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     if (this._editor != null) {
       this._editor.setContents(delta, source);
       this.contentSet = true;
+      this.scrollTargetSegmentRef = undefined;
     }
   }
 
@@ -1824,8 +1834,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   }
 
   private scrollHighlightIntoView(): void {
-    if (this.scrollToHighlight && this.highlightedSegmentRefs.length > 0) {
-      this.scrollSegmentIntoView(this.highlightedSegmentRefs[0]);
+    if (this.scrollToHighlight && this.scrollTargetSegmentRef != null) {
+      this.scrollSegmentIntoView(this.scrollTargetSegmentRef);
     }
   }
 
