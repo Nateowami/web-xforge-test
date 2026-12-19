@@ -9,7 +9,7 @@ import { TranslocoModule } from '@ngneat/transloco';
 import { firstValueFrom, Observable } from 'rxjs';
 import { ActivatedProjectUserConfigService } from 'xforge-common/activated-project-user-config.service';
 import { DialogService } from 'xforge-common/dialog.service';
-import { I18nService } from 'xforge-common/i18n.service';
+import { I18nKey, I18nService } from 'xforge-common/i18n.service';
 import { environment } from '../../../environments/environment';
 import { BrandingService } from '../../core/branding.service';
 import { SFProjectUserConfigDoc } from '../../core/models/sf-project-user-config-doc';
@@ -21,6 +21,15 @@ import {
   UserFeedbackDialogData,
   UserFeedbackDialogResult
 } from './user-feedback-dialog.component';
+
+/** The pages that show the feedback notice. */
+export type FeedbackNoticePage = Exclude<FeedbackSourcePage, FeedbackSourcePage.None>;
+
+/** The key of the message the notice shows on each page, with links to send feedback and ask for help. */
+const FEEDBACK_PROMPT_KEYS: Record<FeedbackNoticePage, I18nKey> = {
+  [FeedbackSourcePage.GenerateDraftPage]: 'user_feedback.has_drafting_helped_project_send_feedback',
+  [FeedbackSourcePage.CommunityCheckingPage]: 'user_feedback.has_community_checking_helped_project_send_feedback'
+};
 
 /**
  * A notice asking the user for feedback, which opens the feedback dialog and submits what the user enters.
@@ -34,7 +43,7 @@ import {
 export class UserFeedbackComponent implements OnInit {
   @Input() requireReferenceProject = false;
   /** The page the notice is shown on, which determines the message and is recorded with the feedback. */
-  @Input() source: FeedbackSourcePage = FeedbackSourcePage.GenerateDraftPage;
+  @Input({ required: true }) source!: FeedbackNoticePage;
   @Output() submitted = new EventEmitter<void>();
   @Output() dismissed = new EventEmitter<void>();
 
@@ -61,12 +70,9 @@ export class UserFeedbackComponent implements OnInit {
 
   ngOnInit(): void {
     // Built once the source input is set, as the message depends on it
-    this.feedbackPrompt = this.i18n.interpolate(
-      this.source === FeedbackSourcePage.CommunityCheckingPage
-        ? 'user_feedback.has_community_checking_helped_project_send_feedback'
-        : 'user_feedback.has_drafting_helped_project_send_feedback',
-      { siteName: this.brandingService.siteName }
-    );
+    this.feedbackPrompt = this.i18n.interpolate(FEEDBACK_PROMPT_KEYS[this.source], {
+      siteName: this.brandingService.siteName
+    });
   }
 
   async onDismiss(): Promise<void> {
