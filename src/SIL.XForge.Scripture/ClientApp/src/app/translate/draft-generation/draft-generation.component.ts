@@ -37,6 +37,7 @@ import { BuildStates } from '../../machine-api/build-states';
 import { NoticeComponent } from '../../shared/notice/notice.component';
 import { VerboseScriptureRange } from '../../shared/scripture-range';
 import { formatScriptureRangeWithChapters } from '../../shared/scripture-range-display';
+import { FeedbackSourcePage } from '../../shared/user-feedback/user-feedback-dialog.component';
 import { UserFeedbackComponent } from '../../shared/user-feedback/user-feedback.component';
 import { projectLabel } from '../../shared/utils';
 import { NllbLanguageService } from '../nllb-language.service';
@@ -130,6 +131,7 @@ export class DraftGenerationComponent extends DataLoadingComponent implements On
   private projectUserConfigDoc?: SFProjectUserConfigDoc;
 
   readonly draftDurationHours = DRAFT_DURATION_HOURS;
+  protected readonly FeedbackSourcePage = FeedbackSourcePage;
   /** Duration to throttle large amounts of incoming project changes. 500 is a guess for what may be useful. */
   private readonly projectChangeThrottlingMs = 500;
 
