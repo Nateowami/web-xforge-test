@@ -1,11 +1,12 @@
 import { AsyncPipe } from '@angular/common';
-import { Component, DestroyRef, EventEmitter, Input, OnInit, Output } from '@angular/core';
+import { Component, DestroyRef, Input, OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatIconButton } from '@angular/material/button';
 import { MatDialogRef } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
 import { MatTooltip } from '@angular/material/tooltip';
 import { TranslocoModule } from '@ngneat/transloco';
+import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { firstValueFrom, Observable } from 'rxjs';
 import { ActivatedProjectUserConfigService } from 'xforge-common/activated-project-user-config.service';
 import { DialogService } from 'xforge-common/dialog.service';
@@ -31,6 +32,28 @@ const FEEDBACK_PROMPT_KEYS: Record<FeedbackNoticePage, I18nKey> = {
   [FeedbackSourcePage.CommunityCheckingPage]: 'user_feedback.has_community_checking_helped_project_send_feedback'
 };
 
+/** A project user config field holding an ISO date string. */
+type FeedbackDateField = keyof Pick<
+  SFProjectUserConfig,
+  'draftFeedbackDismissalDate' | 'checkingFeedbackDismissalDate' | 'checkingFeedbackSubmissionDate'
+>;
+
+/**
+ * The project user config fields that record when the user dismissed the notice on a page, and when they sent
+ * feedback from it. The page decides from these whether to show the notice. The backend records draft feedback
+ * submissions itself, on the project picked in the dialog.
+ */
+const FEEDBACK_NOTICE_DATES: Record<
+  FeedbackNoticePage,
+  { dismissal: FeedbackDateField; submission?: FeedbackDateField }
+> = {
+  [FeedbackSourcePage.GenerateDraftPage]: { dismissal: 'draftFeedbackDismissalDate' },
+  [FeedbackSourcePage.CommunityCheckingPage]: {
+    dismissal: 'checkingFeedbackDismissalDate',
+    submission: 'checkingFeedbackSubmissionDate'
+  }
+};
+
 /**
  * A notice asking the user for feedback, which opens the feedback dialog and submits what the user enters.
  */
@@ -44,8 +67,6 @@ export class UserFeedbackComponent implements OnInit {
   @Input() requireReferenceProject = false;
   /** The page the notice is shown on, which determines the message and is recorded with the feedback. */
   @Input({ required: true }) source!: FeedbackNoticePage;
-  @Output() submitted = new EventEmitter<void>();
-  @Output() dismissed = new EventEmitter<void>();
 
   feedbackPrompt?: Observable<{ text: string; id?: number }[]>;
 
@@ -76,11 +97,7 @@ export class UserFeedbackComponent implements OnInit {
   }
 
   async onDismiss(): Promise<void> {
-    this.dismissed.emit();
-    if (this.source !== FeedbackSourcePage.GenerateDraftPage) return;
-    await this.projectUserConfigDoc?.submitJson0Op(op =>
-      op.set(puc => puc.draftFeedbackDismissalDate!, new Date().toISOString())
-    );
+    await this.recordDate(FEEDBACK_NOTICE_DATES[this.source].dismissal);
   }
 
   async onSendFeedback(): Promise<void> {
@@ -93,11 +110,18 @@ export class UserFeedbackComponent implements OnInit {
     if (feedback != null) {
       try {
         await this.projectService.onlineAddUserFeedback(feedback.sfProjectId, feedback.feedbackParams);
-        this.submitted.emit();
         void this.dialogService.message('user_feedback.thank_you_for_your_feedback', 'user_feedback.close');
       } catch {
         void this.dialogService.message('user_feedback.error_occurred', 'user_feedback.close');
+        return;
       }
+      // Recorded on the project the notice is shown for, which the user may not have picked in the dialog
+      await this.recordDate(FEEDBACK_NOTICE_DATES[this.source].submission);
     }
+  }
+
+  private async recordDate(field: FeedbackDateField | undefined): Promise<void> {
+    if (field == null) return;
+    await this.projectUserConfigDoc?.submitJson0Op(op => op.set(puc => puc[field]!, new Date().toISOString()));
   }
 }
