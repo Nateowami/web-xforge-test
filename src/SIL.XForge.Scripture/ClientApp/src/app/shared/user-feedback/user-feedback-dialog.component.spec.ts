@@ -311,7 +311,7 @@ interface TestEnvironmentArgs {
   activeProjectParatextId?: string;
   projectDocs?: SFProjectProfileDoc[];
   isOnline?: boolean;
-  /** Passed to the dialog as data. When this and source are undefined, no dialog data is provided. */
+  /** Passed to the dialog as data. */
   requireProjectReference?: boolean;
   source?: FeedbackSourcePage;
 }
@@ -339,10 +339,10 @@ class TestEnvironment {
     this.fixture = TestBed.createComponent(ChildViewContainerComponent);
     this.dialogRef = TestBed.inject(MatDialog).open(UserFeedbackDialogComponent, {
       viewContainerRef: this.fixture.componentInstance.childViewContainer,
-      data:
-        args.requireProjectReference == null && args.source == null
-          ? undefined
-          : { requireProjectReference: args.requireProjectReference, source: args.source }
+      data: {
+        requireProjectReference: args.requireProjectReference,
+        source: args.source ?? FeedbackSourcePage.GenerateDraftPage
+      }
     });
     this.component = this.dialogRef.componentInstance;
     tick();
