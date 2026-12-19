@@ -3084,7 +3084,10 @@ public class SFProjectServiceTests
         Assert.That(env.GetProject(Project03).TranslateConfig.Source?.ProjectRef, Is.EqualTo(SourceOnly), "setup");
 
         // SUT
-        await Assert.ThrowsAsync<InvalidOperationException>(() => env.Service.DeleteProjectAsync(User01, SourceOnly));
+        InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            env.Service.DeleteProjectAsync(User01, SourceOnly)
+        );
+        Assert.That(thrown.Message, Is.EqualTo(SFProjectService.ErrorSourceProjectKey));
 
         Assert.That(env.ContainsProject(SourceOnly), Is.True);
         Assert.That(env.ProjectSecrets.Contains(SourceOnly), Is.True);
