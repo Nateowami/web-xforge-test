@@ -60,7 +60,7 @@ describe('ErrorReportingService pending reports', () => {
   it('stores a report that could not be delivered and sends it as the original report later', async () => {
     const env = new TestEnvironment();
     env.service.addMeta({ eventId: 'event01' });
-    env.outcome = 'failed';
+    env.outcome = 'unreachable';
     env.service.notify(new Error('offline error'));
     await env.settle();
 
@@ -83,7 +83,7 @@ describe('ErrorReportingService pending reports', () => {
     // Bugsnag sends the event as JSON, so compare what would be sent
     expect(JSON.stringify(resent.errors)).toEqual(JSON.stringify(original.errors));
     expect(resent.getMetadata('custom', 'eventId')).toEqual('event01');
-    expect(resent.getMetadata('delivery')).toEqual({ delayed: true, failedAttempts: 1 });
+    expect(resent.getMetadata('delivery')).toEqual({ delayed: true, rejections: 0 });
     expect(resent.breadcrumbs.map(b => b.message)).toEqual(['before the error']);
     expect(JSON.stringify(resent.breadcrumbs)).toEqual(JSON.stringify(original.breadcrumbs));
     expect(new Date(resent.device.time!).toISOString()).toEqual(env.errorTime.toISOString());
@@ -100,17 +100,18 @@ describe('ErrorReportingService pending reports', () => {
     expect((await env.pendingReports).length).toBe(0);
   });
 
-  it('gives up on a report after repeated delivery failures', async () => {
+  it('gives up on a report after Bugsnag rejects it repeatedly', async () => {
     const env = new TestEnvironment();
-    env.outcome = 'failed';
+    env.outcome = 'rejected';
     env.service.notify(new Error('rejected error'));
     await env.settle();
     expect((await env.pendingReports).length).toBe(1);
+    expect((await env.pendingReports)[0].rejections).toBe(1);
 
     await env.service.sendPendingReports();
     await env.settle();
     expect((await env.pendingReports).length).toBe(1);
-    expect((await env.pendingReports)[0].attempts).toBe(2);
+    expect((await env.pendingReports)[0].rejections).toBe(2);
 
     await env.service.sendPendingReports();
     await env.settle();
@@ -118,9 +119,34 @@ describe('ErrorReportingService pending reports', () => {
     expect(env.sentEvents.length).toBe(3);
   });
 
+  it('keeps reports without counting it against them while Bugsnag is still unreachable', async () => {
+    const env = new TestEnvironment();
+    env.outcome = 'unreachable';
+    for (let i = 0; i < 3; i++) {
+      env.service.notify(new Error('offline error ' + i));
+    }
+    await env.settle();
+
+    // e.g. the app reports being online at each start, on a network without internet access
+    for (let i = 0; i < 5; i++) {
+      await env.service.sendPendingReports();
+      await env.settle();
+    }
+    const pendingReports = await env.pendingReports;
+    expect(pendingReports.length).toBe(3);
+    expect(pendingReports.map(r => r.rejections)).toEqual([0, 0, 0]);
+    // The rest would fail too, so only one is attempted each time
+    expect(env.notifyCount).toBe(3 + 5);
+
+    env.outcome = 'delivered';
+    await env.service.sendPendingReports();
+    await env.settle();
+    expect((await env.pendingReports).length).toBe(0);
+  });
+
   it('limits how many reports are stored', async () => {
     const env = new TestEnvironment();
-    env.outcome = 'failed';
+    env.outcome = 'unreachable';
     for (let i = 0; i < 8; i++) {
       env.service.notify(new Error('offline error ' + i));
       await env.settle();
@@ -131,7 +157,7 @@ describe('ErrorReportingService pending reports', () => {
 
   it('limits how many reports are stored when several fail at the same time', async () => {
     const env = new TestEnvironment();
-    env.outcome = 'failed';
+    env.outcome = 'unreachable';
     for (let i = 0; i < 8; i++) {
       env.service.notify(new Error('offline error ' + i));
     }
@@ -142,7 +168,7 @@ describe('ErrorReportingService pending reports', () => {
 
   it('keeps the remaining reports when Bugsnag cancels one instead of sending it', async () => {
     const env = new TestEnvironment();
-    env.outcome = 'failed';
+    env.outcome = 'unreachable';
     for (let i = 0; i < 3; i++) {
       env.service.notify(new Error('offline error ' + i));
     }
@@ -155,7 +181,7 @@ describe('ErrorReportingService pending reports', () => {
     await env.settle();
     const pendingReports = await env.pendingReports;
     expect(pendingReports.map(r => r.errors[0].errorMessage)).toEqual(['offline error 1', 'offline error 2']);
-    expect(pendingReports.map(r => r.attempts)).toEqual([1, 1]);
+    expect(pendingReports.map(r => r.rejections)).toEqual([0, 0]);
     // Bugsnag would cancel the rest too, so they are not attempted
     expect(env.notifyCount).toBe(5);
 
@@ -163,6 +189,37 @@ describe('ErrorReportingService pending reports', () => {
     await env.service.sendPendingReports();
     await env.settle();
     expect((await env.pendingReports).length).toBe(0);
+  });
+
+  it('sends each report from only one tab when several come online at the same time', async () => {
+    const env = new TestEnvironment();
+    env.outcome = 'unreachable';
+    for (let i = 0; i < 3; i++) {
+      env.service.notify(new Error('offline error ' + i));
+    }
+    await env.settle();
+    // Another tab shares the stored reports, but not the service instance
+    const otherTab = env.createService();
+
+    env.outcome = 'delivered';
+    await Promise.all([env.service.sendPendingReports(), otherTab.sendPendingReports()]);
+    await env.settle();
+
+    expect((await env.pendingReports).length).toBe(0);
+    expect(env.notifyCount).toBe(3 + 3);
+  });
+
+  it('limits how many reports are stored when several tabs fail at the same time', async () => {
+    const env = new TestEnvironment();
+    const otherTab = env.createService();
+    env.outcome = 'unreachable';
+    for (let i = 0; i < 4; i++) {
+      env.service.notify(new Error('offline error ' + i));
+      otherTab.notify(new Error('other tab offline error ' + i));
+    }
+    await env.settle();
+
+    expect((await env.pendingReports).length).toBe(5);
   });
 
   it('does not store reports that Bugsnag cancels', async () => {
@@ -176,7 +233,7 @@ describe('ErrorReportingService pending reports', () => {
 
   it('passes the delivery result to the callback', async () => {
     const env = new TestEnvironment();
-    env.outcome = 'failed';
+    env.outcome = 'unreachable';
     const callback = jasmine.createSpy('callback');
     env.service.notify(new Error('offline error'), callback);
     await env.settle();
@@ -189,7 +246,7 @@ describe('ErrorReportingService pending reports', () => {
     const circular: any = { name: 'circular' };
     circular.self = circular;
     env.service.addMeta({ error: new Error('metadata error'), circular });
-    env.outcome = 'failed';
+    env.outcome = 'unreachable';
     env.service.notify(new Error('offline error'));
     await env.settle();
 
@@ -210,6 +267,7 @@ class TestEnvironment {
   readonly sentEvents: Event[] = [];
   readonly errorTime = new Date('2020-07-30T01:15:59.000Z');
   readonly deliveryError = new Error('Request failed with status 0');
+  readonly rejectionError = new Error('Request failed with status 400');
   /** The outcome of each call to notify, until the queue in outcomes is used up. */
   outcome: DeliveryOutcome = 'delivered';
   outcomes: DeliveryOutcome[] = [];
@@ -218,7 +276,6 @@ class TestEnvironment {
   lastBreadcrumb = 'before the error';
 
   constructor() {
-    const injector = Injector.create({ providers: [{ provide: OfflineStore, useValue: this.offlineStore }] });
     when(this.mockedBugsnagService.notify(anything(), anything())).thenCall(
       async (error: Error, onError: (event: Event) => void): Promise<DeliveryResult> => {
         this.notifyCount++;
@@ -238,18 +295,30 @@ class TestEnvironment {
         if (outcome === 'cancelled') return { outcome, event };
         onError(event);
         this.sentEvents.push(event);
-        return outcome === 'failed' ? { outcome, event, error: this.deliveryError } : { outcome, event };
+        if (outcome === 'unreachable') return { outcome, event, error: this.deliveryError };
+        if (outcome === 'rejected') return { outcome, event, error: this.rejectionError };
+        return { outcome, event };
       }
     );
-    this.service = new ErrorReportingService(instance(this.mockedBugsnagService), injector);
+    this.service = this.createService();
+  }
+
+  /** Creates another instance of the service, as another tab would have, using the same offline store. */
+  createService(): ErrorReportingService {
+    const injector = Injector.create({ providers: [{ provide: OfflineStore, useValue: this.offlineStore }] });
+    return new ErrorReportingService(instance(this.mockedBugsnagService), injector);
   }
 
   get pendingReports(): Promise<PendingErrorReport[]> {
     return this.offlineStore.getAll<PendingErrorReport>(PENDING_ERROR_REPORTS);
   }
 
-  /** Waits for the reports to be stored in the offline store. */
-  settle(): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve));
+  /** Waits for the reports to be stored in the offline store, including waiting for the locks to be released. */
+  async settle(): Promise<void> {
+    let locks: LockManagerSnapshot;
+    do {
+      await new Promise(resolve => setTimeout(resolve));
+      locks = await navigator.locks.query();
+    } while ((locks.held?.length ?? 0) + (locks.pending?.length ?? 0) > 0);
   }
 }
