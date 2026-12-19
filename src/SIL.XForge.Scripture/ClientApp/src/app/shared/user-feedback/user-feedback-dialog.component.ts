@@ -1,6 +1,6 @@
 import { CdkScrollable } from '@angular/cdk/scrolling';
 import { CdkTextareaAutosize } from '@angular/cdk/text-field';
-import { Component, DestroyRef, Inject, OnInit, Optional } from '@angular/core';
+import { Component, DestroyRef, Inject, OnInit } from '@angular/core';
 import { FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButton } from '@angular/material/button';
 import {
@@ -116,7 +116,7 @@ export class UserFeedbackDialogComponent implements OnInit {
     private readonly brandingService: BrandingService,
     private readonly activatedProjectService: ActivatedProjectService,
     private readonly destroyRef: DestroyRef,
-    @Optional() @Inject(MAT_DIALOG_DATA) private readonly data: UserFeedbackDialogData | null
+    @Inject(MAT_DIALOG_DATA) private readonly data: UserFeedbackDialogData
   ) {
     if (this.requireProjectReference) {
       this.feedbackForm.controls.paratextId.addValidators(Validators.required);
@@ -124,7 +124,7 @@ export class UserFeedbackDialogComponent implements OnInit {
   }
 
   get requireProjectReference(): boolean {
-    return this.data?.requireProjectReference === true;
+    return this.data.requireProjectReference === true;
   }
 
   get siteName(): string {
@@ -160,7 +160,7 @@ export class UserFeedbackDialogComponent implements OnInit {
     const feedback: string = this.feedbackForm.controls.feedback.value;
     const feedbackParams: UserFeedbackParams = {
       type: FeedbackType.HowSfImpactedProject,
-      source: this.data?.source ?? FeedbackSourcePage.GenerateDraftPage,
+      source: this.data.source,
       permission,
       feedback
     };
