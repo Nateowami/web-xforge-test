@@ -30,7 +30,7 @@ import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/
 import { SF_PROJECT_RIGHTS, SFProjectDomain } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-rights';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
 import { getTextAudioId } from 'realtime-server/lib/esm/scriptureforge/models/text-audio';
-import { Chapter, TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
+import { TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { toVerseRef, VerseRefData } from 'realtime-server/lib/esm/scriptureforge/models/verse-ref-data';
 import { asyncScheduler, BehaviorSubject, combineLatest, merge, Observable, of, Subscription } from 'rxjs';
 import { distinctUntilChanged, filter, map, startWith, take, throttleTime } from 'rxjs/operators';
@@ -57,6 +57,7 @@ import { PermissionsService } from '../../core/permissions.service';
 import { SFProjectService } from '../../core/sf-project.service';
 import { BookChapterChooserComponent } from '../../shared/book-chapter-chooser/book-chapter-chooser.component';
 import { ShareButtonComponent } from '../../shared/share/share-button.component';
+import { getExistingChapterNum } from '../../shared/utils';
 import { getVerseRefFromSegmentRef, getVerseStrFromSegmentRef } from '../../shared/verse-utils';
 import { ChapterAudioDialogData } from '../chapter-audio-dialog/chapter-audio-dialog.component';
 import { ChapterAudioDialogService } from '../chapter-audio-dialog/chapter-audio-dialog.service';
@@ -611,17 +612,14 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
 
           this.activeQuestionScope = routeScope;
 
-          // Reroute to the first chapter if the routed chapter does not exist in the book, as the editor does
-          const routeBookChapters: Chapter[] | undefined = this.projectDoc?.data?.texts.find(
-            t => t.bookNum === routeBookNum
-          )?.chapters;
-          if (
-            routeChapterNum != null &&
-            routeBookChapters != null &&
-            routeBookChapters.length > 0 &&
-            !routeBookChapters.some(c => c.number === routeChapterNum)
-          ) {
-            this.navigateBookChapter(routeProjectId, routeScope, routeBookNum, routeBookChapters[0].number, {
+          // Reroute to the book's first chapter if the routed chapter does not exist in the book
+          const existingChapterNum: number | undefined = getExistingChapterNum(
+            this.projectDoc?.data,
+            routeBookNum,
+            routeChapterNum
+          );
+          if (routeChapterNum != null && existingChapterNum != null && existingChapterNum !== routeChapterNum) {
+            this.navigateBookChapter(routeProjectId, routeScope, routeBookNum, existingChapterNum, {
               replaceUrl: true
             });
             return;
@@ -1711,14 +1709,14 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
       lastSelected.chapterNum != null &&
       (routeBookNum == null || routeBookNum === lastSelected.bookNum)
     ) {
-      const lastBookChapters: Chapter[] =
-        this.projectDoc.data.texts.find(t => t.bookNum === lastSelected.bookNum)?.chapters ?? [];
-      // The stored chapter may no longer exist in the book, so fall back to the book's first chapter,
-      // as ResumeCheckingService does
-      if (lastBookChapters.some(c => c.number === lastSelected.chapterNum)) {
-        suggestedBookChapter = lastSelected;
-      } else if (lastBookChapters.length > 0) {
-        suggestedBookChapter = { bookNum: lastSelected.bookNum, chapterNum: lastBookChapters[0].number };
+      // The stored chapter may not exist in the book
+      const chapterNum: number | undefined = getExistingChapterNum(
+        this.projectDoc.data,
+        lastSelected.bookNum,
+        lastSelected.chapterNum
+      );
+      if (chapterNum != null) {
+        suggestedBookChapter = { bookNum: lastSelected.bookNum, chapterNum };
       }
     }
 
@@ -1742,9 +1740,8 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
     // OR no questions within provided route book, so route to the first chapter of the project
     // or provided route book.
     if (suggestedBookChapter == null) {
-      const texts: TextInfo[] = this.projectDoc!.data!.texts;
       const navBookNum: number = routeBookNum ?? this.books[0];
-      const navChapterNum: number = texts.find(t => t.bookNum === navBookNum)!.chapters[0].number;
+      const navChapterNum: number = getExistingChapterNum(this.projectDoc.data, navBookNum) ?? 1;
 
       suggestedBookChapter = {
         bookNum: navBookNum,
