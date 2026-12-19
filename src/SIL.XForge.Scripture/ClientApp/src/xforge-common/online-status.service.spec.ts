@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
-import { fakeAsync, flush } from '@angular/core/testing';
-import { instance, mock, when } from 'ts-mockito';
+import { fakeAsync, flush, tick } from '@angular/core/testing';
+import { NEVER, of } from 'rxjs';
+import { anything, instance, mock, when } from 'ts-mockito';
 import { OnlineStatusService } from './online-status.service';
 import { noopDestroyRef } from './realtime.service';
 
@@ -74,6 +75,30 @@ describe('OnlineStatusService', () => {
     expect(env.onlineStatusService.isOnline).toBe(false);
     env.onlineStatusService.webSocketResponse = true;
     expect(env.onlineStatusService.isOnline).toBe(true);
+  }));
+
+  it('checkOnline resolves false when the ping takes longer than the timeout', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.onlineStatus = true;
+    when(mockedHttpClient.get('ping', anything())).thenReturn(NEVER);
+    let result: boolean | undefined;
+    void env.onlineStatusService.checkOnline(1000).then(r => (result = r));
+
+    tick(999);
+    expect(result).toBeUndefined();
+    tick(1);
+    expect(result).toBe(false);
+  }));
+
+  it('checkOnline resolves true when the server answers the ping within the timeout', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.onlineStatus = true;
+    when(mockedHttpClient.get('ping', anything())).thenReturn(of('ok') as any);
+    let result: boolean | undefined;
+    void env.onlineStatusService.checkOnline(1000).then(r => (result = r));
+
+    tick();
+    expect(result).toBe(true);
   }));
 });
 
