@@ -60,6 +60,8 @@ describe('ResumeCheckingService', () => {
     routerEvents$ = new BehaviorSubject<any>({});
 
     when(mockActivatedProjectService.projectId).thenReturn('project01');
+    // resetCalls() keeps stubs, so clear this one to stop it leaking between tests
+    when(mockActivatedProjectService.projectDoc).thenReturn(undefined);
     when(mockActivatedProjectService.projectId$).thenReturn(of('project01'));
     when(mockActivatedProjectService.changes$).thenReturn(activatedProjectChange$);
 
@@ -221,27 +223,8 @@ describe('ResumeCheckingService', () => {
   }));
 
   it('should update user config when currentParams$ changes during checking', fakeAsync(async () => {
-    const userConfigDoc = mock(SFProjectUserConfigDoc);
-    const opsSets: { path: string; value: any }[] = [];
-    when(userConfigDoc.submitJson0Op(anything())).thenCall((fn: (op: Json0OpBuilder<SFProjectUserConfig>) => void) => {
-      fn({
-        set: (path: any, value: any) => {
-          opsSets.push({ path: path.toString(), value });
-        }
-      } as Json0OpBuilder<SFProjectUserConfig>);
-    });
+    const opsSets = navigateWithUserConfig({}, { bookId: 'MRK', chapter: '23' });
 
-    service['projectUserConfigDoc$'].next(instance(userConfigDoc));
-
-    when(mockRouter.url).thenReturn('/projects/project01/checking');
-    when(mockRouter.routerState).thenReturn({
-      snapshot: {
-        root: { firstChild: { params: { bookId: 'MRK', chapter: '23' } as Params } as ActivatedRouteSnapshot }
-      }
-    } as any);
-    routerEvents$.next(new NavigationEnd(-1, '', '')); // Trigger route change
-
-    verify(userConfigDoc.submitJson0Op(anything())).once();
     expect(opsSets.length).toEqual(3);
     expect(opsSets[0].path).toContain('puc.selectedTask');
     expect(opsSets[0].value).toEqual('checking');
@@ -265,6 +248,33 @@ describe('ResumeCheckingService', () => {
   }));
 
   it('should keep the stored chapter when the route has no chapter and the book is unchanged', fakeAsync(async () => {
+    when(mockActivatedProjectService.projectDoc).thenReturn({
+      data: {
+        texts: [{ bookNum: 40, chapters: [{ number: 1 }, { number: 2 }, { number: 3 }] as Chapter[] } as TextInfo]
+      } as SFProjectProfile
+    } as SFProjectProfileDoc);
+    const opsSets = navigateWithUserConfig({ selectedBookNum: 40, selectedChapterNum: 2 }, { bookId: 'MAT' });
+
+    expect(opsSets.length).toEqual(3);
+    expect(opsSets[1].path).toContain('puc.selectedBookNum');
+    expect(opsSets[1].value).toEqual(40);
+    expect(opsSets[2].path).toContain('puc.selectedChapterNum');
+    expect(opsSets[2].value).toEqual(2);
+  }));
+
+  it('should unset the stored chapter when the book changes and its chapters are not known', fakeAsync(async () => {
+    // No project doc loaded
+    const opsSets = navigateWithUserConfig({ selectedBookNum: 40, selectedChapterNum: 2 }, { bookId: 'JDT' });
+
+    expect(opsSets.length).toEqual(3);
+    expect(opsSets[1].path).toContain('puc.selectedBookNum');
+    expect(opsSets[1].value).toEqual(68);
+    expect(opsSets[2].op).toEqual('unset');
+    expect(opsSets[2].path).toContain('puc.selectedChapterNum');
+  }));
+
+  it('should leave the stored chapter when the book is unchanged and its chapters are not known', fakeAsync(async () => {
+    // No project doc loaded
     const opsSets = navigateWithUserConfig({ selectedBookNum: 40, selectedChapterNum: 2 }, { bookId: 'MAT' });
 
     expect(opsSets.length).toEqual(2);
@@ -276,14 +286,17 @@ describe('ResumeCheckingService', () => {
   function navigateWithUserConfig(
     userConfig: Partial<SFProjectUserConfig>,
     params: Params
-  ): { path: string; value: any }[] {
+  ): { op?: 'unset'; path: string; value?: any }[] {
     const userConfigDoc = mock(SFProjectUserConfigDoc);
-    const opsSets: { path: string; value: any }[] = [];
+    const opsSets: { op?: 'unset'; path: string; value?: any }[] = [];
     when(userConfigDoc.data).thenReturn(userConfig as SFProjectUserConfig);
     when(userConfigDoc.submitJson0Op(anything())).thenCall((fn: (op: Json0OpBuilder<SFProjectUserConfig>) => void) => {
       fn({
         set: (path: any, value: any) => {
           opsSets.push({ path: path.toString(), value });
+        },
+        unset: (path: any) => {
+          opsSets.push({ op: 'unset', path: path.toString() });
         }
       } as Json0OpBuilder<SFProjectUserConfig>);
     });

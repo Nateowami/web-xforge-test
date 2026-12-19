@@ -612,13 +612,23 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
 
           this.activeQuestionScope = routeScope;
 
-          // Reroute to the book's first chapter if the routed chapter does not exist in the book
+          // Reroute to the book's first chapter if the routed chapter does not exist in the book, unless the route is
+          // for the active question (a question can still be in a chapter that has since been removed)
           const existingChapterNum: number | undefined = getExistingChapterNum(
             this.projectDoc?.data,
             routeBookNum,
             routeChapterNum
           );
-          if (routeChapterNum != null && existingChapterNum != null && existingChapterNum !== routeChapterNum) {
+          const activeQuestionVerseRef: VerseRefData | undefined =
+            this.questionsList?.activeQuestionDoc?.data?.verseRef;
+          const isActiveQuestionChapter: boolean =
+            activeQuestionVerseRef?.bookNum === routeBookNum && activeQuestionVerseRef?.chapterNum === routeChapterNum;
+          if (
+            routeChapterNum != null &&
+            existingChapterNum != null &&
+            existingChapterNum !== routeChapterNum &&
+            !isActiveQuestionChapter
+          ) {
             this.navigateBookChapter(routeProjectId, routeScope, routeBookNum, existingChapterNum, {
               replaceUrl: true
             });
