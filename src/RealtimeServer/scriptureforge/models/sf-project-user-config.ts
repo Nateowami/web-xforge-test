@@ -32,6 +32,8 @@ export interface SFProjectUserConfig extends ProjectData {
   lynxInsightState: LynxInsightUserData;
   selectedDraftTargetParatextId?: string;
   showEditorTabsInSinglePane?: boolean;
-  /** When the user last dismissed the feedback notice (an ISO 8601 date), keyed by the page the notice was on. */
-  feedbackNoticeDismissedDates?: { [source: string]: string };
+  /** ISO date string of when the user dismissed the community checking feedback notice. */
+  checkingFeedbackDismissalDate?: string;
+  /** ISO date string of when the user last submitted feedback from the community checking feedback notice. */
+  checkingFeedbackSubmissionDate?: string;
 }

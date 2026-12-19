@@ -542,33 +542,24 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
         if (!_projectRights.HasRight(project, curUserId, SFProjectDomain.Questions, Operation.Create))
             return false;
 
-        const string source = FeedbackSourcePage.CommunityCheckingPage;
         DateTime now = DateTime.UtcNow;
-        bool submittedFeedbackRecently = await _userFeedback
-            .Query()
-            .AnyAsync(f =>
-                f.ProjectRef == projectId
-                && f.UserRef == curUserId
-                && f.Source == source
-                && f.DateSubmitted > now.AddYears(-1)
-            );
-        if (submittedFeedbackRecently)
-            return false;
-
         Attempt<SFProjectUserConfig> userConfigAttempt = await RealtimeService.TryGetSnapshotAsync<SFProjectUserConfig>(
             SFProjectUserConfig.GetDocId(projectId, curUserId)
         );
         if (
             userConfigAttempt.TryResult(out SFProjectUserConfig userConfig)
-            && userConfig.FeedbackNoticeDismissedDates?.TryGetValue(source, out DateTime dateDismissed) == true
-            && dateDismissed > now.AddDays(-90)
+            && (
+                userConfig.CheckingFeedbackSubmissionDate > now.AddYears(-1)
+                || userConfig.CheckingFeedbackDismissalDate > now.AddDays(-90)
+            )
         )
         {
             return false;
         }
 
+        // Archived questions count, as they show the team has been using community checking.
         // The dates in realtime docs are stored as ISO 8601 strings, so they sort correctly, but cannot be compared
-        // with a DateTime in a query
+        // with a DateTime in a query.
         Question? oldestQuestion = await RealtimeService
             .QuerySnapshots<Question>()
             .Where(q => q.ProjectRef == projectId)

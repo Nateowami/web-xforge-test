@@ -51,14 +51,8 @@
     }
   </div>
 
-  @if (canCreateQuestion && showFeedbackNotice) {
-    <app-user-feedback
-      class="feedback-notice"
-      [source]="feedbackSourcePage"
-      [dismissible]="true"
-      (submitted)="onFeedbackSubmitted()"
-      (dismissed)="onFeedbackNoticeDismissed()"
-    ></app-user-feedback>
+  @if (showFeedbackNotice) {
+    <app-user-feedback class="feedback-notice" [source]="feedbackSourcePage"></app-user-feedback>
   }
 
   @if (canEditQuestion) {
