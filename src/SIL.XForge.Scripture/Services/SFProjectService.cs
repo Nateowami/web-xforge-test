@@ -335,6 +335,12 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
             var tasks = new List<Task>();
             foreach (string projectUserId in projectUserIds)
                 tasks.Add(removeUser(projectUserId));
+
+            // The source check above is a snapshot, so another admin may have made this project a source since then.
+            // Remove any such references rather than leave them pointing at a project that no longer exists.
+            string[] referringProjectIds = GetProjectsWithReferenceToSource(projectId);
+            foreach (string referringProjectId in referringProjectIds)
+                tasks.Add(RemoveSourceReferencesAsync(conn, referringProjectId, projectId));
             await Task.WhenAll(tasks);
         }
 
@@ -2666,6 +2672,49 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
                 Tag = sourcePTProject.LanguageTag,
             },
         };
+    }
+
+    private string[] GetProjectsWithReferenceToSource(string sourceProjectId) =>
+        [
+            .. RealtimeService
+                .QuerySnapshots<SFProject>()
+                .Where(p =>
+                    (p.TranslateConfig.Source != null && p.TranslateConfig.Source.ProjectRef == sourceProjectId)
+                    || p.TranslateConfig.DraftConfig.DraftingSources.Any(s => s.ProjectRef == sourceProjectId)
+                    || p.TranslateConfig.DraftConfig.TrainingSources.Any(s => s.ProjectRef == sourceProjectId)
+                )
+                .Select(p => p.Id),
+        ];
+
+    private static async Task RemoveSourceReferencesAsync(IConnection conn, string projectId, string sourceProjectId)
+    {
+        IDocument<SFProject> projectDoc = await conn.FetchAsync<SFProject>(projectId);
+        if (!projectDoc.IsLoaded)
+            return;
+
+        await projectDoc.SubmitJson0OpAsync(op =>
+        {
+            TranslateConfig translateConfig = projectDoc.Data.TranslateConfig;
+            if (translateConfig.Source?.ProjectRef == sourceProjectId)
+                op.Unset(p => p.TranslateConfig.Source);
+
+            DraftConfig draftConfig = translateConfig.DraftConfig;
+            if (draftConfig.DraftingSources.Any(s => s.ProjectRef == sourceProjectId))
+            {
+                op.Set(
+                    p => p.TranslateConfig.DraftConfig.DraftingSources,
+                    [.. draftConfig.DraftingSources.Where(s => s.ProjectRef != sourceProjectId)]
+                );
+            }
+
+            if (draftConfig.TrainingSources.Any(s => s.ProjectRef == sourceProjectId))
+            {
+                op.Set(
+                    p => p.TranslateConfig.DraftConfig.TrainingSources,
+                    [.. draftConfig.TrainingSources.Where(s => s.ProjectRef != sourceProjectId)]
+                );
+            }
+        });
     }
 
     /// <summary>
