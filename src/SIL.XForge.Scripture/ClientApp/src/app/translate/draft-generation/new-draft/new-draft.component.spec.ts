@@ -1061,6 +1061,7 @@ describe('NewDraftComponent', () => {
 
         verify(mockedErrorHandler.handleError(anything())).never();
         verify(mockedRouter.navigate(anything())).never();
+        expect(env.component.abortMode).toEqual('offline');
         expect(env.abortScreenText).toContain('Draft generation is not available offline.');
         expect(env.abortScreenText).not.toContain('could not be accessed');
       }));
@@ -1074,6 +1075,7 @@ describe('NewDraftComponent', () => {
 
         verify(mockedErrorHandler.handleError(anything())).never();
         verify(mockedRouter.navigate(anything())).never();
+        expect(env.component.abortMode).toEqual('offline');
         expect(env.abortScreenText).toContain('Draft generation is not available offline.');
       }));
     });
