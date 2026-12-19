@@ -36,24 +36,17 @@ export class QuestionDialogService {
 
   /** Opens a question dialog that can be used to add a new question or edit an existing question. */
   async questionDialog(config: QuestionDialogData): Promise<QuestionDoc | undefined> {
-    let savedQuestionDoc: QuestionDoc | undefined;
     const data: QuestionDialogComponentData = {
       ...config,
-      saveQuestion: async (result: QuestionDialogResult) => {
-        savedQuestionDoc = await this.saveQuestion(config, result);
-        return savedQuestionDoc != null;
-      }
+      saveQuestion: (result: QuestionDialogResult) => this.saveQuestion(config, result)
     };
     const dialogConfig: MatDialogConfig = { data, autoFocus: true, disableClose: true };
     const dialogRef = this.dialogService.openMatDialog(QuestionDialogComponent, dialogConfig) as MatDialogRef<
       QuestionDialogComponent,
-      QuestionDialogResult | 'close'
+      QuestionDoc | 'close'
     >;
-    const result: QuestionDialogResult | 'close' | undefined = await lastValueFrom(dialogRef.afterClosed());
-    if (result == null || result === 'close') {
-      return config.questionDoc;
-    }
-    return savedQuestionDoc;
+    const result: QuestionDoc | 'close' | undefined = await lastValueFrom(dialogRef.afterClosed());
+    return result == null || result === 'close' ? config.questionDoc : result;
   }
 
   /**
