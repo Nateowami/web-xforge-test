@@ -31,7 +31,7 @@ import {
   QuestionDialogComponent,
   QuestionDialogComponentData,
   QuestionDialogData,
-  QuestionDialogResult
+  QuestionDialogSaveRequest
 } from './question-dialog.component';
 import { QuestionDialogService } from './question-dialog.service';
 
@@ -58,7 +58,7 @@ describe('QuestionDialogService', () => {
 
   it('should add a question', async () => {
     const env = new TestEnvironment();
-    const result: QuestionDialogResult = {
+    const result: QuestionDialogSaveRequest = {
       text: 'question added',
       verseRef: new VerseRef('MAT 1:3'),
       audio: {}
@@ -71,7 +71,7 @@ describe('QuestionDialogService', () => {
 
   it('saves the question while the dialog is still open and returns the question the dialog closes with', async () => {
     const env = new TestEnvironment();
-    const result: QuestionDialogResult = {
+    const result: QuestionDialogSaveRequest = {
       text: 'question added',
       verseRef: new VerseRef('MAT 1:3'),
       audio: { fileName: 'someFileName.mp3', blob: new Blob() }
@@ -99,7 +99,7 @@ describe('QuestionDialogService', () => {
 
   it('should not create question if user does not have permission', async () => {
     const env = new TestEnvironment();
-    const result: QuestionDialogResult = {
+    const result: QuestionDialogSaveRequest = {
       text: 'This question is added just as user role is changed',
       verseRef: new VerseRef('MAT 1:3'),
       audio: {}
@@ -113,7 +113,7 @@ describe('QuestionDialogService', () => {
 
   it('uploads audio when provided', async () => {
     const env = new TestEnvironment();
-    const result: QuestionDialogResult = {
+    const result: QuestionDialogSaveRequest = {
       text: 'question added',
       verseRef: new VerseRef('MAT 1:3'),
       audio: { fileName: 'someFileName.mp3', blob: new Blob() }
@@ -126,7 +126,7 @@ describe('QuestionDialogService', () => {
 
   it('edits a question', async () => {
     const env = new TestEnvironment();
-    const result: QuestionDialogResult = {
+    const result: QuestionDialogSaveRequest = {
       text: 'question edited',
       verseRef: new VerseRef('MAT 1:3'),
       audio: {}
@@ -140,7 +140,7 @@ describe('QuestionDialogService', () => {
 
   it('leaves the question unchanged if the audio fails to upload or store', async () => {
     const env = new TestEnvironment();
-    const result: QuestionDialogResult = {
+    const result: QuestionDialogSaveRequest = {
       text: 'question added',
       verseRef: new VerseRef('MAT 1:3'),
       audio: { fileName: 'someFileName.mp3', blob: new Blob() }
@@ -169,7 +169,7 @@ describe('QuestionDialogService', () => {
 
   it('removes audio if audio deleted', async () => {
     const env = new TestEnvironment();
-    const result: QuestionDialogResult = {
+    const result: QuestionDialogSaveRequest = {
       text: 'question edited',
       verseRef: new VerseRef('MAT 1:3'),
       audio: { status: 'reset' }
@@ -251,7 +251,7 @@ class TestEnvironment {
   }
 
   /** Saves the question, as the open dialog does when the user clicks Save. */
-  save(result: QuestionDialogResult): Promise<QuestionDoc | undefined> {
+  save(result: QuestionDialogSaveRequest): Promise<QuestionDoc | undefined> {
     return this.dialogData!.saveQuestion(result);
   }
 
