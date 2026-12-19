@@ -293,6 +293,32 @@ describe('CheckingComponent', () => {
       expect(env.router.url).toContain('MAT/3?scope=book');
     }));
 
+    it('opens a question whose chapter does not exist in the book', fakeAsync(() => {
+      const testProject: SFProject = TestEnvironment.generateTestProject();
+      const mat: TextInfo = testProject.texts.find(t => t.bookNum === 40)!;
+      mat.chapters = mat.chapters.filter(c => c.number === 3);
+      const env = new TestEnvironment({
+        user: ADMIN_USER,
+        testProject,
+        projectBookRoute: 'MAT',
+        projectChapterRoute: 3,
+        questionScope: 'book'
+      });
+      expect(env.component.questionsList!.activeQuestionDoc).toBeUndefined();
+
+      // The only MAT question is in chapter 1, which does not exist
+      env.selectQuestion(1);
+      expect(env.router.url).toContain('MAT/1?scope=book');
+      env.setBookChapter('MAT', 1);
+      env.fixture.detectChanges();
+
+      expect(env.router.url).toContain('MAT/1?scope=book');
+      expect(env.component.chapter).toEqual(1);
+      expect(env.component.questionsList!.activeQuestionDoc!.data!.dataId).toBe('q16Id');
+      flush();
+      discardPeriodicTasks();
+    }));
+
     describe('Prev/Next question buttons', () => {
       it('can navigate using next button', fakeAsync(() => {
         const env = new TestEnvironment({ user: ADMIN_USER });
