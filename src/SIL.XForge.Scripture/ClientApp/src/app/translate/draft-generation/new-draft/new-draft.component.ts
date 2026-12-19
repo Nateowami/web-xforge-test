@@ -35,7 +35,6 @@ import { CopyrightBannerComponent } from '../../../shared/copyright-banner/copyr
 import { NoticeComponent } from '../../../shared/notice/notice.component';
 import { ChapterSet, VerboseScriptureRange } from '../../../shared/scripture-range';
 import { projectLabel } from '../../../shared/utils';
-import { isSFProjectSyncing } from '../../../sync/sync.component';
 import { NllbLanguageService } from '../../nllb-language.service';
 import { ConfirmSourcesComponent } from '../confirm-sources/confirm-sources.component';
 import { BuildConfig, StartBuildResult } from '../draft-generation';
@@ -51,6 +50,7 @@ import {
   NewDraftLogicHandler,
   scriptureRangeToBookListWithoutChapterDetail
 } from './new-draft-logic-handler';
+import { NewDraftProjectWatcher } from './new-draft-project-watcher';
 import { defaultSelectedTrainingDataFiles } from './training-data-file-selection';
 import { formatTrainingBooksSummary } from './training-data-summary';
 
@@ -120,6 +120,7 @@ export class NewDraftComponent {
   initData?: { projectId: string };
 
   private currentUserDoc?: UserDoc;
+  private projectWatcher?: NewDraftProjectWatcher;
 
   constructor(
     private readonly activatedProjectService: ActivatedProjectService,
@@ -170,7 +171,7 @@ export class NewDraftComponent {
     };
 
     this.initTrainingDataFiles(this.initData.projectId);
-    this.watchForDraftStartedElsewhere();
+    this.watchInvolvedProjects();
 
     const sources = this.logicHandler.sources;
     const targetTag = this.activatedProjectService.projectDoc?.data?.writingSystem.tag;
@@ -195,7 +196,7 @@ export class NewDraftComponent {
       this.page = 'pending_updates';
     } else {
       this.page = 'preface';
-      this.armSyncWatcher();
+      this.armSyncWatch();
     }
     this.logicHandler.status$
       .pipe(
@@ -315,14 +316,14 @@ export class NewDraftComponent {
   async onPendingUpdatesComplete(syncedProjectIds: string[]): Promise<void> {
     if (syncedProjectIds.length === 0) {
       this.page = 'preface';
-      this.armSyncWatcher();
+      this.armSyncWatch();
       return;
     }
     this.page = 'loading';
     try {
       await this.logicHandler.reload();
       this.page = 'preface';
-      this.armSyncWatcher();
+      this.armSyncWatch();
     } catch (error) {
       // Mirror init-failure handling: route to the app-wide error handler and navigate back rather than stranding the
       // user on the spinner with stale data.
@@ -331,81 +332,45 @@ export class NewDraftComponent {
     }
   }
 
-  private syncWatcherArmed = false;
-
   /**
-   * Begins watching involved projects for a sync that starts after this point; aborts if one does. Called at
-   * "lock-in" when the user leaves the pre-step (or immediately if there was none). A project already syncing
-   * at lock-in is treated as the baseline and does not trigger an abort.
+   * Leaves the wizard when an involved project changes underneath it (see {@link NewDraftProjectWatcher}): a sync aborts
+   * with 'project_syncing', and a draft started elsewhere goes to the draft generation page, which shows its progress.
+   * Watches from the start of input, including the pending-updates pre-step.
    */
-  private armSyncWatcher(): void {
-    if (this.syncWatcherArmed) return;
-    this.syncWatcherArmed = true;
-
-    const sources = this.logicHandler.sources;
-    const involvedIds = new Set([
-      this.initData!.projectId,
-      ...(sources?.draftingSources.map(s => s.projectRef) ?? []),
-      ...(sources?.trainingSources.map(s => s.projectRef) ?? [])
-    ]);
-
-    for (const projectId of involvedIds) {
-      void this.watchProjectForSync(projectId);
-    }
-  }
-
-  private async watchProjectForSync(projectId: string): Promise<void> {
-    try {
-      // The target is already loaded; sources are fetched as profile docs, which also carry sync status.
-      const projectDoc: SFProjectProfileDoc =
-        projectId === this.initData?.projectId && this.activatedProjectService.projectDoc != null
-          ? this.activatedProjectService.projectDoc
-          : await this.projectService.getProfile(projectId);
-
-      let wasSyncing = projectDoc.data != null && isSFProjectSyncing(projectDoc.data);
-      projectDoc.remoteChanges$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(() => {
-        const data = projectDoc.data;
-        if (data == null) return;
-        const syncing = isSFProjectSyncing(data);
-        // Abort only on the not-syncing → syncing edge; a project already syncing at arm time is the baseline. Once
-        // building, ignore syncs — starting a build triggers one itself (see `building`).
-        if (syncing && !wasSyncing && !this.building) this.logicHandler.abort('project_syncing');
-        wasSyncing = syncing;
-      });
-    } catch (error) {
-      this.errorReportingService.silentError(
-        'Failed to watch a project for sync during drafting',
-        ErrorReportingService.normalizeError(error)
-      );
-    }
-  }
-
-  /**
-   * Leaves the wizard for the draft generation page (which shows the build's progress) when a draft starts for this
-   * project from somewhere else, e.g. another user. A project can only have one build at a time, so this wizard can no
-   * longer start one. Watches from the start of input, including the pending-updates pre-step.
-   *
-   * The signal is `draftInProgress` changing from false to true. A flag already true on entry may be stale (entry is
-   * gated on the Serval build state, not this flag), so it is not acted on; the backend clears a stale flag before it
-   * marks a new draft in progress, so that the start still shows up as a change to true.
-   */
-  private watchForDraftStartedElsewhere(): void {
-    const projectDoc: SFProjectProfileDoc | undefined = this.activatedProjectService.projectDoc;
-    if (projectDoc == null) return;
-
-    const isDraftInProgress = (): boolean => projectDoc.data?.translateConfig.draftConfig.draftInProgress === true;
-    let wasDraftInProgress = isDraftInProgress();
-    projectDoc.remoteChanges$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(() => {
-      const draftInProgress = isDraftInProgress();
-      if (draftInProgress && !wasDraftInProgress && !this.building) {
-        // The backend marks the draft in progress before it syncs the projects, so latch `building` to stop that sync
-        // from showing the 'project_syncing' abort screen while navigating away.
-        this.building = true;
+  private watchInvolvedProjects(): void {
+    const targetDoc: SFProjectProfileDoc | undefined = this.activatedProjectService.projectDoc;
+    if (targetDoc == null) return;
+    this.projectWatcher = new NewDraftProjectWatcher(
+      targetDoc,
+      this.projectService,
+      this.errorReportingService,
+      this.destroyRef
+    );
+    this.projectWatcher.leave$
+      .pipe(
+        filter(() => !this.building),
+        take(1),
+        quietTakeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(reason => {
+        if (reason === 'project_syncing') {
+          this.logicHandler.abort('project_syncing');
+          return;
+        }
         void this.dialogService.message('draft_generation.draft_already_running');
         this.goBack();
-      }
-      wasDraftInProgress = draftInProgress;
-    });
+      });
+  }
+
+  /**
+   * Starts treating syncs of involved projects as a reason to leave. Called at "lock-in" when the user leaves the
+   * pre-step (or immediately if there was none), as the pre-step lets the user sync projects in place.
+   */
+  private armSyncWatch(): void {
+    const sources = this.logicHandler.sources;
+    this.projectWatcher?.armSyncWatch(
+      [...(sources?.draftingSources ?? []), ...(sources?.trainingSources ?? [])].map(s => s.projectRef)
+    );
   }
 
   get currentUserEmail(): string | undefined {
@@ -506,10 +471,9 @@ export class NewDraftComponent {
 
   submitting = false;
   /**
-   * Latched when the build request is sent, suppressing the sync watcher so the backend sync that starting a build
-   * triggers doesn't self-abort with 'project_syncing'. Reset if the request fails, so a retry is guarded against
+   * Latched when the build request is sent, so the draft start and sync that the request causes on the backend don't
+   * make the wizard leave (see watchInvolvedProjects). Reset if the request fails, so a retry is guarded against
    * stale data the same way the first attempt was (unlike `submitting`, which only drives the button/spinner state).
-   * Also latched when a draft is started elsewhere (see watchForDraftStartedElsewhere).
    */
   private building = false;
   async generateDraftClicked(): Promise<void> {
