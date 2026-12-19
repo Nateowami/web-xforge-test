@@ -4042,6 +4042,66 @@ public class ParatextServiceTests
     }
 
     [Test]
+    public void UpdateCommentTag_ReturnsExistingCheckingTag()
+    {
+        var env = new TestEnvironment();
+        var associatedPtUser = new SFParatextUser(env.Username01);
+        string paratextId = env.SetupProject(env.Project01, associatedPtUser);
+        UserSecret userSecret = TestEnvironment.MakeUserSecret(env.User01, env.Username01, env.ParatextUserId01);
+        const int checkingTagId = 5;
+        env.SetupCommentTags(
+            env.ProjectScrText,
+            new NoteTag
+            {
+                TagId = checkingTagId,
+                Icon = NoteTag.checkingTagIcon,
+                Name = NoteTag.checkingTagName,
+            }
+        );
+        var checkingTag = new NoteTag
+        {
+            TagId = NoteTag.notSetId,
+            Icon = NoteTag.checkingTagIcon,
+            Name = NoteTag.checkingTagName,
+        };
+
+        Assert.That(env.Service.UpdateCommentTag(userSecret, paratextId, checkingTag), Is.EqualTo(checkingTagId));
+    }
+
+    [Test]
+    public void UpdateCommentTag_CreatesCheckingTagAgainWhenAnotherTagHasItsId()
+    {
+        var env = new TestEnvironment();
+        var associatedPtUser = new SFParatextUser(env.Username01);
+        string paratextId = env.SetupProject(env.Project01, associatedPtUser);
+        UserSecret userSecret = TestEnvironment.MakeUserSecret(env.User01, env.Username01, env.ParatextUserId01);
+        // A tag added in Paratext replaced the checking tag during send/receive, as both had this ID
+        const int checkingTagId = 5;
+        env.SetupCommentTags(
+            env.ProjectScrText,
+            new NoteTag
+            {
+                TagId = checkingTagId,
+                Icon = "01flag1",
+                Name = "Paratext tag",
+            }
+        );
+        var checkingTag = new NoteTag
+        {
+            TagId = NoteTag.notSetId,
+            Icon = NoteTag.checkingTagIcon,
+            Name = NoteTag.checkingTagName,
+        };
+
+        int tagId = env.Service.UpdateCommentTag(userSecret, paratextId, checkingTag);
+
+        Assert.That(tagId, Is.EqualTo(env.TagCount + 1));
+        ParatextSettings? settings = env.Service.GetParatextSettings(userSecret, paratextId);
+        Assert.That(settings?.NoteTags.Single(t => t.Name == NoteTag.checkingTagName).TagId, Is.EqualTo(tagId));
+        Assert.That(settings?.NoteTags.Single(t => t.TagId == checkingTagId).Name, Is.EqualTo("Paratext tag"));
+    }
+
+    [Test]
     public async Task SendReceiveAsync_BadArguments()
     {
         var env = new TestEnvironment();
