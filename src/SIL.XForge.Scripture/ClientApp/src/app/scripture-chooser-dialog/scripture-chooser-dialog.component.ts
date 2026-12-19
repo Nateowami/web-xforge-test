@@ -1,11 +1,13 @@
 import { CdkScrollable } from '@angular/cdk/scrolling';
-import { Component, DestroyRef, ErrorHandler, Inject, OnInit } from '@angular/core';
+import { Component, DestroyRef, Inject, OnInit } from '@angular/core';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogContent, MatDialogRef, MatDialogTitle } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
+import { MatProgressBar } from '@angular/material/progress-bar';
 import { TranslocoModule } from '@ngneat/transloco';
 import { Canon, VerseRef } from '@sillsdev/scripture';
 import { catchError, from, map, Observable, of, startWith, Subject, switchMap, timeout } from 'rxjs';
+import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { I18nService } from 'xforge-common/i18n.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { TextDocId } from '../core/models/text-doc';
@@ -41,7 +43,16 @@ export interface ScriptureChooserDialogData {
   selector: 'app-scripture-reference-chooser',
   templateUrl: './scripture-chooser-dialog.component.html',
   styleUrls: ['./scripture-chooser-dialog.component.scss'],
-  imports: [TranslocoModule, MatDialogTitle, MatIconButton, MatIcon, CdkScrollable, MatDialogContent, MatButton]
+  imports: [
+    TranslocoModule,
+    MatDialogTitle,
+    MatIconButton,
+    MatIcon,
+    CdkScrollable,
+    MatDialogContent,
+    MatButton,
+    MatProgressBar
+  ]
 })
 export class ScriptureChooserDialogComponent implements OnInit {
   showing: 'books' | 'chapters' | 'verses' | 'rangeEnd' = 'books';
@@ -51,6 +62,8 @@ export class ScriptureChooserDialogComponent implements OnInit {
   chapters: number[] = [];
   /** Verses offered in the verse or end verse pane. */
   verses: number[] = [];
+  /** Whether the chapter text that decides which verses to offer is still loading. */
+  versesLoading: boolean = false;
   closeFocuses: number = 0;
 
   /** User's selection */
@@ -67,7 +80,7 @@ export class ScriptureChooserDialogComponent implements OnInit {
     public dialogRef: MatDialogRef<ScriptureChooserDialogComponent>,
     readonly i18n: I18nService,
     private readonly projectService: SFProjectService,
-    private readonly errorHandler: ErrorHandler,
+    private readonly errorReportingService: ErrorReportingService,
     destroyRef: DestroyRef,
     @Inject(MAT_DIALOG_DATA) public data: ScriptureChooserDialogData
   ) {
@@ -77,14 +90,20 @@ export class ScriptureChooserDialogComponent implements OnInit {
         switchMap(pane => {
           const verses: number[] = this.versesOf(pane.bookId, pane.chapter, pane.startingWithVerse) ?? [];
           return this.verseNumbersInText$(pane.bookId, +pane.chapter).pipe(
-            map(inText => (inText == null ? verses : verses.filter(verse => inText.has(verse)))),
+            map(inText => ({
+              verses: inText == null ? verses : verses.filter(verse => inText.has(verse)),
+              loading: false
+            })),
             // Offer no verses until the text has loaded, rather than offer verses that may be about to disappear
-            startWith([])
+            startWith({ verses: [], loading: true })
           );
         }),
         quietTakeUntilDestroyed(destroyRef)
       )
-      .subscribe(verses => (this.verses = verses));
+      .subscribe(pane => {
+        this.verses = pane.verses;
+        this.versesLoading = pane.loading;
+      });
   }
 
   get hasOTBooks(): boolean {
@@ -255,7 +274,10 @@ export class ScriptureChooserDialogComponent implements OnInit {
       map(verseNumbers => (verseNumbers.size > 0 ? verseNumbers : undefined)),
       timeout({ first: ScriptureChooserDialogComponent.textLoadTimeoutMs, with: () => of(undefined) }),
       catchError(error => {
-        this.errorHandler.handleError(error);
+        this.errorReportingService.silentError(
+          'Error while loading the chapter text to list its verses',
+          ErrorReportingService.normalizeError(error)
+        );
         return of(undefined);
       })
     );
