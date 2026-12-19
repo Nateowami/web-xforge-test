@@ -16,3 +16,15 @@ h1 > button,
 h1 > span {
   vertical-align: middle;
 }
+
+// Most chapter texts are already on the device and load in a moment; only show the bar if the wait is noticeable
+.verses-loading {
+  opacity: 0;
+  animation: appear 0s 300ms forwards;
+}
+
+@keyframes appear {
+  to {
+    opacity: 1;
+  }
+}
