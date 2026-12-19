@@ -6,6 +6,7 @@ import {
   Component,
   DestroyRef,
   DOCUMENT,
+  ElementRef,
   EventEmitter,
   Inject,
   Input,
@@ -46,7 +47,7 @@ import { SFProjectService } from '../../core/sf-project.service';
 import { TextDocService } from '../../core/text-doc.service';
 import { LynxInsightEditorObjectsComponent } from '../../translate/editor/lynx/insights/lynx-insight-editor-objects/lynx-insight-editor-objects.component';
 import { MultiCursorViewer } from '../../translate/editor/multi-viewer/multi-viewer.component';
-import { attributeFromMouseEvent } from '../utils';
+import { attributeFromMouseEvent, elementShown$ } from '../utils';
 import { getBaseVerse, getVerseRefFromSegmentRef, getVerseStrFromSegmentRef, VERSE_REGEX } from '../verse-utils';
 import { QuillFormatRegistryService } from './quill-editor-registration/quill-format-registry.service';
 import { getAttributesAtPosition, getRetainCount } from './quill-util';
@@ -109,6 +110,11 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   @Input() selectableVerses: boolean = false;
   @Input() lynxAutoCorrectionsEnabled: boolean = false;
   @Input() lynxInsightsEnabled: boolean = false;
+  /**
+   * Whether to scroll the highlighted segment into view when it is highlighted, and again when this text is shown, e.g.
+   * when its tab becomes the active tab.
+   */
+  @Input() scrollToHighlight: boolean = false;
   @Output() updated = new EventEmitter<TextUpdatedEvent>(true);
   @Output() segmentRefChange = new EventEmitter<string>();
   @Output() loaded = new EventEmitter<boolean>(true);
@@ -303,6 +309,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   private initialSegmentChecksum?: number;
   private initialSegmentFocus?: boolean;
   private _highlightSegment: boolean = false;
+  private highlightedSegmentRefs: string[] = [];
   private highlightMarker?: HTMLElement;
   private _selectionBoundsTop: number = 0;
   private highlightMarkerHeight: number = 0;
@@ -327,6 +334,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   constructor(
     private readonly destroyRef: DestroyRef,
     private readonly changeDetector: ChangeDetectorRef,
+    private readonly elementRef: ElementRef<HTMLElement>,
     private readonly dialogService: DialogService,
     private readonly projectService: SFProjectService,
     private readonly onlineStatusService: OnlineStatusService,
@@ -598,6 +606,11 @@ export class TextComponent implements AfterViewInit, OnDestroy {
         this.updateLocalCursor();
       });
 
+    // A text in a tab that is not the active tab is not displayed, so it cannot be scrolled until its tab is shown
+    elementShown$(this.elementRef.nativeElement)
+      .pipe(quietTakeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.scrollHighlightIntoView());
+
     fromEvent<KeyboardEvent>(this.document, 'keydown')
       .pipe(
         quietTakeUntilDestroyed(this.destroyRef),
@@ -774,37 +787,6 @@ export class TextComponent implements AfterViewInit, OnDestroy {
 
   getSegmentElement(segment: string): Element | null {
     return this.editor == null ? null : this.editor.container.querySelector(`usx-segment[data-segment="${segment}"]`);
-  }
-
-  /**
-   * Scrolls the nearest scrollable ancestor of the segment so that the segment is in the middle of it, if the segment
-   * is not already fully visible. Unlike EditorComponent.syncScroll(), which keeps the source text level with the
-   * target, this leaves a text alone while its segment is in view, so the user can read around it.
-   */
-  scrollSegmentIntoView(segment: string): void {
-    const element: Element | null = this.getSegmentElement(segment);
-    let container: HTMLElement | null = element?.parentElement ?? null;
-    while (
-      container != null &&
-      !(
-        container.scrollHeight > container.clientHeight &&
-        ['auto', 'scroll'].includes(getComputedStyle(container).overflowY)
-      )
-    ) {
-      container = container.parentElement;
-    }
-    if (element == null || container == null) {
-      return;
-    }
-
-    const elementBounds: DOMRect = element.getBoundingClientRect();
-    const containerBounds: DOMRect = container.getBoundingClientRect();
-    if (elementBounds.top >= containerBounds.top && elementBounds.bottom <= containerBounds.bottom) {
-      return;
-    }
-    // A segment taller than the container gets its top aligned with the top of the container
-    const offset: number = Math.max(0, (container.clientHeight - elementBounds.height) / 2);
-    container.scrollTop += elementBounds.top - containerBounds.top - offset;
   }
 
   getViewerPosition(presenceId: string): Range | undefined {
@@ -1030,11 +1012,15 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     this.highlight([]);
   }
 
+  /**
+   * Highlights the given segments, or the verse of the current segment if none are given. A text that has no id, such
+   * as one filled with setContents(), has no current segment, but can still highlight the segments it is given.
+   */
   highlight(segmentRefs?: string[]): void {
-    if (this._id == null) {
+    if (this._editor == null || (this._id == null && segmentRefs == null)) {
       return;
     }
-    if (segmentRefs == null && this._segment != null) {
+    if (segmentRefs == null && this._id != null && this._segment != null) {
       // baseVerse will be null for extra verse content (i.e. mt_1, s_1)
       const baseVerse: VerseRef | undefined = getVerseRefFromSegmentRef(this._id.bookNum, this._segment.ref);
       segmentRefs = baseVerse == null ? [this._segment.ref] : this.getVerseSegments(baseVerse);
@@ -1052,6 +1038,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
       if (!this.readOnlyEnabled) {
         this.viewModel.updateUsfmDescription();
       }
+      this.highlightedSegmentRefs = refs;
+      this.scrollHighlightIntoView();
     });
 
     this.highlightMarkerVisible = segmentRefs.length > 0;
@@ -1833,6 +1821,43 @@ export class TextComponent implements AfterViewInit, OnDestroy {
 
     const text = this.viewModel.getSegmentText(this._segment.ref);
     this._segment.update(text, segmentRange);
+  }
+
+  private scrollHighlightIntoView(): void {
+    if (this.scrollToHighlight && this.highlightedSegmentRefs.length > 0) {
+      this.scrollSegmentIntoView(this.highlightedSegmentRefs[0]);
+    }
+  }
+
+  /**
+   * Scrolls the nearest scrollable ancestor of the segment so that the segment is in the middle of it, if the segment
+   * is not already fully visible. Unlike EditorComponent.syncScroll(), which keeps the source text level with the
+   * target, this leaves a text alone while its segment is in view, so the user can read around it.
+   */
+  private scrollSegmentIntoView(segment: string): void {
+    const element: Element | null = this.getSegmentElement(segment);
+    let container: HTMLElement | null = element?.parentElement ?? null;
+    while (
+      container != null &&
+      !(
+        container.scrollHeight > container.clientHeight &&
+        ['auto', 'scroll'].includes(getComputedStyle(container).overflowY)
+      )
+    ) {
+      container = container.parentElement;
+    }
+    if (element == null || container == null) {
+      return;
+    }
+
+    const elementBounds: DOMRect = element.getBoundingClientRect();
+    const containerBounds: DOMRect = container.getBoundingClientRect();
+    if (elementBounds.top >= containerBounds.top && elementBounds.bottom <= containerBounds.bottom) {
+      return;
+    }
+    // A segment taller than the container gets its top aligned with the top of the container
+    const offset: number = Math.max(0, (container.clientHeight - elementBounds.height) / 2);
+    container.scrollTop += elementBounds.top - containerBounds.top - offset;
   }
 
   /** Filter the final segments if blank and on a new line segment (i.e. verse_2_4/p_1)
