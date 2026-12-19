@@ -247,7 +247,7 @@ class TestEnvironment {
     this.fixture = TestBed.createComponent(ChildViewContainerComponent);
     this.dialogRef = TestBed.inject(MatDialog).open(UserFeedbackDialogComponent, {
       viewContainerRef: this.fixture.componentInstance.childViewContainer,
-      data: args.source == null ? undefined : { source: args.source }
+      data: { source: args.source ?? FeedbackSourcePage.GenerateDraftPage }
     });
     this.component = this.dialogRef.componentInstance;
     tick();
