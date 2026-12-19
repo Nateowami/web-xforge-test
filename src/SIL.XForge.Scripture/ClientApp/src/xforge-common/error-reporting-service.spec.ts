@@ -1,7 +1,7 @@
 import { Injector } from '@angular/core';
 import { Breadcrumb, Event } from '@bugsnag/js';
 import { anything, instance, mock, when } from 'ts-mockito';
-import { BugsnagService } from './bugsnag.service';
+import { BugsnagService, DeliveryOutcome, DeliveryResult } from './bugsnag.service';
 import { ErrorReportingService, PENDING_ERROR_REPORTS, PendingErrorReport } from './error-reporting.service';
 import { MemoryOfflineStore } from './memory-offline-store';
 import { OfflineStore } from './offline-store';
@@ -60,7 +60,7 @@ describe('ErrorReportingService pending reports', () => {
   it('stores a report that could not be delivered and sends it as the original report later', async () => {
     const env = new TestEnvironment();
     env.service.addMeta({ eventId: 'event01' });
-    env.deliveryFails = true;
+    env.outcome = 'failed';
     env.service.notify(new Error('offline error'));
     await env.settle();
 
@@ -72,7 +72,7 @@ describe('ErrorReportingService pending reports', () => {
     env.service.addMeta({ eventId: 'event02' });
     env.now = new Date('2020-07-31T00:00:00.000Z');
     env.lastBreadcrumb = 'back online';
-    env.deliveryFails = false;
+    env.outcome = 'delivered';
     await env.service.sendPendingReports();
     await env.settle();
 
@@ -102,7 +102,7 @@ describe('ErrorReportingService pending reports', () => {
 
   it('gives up on a report after repeated delivery failures', async () => {
     const env = new TestEnvironment();
-    env.deliveryFails = true;
+    env.outcome = 'failed';
     env.service.notify(new Error('rejected error'));
     await env.settle();
     expect((await env.pendingReports).length).toBe(1);
@@ -120,7 +120,7 @@ describe('ErrorReportingService pending reports', () => {
 
   it('limits how many reports are stored', async () => {
     const env = new TestEnvironment();
-    env.deliveryFails = true;
+    env.outcome = 'failed';
     for (let i = 0; i < 8; i++) {
       env.service.notify(new Error('offline error ' + i));
       await env.settle();
@@ -131,7 +131,7 @@ describe('ErrorReportingService pending reports', () => {
 
   it('limits how many reports are stored when several fail at the same time', async () => {
     const env = new TestEnvironment();
-    env.deliveryFails = true;
+    env.outcome = 'failed';
     for (let i = 0; i < 8; i++) {
       env.service.notify(new Error('offline error ' + i));
     }
@@ -140,30 +140,48 @@ describe('ErrorReportingService pending reports', () => {
     expect((await env.pendingReports).length).toBe(5);
   });
 
-  it('keeps reports that Bugsnag cancels instead of sending', async () => {
+  it('keeps the remaining reports when Bugsnag cancels one instead of sending it', async () => {
     const env = new TestEnvironment();
-    env.deliveryFails = true;
-    // All 8 count towards Bugsnag's limit of 10 events, so only 2 more can be sent in this page
-    for (let i = 0; i < 8; i++) {
+    env.outcome = 'failed';
+    for (let i = 0; i < 3; i++) {
       env.service.notify(new Error('offline error ' + i));
-      await env.settle();
     }
-    expect((await env.pendingReports).length).toBe(5);
+    await env.settle();
+    expect((await env.pendingReports).length).toBe(3);
 
-    env.deliveryFails = false;
+    // e.g. Bugsnag's limit of events per page is reached after sending the first one
+    env.outcomes = ['delivered', 'cancelled'];
     await env.service.sendPendingReports();
     await env.settle();
-    expect(env.sentEvents.length).toBe(10);
     const pendingReports = await env.pendingReports;
-    expect(pendingReports.length).toBe(3);
-    expect(pendingReports.map(r => r.attempts)).toEqual([1, 1, 1]);
+    expect(pendingReports.map(r => r.errors[0].errorMessage)).toEqual(['offline error 1', 'offline error 2']);
+    expect(pendingReports.map(r => r.attempts)).toEqual([1, 1]);
+    // Bugsnag would cancel the rest too, so they are not attempted
+    expect(env.notifyCount).toBe(5);
 
-    // e.g. after navigating to another page
-    env.eventCount = 0;
+    env.outcome = 'delivered';
     await env.service.sendPendingReports();
     await env.settle();
-    expect(env.sentEvents.length).toBe(13);
     expect((await env.pendingReports).length).toBe(0);
+  });
+
+  it('does not store reports that Bugsnag cancels', async () => {
+    const env = new TestEnvironment();
+    env.outcome = 'cancelled';
+    env.service.notify(new Error('throttled error'));
+    await env.settle();
+
+    expect((await env.pendingReports).length).toBe(0);
+  });
+
+  it('passes the delivery result to the callback', async () => {
+    const env = new TestEnvironment();
+    env.outcome = 'failed';
+    const callback = jasmine.createSpy('callback');
+    env.service.notify(new Error('offline error'), callback);
+    await env.settle();
+
+    expect(callback).toHaveBeenCalledOnceWith(env.deliveryError, env.sentEvents[0]);
   });
 
   it('stores errors and circular references in metadata the way Bugsnag would send them', async () => {
@@ -171,7 +189,7 @@ describe('ErrorReportingService pending reports', () => {
     const circular: any = { name: 'circular' };
     circular.self = circular;
     env.service.addMeta({ error: new Error('metadata error'), circular });
-    env.deliveryFails = true;
+    env.outcome = 'failed';
     env.service.notify(new Error('offline error'));
     await env.settle();
 
@@ -188,19 +206,24 @@ class TestEnvironment {
   readonly offlineStore = new MemoryOfflineStore();
   readonly mockedBugsnagService = mock(BugsnagService);
   readonly service: ErrorReportingService;
+  /** The events that Bugsnag would send, after the onError callback modified them. */
   readonly sentEvents: Event[] = [];
   readonly errorTime = new Date('2020-07-30T01:15:59.000Z');
-  deliveryFails = false;
-  /** How many events count towards Bugsnag's limit of events per page */
-  eventCount = 0;
+  readonly deliveryError = new Error('Request failed with status 0');
+  /** The outcome of each call to notify, until the queue in outcomes is used up. */
+  outcome: DeliveryOutcome = 'delivered';
+  outcomes: DeliveryOutcome[] = [];
+  notifyCount = 0;
   now = this.errorTime;
   lastBreadcrumb = 'before the error';
 
   constructor() {
     const injector = Injector.create({ providers: [{ provide: OfflineStore, useValue: this.offlineStore }] });
-    // Imitate Bugsnag: create the event, apply its limit of 10 events, run the onError callback, then attempt delivery
-    when(this.mockedBugsnagService.notify(anything(), anything(), anything())).thenCall(
-      (error: Error, onError: (event: Event) => void, postReportCallback: (err: any, event: Event) => void) => {
+    when(this.mockedBugsnagService.notify(anything(), anything())).thenCall(
+      async (error: Error, onError: (event: Event) => void): Promise<DeliveryResult> => {
+        this.notifyCount++;
+        const outcome = this.outcomes.shift() ?? this.outcome;
+        // The event as Bugsnag creates it, from the app's current state
         const event = Event.create(
           error,
           true,
@@ -212,16 +235,10 @@ class TestEnvironment {
           Object.assign(new Breadcrumb(), { message: this.lastBreadcrumb, type: 'log', timestamp: this.now })
         ];
         event.device = { time: this.now };
-        if (this.eventCount >= 10) {
-          // Bugsnag reports a cancelled event the same way as a delivered one
-          postReportCallback(null, event);
-          return true;
-        }
-        this.eventCount++;
+        if (outcome === 'cancelled') return { outcome, event };
         onError(event);
         this.sentEvents.push(event);
-        postReportCallback(this.deliveryFails ? new Error('Request failed with status 0') : null, event);
-        return true;
+        return outcome === 'failed' ? { outcome, event, error: this.deliveryError } : { outcome, event };
       }
     );
     this.service = new ErrorReportingService(instance(this.mockedBugsnagService), injector);
