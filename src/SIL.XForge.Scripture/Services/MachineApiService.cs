@@ -3419,6 +3419,7 @@ public partial class MachineApiService(
                 },
                 cancellationToken: cancellationToken
             ) ?? throw new BuildAlreadyRunningException("A draft build is already queued for this project.");
+        string buildJobId;
         try
         {
             if (abandonedJobId is not null)
@@ -3453,12 +3454,11 @@ public partial class MachineApiService(
                 }
             }
 
-            await StartClaimedPreTranslationBuildAsync(
+            buildJobId = await StartClaimedPreTranslationBuildAsync(
                 curUserId,
                 buildConfig,
                 projectDoc,
-                draftGenerationRequestId,
-                cancellationToken
+                draftGenerationRequestId
             );
         }
         catch (Exception e)
@@ -3470,33 +3470,67 @@ public partial class MachineApiService(
                 cancellationToken: CancellationToken.None
             );
 
-            // Nothing was queued, so do not leave the draft marked as in progress, unless a build is running on Serval
+            // The build was not queued, so do not leave the draft marked as in progress, unless a build is running on
+            // Serval. A failure here is only logged, so that the caller still gets the original exception.
             if (
                 e is not BuildAlreadyRunningException
                 && projectDoc.Data.TranslateConfig.DraftConfig.DraftInProgress == true
             )
             {
-                await projectDoc.SubmitJson0OpAsync(op =>
-                    op.Set(pd => pd.TranslateConfig.DraftConfig.DraftInProgress, false)
-                );
+                try
+                {
+                    await projectDoc.SubmitJson0OpAsync(op =>
+                        op.Set(pd => pd.TranslateConfig.DraftConfig.DraftInProgress, false)
+                    );
+                }
+                catch (Exception clearException)
+                {
+                    logger.LogError(
+                        clearException,
+                        "Failed to clear the draft in progress flag for project {ProjectId}",
+                        buildConfig.ProjectId
+                    );
+                }
             }
 
             throw;
         }
+
+        // The build is queued from here on, so record its job id even if the request has been cancelled meanwhile,
+        // and keep the claim and the draft in progress flag if recording it fails
+        await projectSecrets.UpdateAsync(
+            buildConfig.ProjectId,
+            u =>
+            {
+                u.Set(p => p.ServalData!.PreTranslationJobId, buildJobId);
+                u.Unset(p => p.ServalData!.PreTranslationErrorMessage);
+            },
+            cancellationToken: CancellationToken.None
+        );
     }
 
     /// <summary>
     /// Configures and enqueues the pre-translation build. Only call this while holding the queued-build claim
     /// taken in <see cref="StartPreTranslationBuildAsync"/>.
     /// </summary>
-    private async Task StartClaimedPreTranslationBuildAsync(
+    /// <returns>The Hangfire job id of the queued build.</returns>
+    private async Task<string> StartClaimedPreTranslationBuildAsync(
         string curUserId,
         BuildConfig buildConfig,
         IDocument<SFProject> projectDoc,
-        string draftGenerationRequestId,
-        CancellationToken cancellationToken
+        string draftGenerationRequestId
     )
     {
+        // Holding the claim, with no build running on Serval, means a draft in progress flag is left over from a build
+        // that never reported back (e.g. its sync job failed). Clear it first, so this build start still changes the
+        // flag from false to true, which is how clients (e.g. other users' draft wizards) see that a draft started.
+        if (projectDoc.Data!.TranslateConfig.DraftConfig.DraftInProgress == true)
+        {
+            await projectDoc.SubmitJson0OpAsync(op =>
+                op.Set(pd => pd.TranslateConfig.DraftConfig.DraftInProgress, false)
+            );
+        }
+
         // Save the selected books
         await projectDoc.SubmitJson0OpAsync(op =>
         {
@@ -3571,10 +3605,11 @@ public partial class MachineApiService(
             );
         }
 
-        // Run the training after the sync has completed
+        // Run the training after the sync has completed. The caller records the job id; the queued date and time was
+        // set when the claim was taken.
         // NOTE: This must be MachineProjectService, not IMachineProjectService
         //       so that the interceptor functions for BuildProjectAsync().
-        jobId = backgroundJobClient.ContinueJobWith<MachineProjectService>(
+        return backgroundJobClient.ContinueJobWith<MachineProjectService>(
             jobId,
             r =>
                 r.BuildProjectForBackgroundJobAsync(
@@ -3584,17 +3619,6 @@ public partial class MachineApiService(
                     draftGenerationRequestId,
                     CancellationToken.None
                 )
-        );
-
-        // Set the hangfire job id; the queued date and time was set when the claim was taken
-        await projectSecrets.UpdateAsync(
-            buildConfig.ProjectId,
-            u =>
-            {
-                u.Set(p => p.ServalData!.PreTranslationJobId, jobId);
-                u.Unset(p => p.ServalData!.PreTranslationErrorMessage);
-            },
-            cancellationToken: cancellationToken
         );
     }
 
