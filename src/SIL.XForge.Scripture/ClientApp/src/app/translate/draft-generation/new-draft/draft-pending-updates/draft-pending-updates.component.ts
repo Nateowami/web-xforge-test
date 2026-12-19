@@ -2,9 +2,10 @@ import { Component, DestroyRef, EventEmitter, Input, OnInit, Output } from '@ang
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinner } from '@angular/material/progress-spinner';
+import { filter } from 'rxjs';
 import { TranslocoModule } from '@ngneat/transloco';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
-import { OnlineStatusService } from 'xforge-common/online-status.service';
+import { OnlineStatusService, USER_FACING_PING_TIMEOUT_MS } from 'xforge-common/online-status.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { SFProjectDoc } from '../../../../core/models/sf-project-doc';
 import { PermissionsService } from '../../../../core/permissions.service';
@@ -45,6 +46,11 @@ export class DraftPendingUpdatesComponent implements OnInit {
 
   rows: PendingProjectRow[] = [];
   loading = true;
+  /**
+   * Set when a sync request failed because the server could not be reached while the app still thought it was online
+   * (the websocket had not noticed yet). Cleared when the app next reports being online, or a sync request succeeds.
+   */
+  serverUnreachable = false;
 
   private autoAdvanceTimeout?: ReturnType<typeof setTimeout>;
 
@@ -63,6 +69,12 @@ export class DraftPendingUpdatesComponent implements OnInit {
     this.destroyRef.onDestroy(() => {
       if (this.autoAdvanceTimeout != null) clearTimeout(this.autoAdvanceTimeout);
     });
+    this.onlineStatusService.onlineStatus$
+      .pipe(
+        filter(online => online),
+        quietTakeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => (this.serverUnreachable = false));
   }
 
   async ngOnInit(): Promise<void> {
@@ -149,14 +161,18 @@ export class DraftPendingUpdatesComponent implements OnInit {
     return this.onlineStatusService.isOnline;
   }
 
+  get showOfflineMessage(): boolean {
+    return !this.isOnline || this.serverUnreachable;
+  }
+
   syncProject(row: PendingProjectRow): void {
     if (!row.canSync || row.syncState === 'syncing') return;
     row.userInitiated = true;
     row.syncState = 'syncing';
-    this.projectService.onlineSync(row.projectId).catch(() => {
-      // Failure to even enqueue the sync (e.g. RPC/network error).
-      row.syncState = 'failed';
-    });
+    this.projectService.onlineSync(row.projectId).then(
+      () => (this.serverUnreachable = false),
+      () => this.handleSyncRequestFailure(row)
+    );
   }
 
   retrySyncProject(row: PendingProjectRow): void {
@@ -172,6 +188,25 @@ export class DraftPendingUpdatesComponent implements OnInit {
 
   continueAnyway(): void {
     this.continue.emit(this.syncedProjectIds());
+  }
+
+  /**
+   * Handles a failure to even enqueue a sync. If the server can't be reached the user is offline, which is not a failed
+   * sync: the row goes back to pending and the offline message is shown. Otherwise the row is marked failed.
+   */
+  private async handleSyncRequestFailure(row: PendingProjectRow): Promise<void> {
+    // isOnline can still be true for a while after the connection drops, so also ping the server.
+    const online =
+      this.onlineStatusService.isOnline && (await this.onlineStatusService.checkOnline(USER_FACING_PING_TIMEOUT_MS));
+    // A sync someone else started may have taken over the row while the ping was in flight.
+    if (row.syncState !== 'syncing' || row.wasSyncing) return;
+    if (online) {
+      row.syncState = 'failed';
+    } else {
+      row.syncState = 'pending';
+      row.userInitiated = false;
+      this.serverUnreachable = true;
+    }
   }
 
   /** IDs of the projects that completed a sync during this pre-step (so the wizard can re-derive from fresh data). */
