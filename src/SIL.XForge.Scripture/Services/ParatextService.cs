@@ -67,12 +67,6 @@ public class ParatextService : DisposableBase, IParatextService
     /// </summary>
     private const string PlaceholderUsername = "Scripture Forge";
 
-    /// <summary>
-    /// How far ahead of the server's clock a Paratext user's clock is allowed to be, when deciding whether a commit
-    /// dated after a chapter was created by a sync may be the commit it was created from.
-    /// </summary>
-    private static readonly TimeSpan MaxCommitClockSkew = TimeSpan.FromHours(1);
-
     internal HttpClient _registryClient;
     private readonly IOptions<ParatextOptions> _paratextOptions;
     private readonly IRepository<UserSecret> _userSecretRepository;
@@ -2503,7 +2497,6 @@ public class ParatextService : DisposableBase, IParatextService
             user => user.SFUserId
         );
 
-        // Note: The following code is not testable due to ParatextData limitations
         HgRevisionCollection? allRevisions = scrText is null ? null : HgRevisionCollection.Get(scrText);
         int bookNum = Canon.BookIdToNumber(book);
         using IEnumerator<DocumentRevision> paratextRevisions = (
@@ -2512,10 +2505,19 @@ public class ParatextService : DisposableBase, IParatextService
         bool hasParatextRevision = paratextRevisions.MoveNext();
         if (
             lastMilestoneIsCreationBySync
-            && (
-                allRevisions is null
-                || !hasParatextRevision
-                || ChapterMayBeFromCommitDatedAfter(allRevisions, bookNum, chapter, timeStampOffset)
+            && !(
+                hasParatextRevision
+                && scrText is not null
+                && allRevisions is not null
+                && await ChapterWasCreatedWithTextOfCommitAsync(
+                    connection,
+                    id,
+                    scrText,
+                    allRevisions,
+                    book,
+                    chapter,
+                    timeStampOffset
+                )
             )
         )
         {
@@ -2581,22 +2583,35 @@ public class ParatextService : DisposableBase, IParatextService
     }
 
     /// <summary>
-    /// Whether a commit dated after a sync created a chapter, but within <see cref="MaxCommitClockSkew"/> of it,
-    /// changes that chapter. Commit timestamps come from the Paratext user's clock, so if it is ahead of the server's,
-    /// such a commit may be the one the chapter was created from.
+    /// Whether a chapter that a sync created has the same text as the latest Paratext commit dated at or before its
+    /// creation, which is the text the history shows for that commit. Commit timestamps come from the Paratext user's
+    /// clock, so if it was ahead, the commit the chapter was created from is dated after the creation and the texts
+    /// differ.
     /// </summary>
-    private static bool ChapterMayBeFromCommitDatedAfter(
+    private async Task<bool> ChapterWasCreatedWithTextOfCommitAsync(
+        IConnection connection,
+        string id,
+        ScrText scrText,
         HgRevisionCollection allRevisions,
-        int bookNum,
+        string book,
         int chapter,
         DateTimeOffset created
-    ) =>
-        allRevisions.Any(r =>
-            r.CommitTimeStamp > created
-            && r.CommitTimeStamp <= created + MaxCommitClockSkew
-            && new RevisionChangeInfo(allRevisions.VersionedText, r).GetChangesForBook(bookNum) is BookChanges changes
-            && (changes.Status != Hg.FileStatus.Modified || changes.ChapterHasChange(chapter))
-        );
+    )
+    {
+        HgRevision? revision = allRevisions
+            .FilterRevisions(r => r.CommitTimeStamp <= created)
+            .MaxBy(r => r.CommitTimeStamp);
+        Snapshot<TextData> snapshot = await connection.FetchSnapshotAsync<TextData>(id, created.UtcDateTime);
+        if (revision is null || snapshot.Data is null)
+        {
+            return false;
+        }
+
+        VerseRef verseRef = new VerseRef($"{book} {chapter}:0");
+        string usfm = VersioningManager.Get(scrText).GetVersion(revision.Id).GetText(verseRef, true, false);
+        ChapterDelta chapterDelta = GetDeltaFromUsfm(scrText, verseRef.BookNum, usfm);
+        return snapshot.Data.Diff(chapterDelta.Delta).Ops.Count == 0;
+    }
 
     protected override void DisposeManagedResources()
     {
