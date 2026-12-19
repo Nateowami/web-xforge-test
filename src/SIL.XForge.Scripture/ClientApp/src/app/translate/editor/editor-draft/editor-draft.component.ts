@@ -1,14 +1,5 @@
 import { AsyncPipe, NgClass } from '@angular/common';
-import {
-  AfterViewInit,
-  Component,
-  DestroyRef,
-  ElementRef,
-  Input,
-  OnChanges,
-  SimpleChanges,
-  ViewChild
-} from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, Input, OnChanges, SimpleChanges, ViewChild } from '@angular/core';
 import { MatOption } from '@angular/material/autocomplete';
 import { MatButton } from '@angular/material/button';
 import { MatFormField } from '@angular/material/form-field';
@@ -18,7 +9,7 @@ import { MatSelect, MatSelectChange, MatSelectTrigger } from '@angular/material/
 import { MatTooltip } from '@angular/material/tooltip';
 import { Router } from '@angular/router';
 import { TranslocoModule } from '@ngneat/transloco';
-import { Canon } from '@sillsdev/scripture';
+import { Canon, VerseRef } from '@sillsdev/scripture';
 import { TranslocoMarkupModule } from 'ngx-transloco-markup';
 import { Delta } from 'quill';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
@@ -61,8 +52,7 @@ import { BuildDto } from '../../../machine-api/build-dto';
 import { BuildStates } from '../../../machine-api/build-states';
 import { NoticeComponent } from '../../../shared/notice/notice.component';
 import { TextComponent } from '../../../shared/text/text.component';
-import { elementShown$ } from '../../../shared/utils';
-import { getVerseStrFromSegmentRef } from '../../../shared/verse-utils';
+import { getSegmentsInVerses, getVerseRefFromSegmentRef } from '../../../shared/verse-utils';
 import { DisplayConfidenceComponent } from '../../draft-generation/build-confidences/display-confidence.component';
 import { DraftGenerationService } from '../../draft-generation/draft-generation.service';
 import { DraftHandlingService } from '../../draft-generation/draft-handling.service';
@@ -108,8 +98,21 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   @Input() fontSize?: string;
   @Input() timestamp?: Date;
   /** The segment selected in the target text. */
-  @Input() segmentRef?: string;
-  @Input() highlightSegment?: boolean;
+  @Input() set segmentRef(value: string | undefined) {
+    this._segmentRef = value;
+    this.highlightTargetVerse();
+  }
+  get segmentRef(): string | undefined {
+    return this._segmentRef;
+  }
+  /** Whether the target text is focused, so its verse is highlighted. */
+  @Input() set highlightSegment(value: boolean | undefined) {
+    this._highlightSegment = value;
+    this.highlightTargetVerse();
+  }
+  get highlightSegment(): boolean | undefined {
+    return this._highlightSegment;
+  }
 
   @ViewChild(TextComponent) draftText!: TextComponent;
 
@@ -149,6 +152,8 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
 
   locale$: Observable<Locale> = this.i18n.locale$;
 
+  private _segmentRef?: string;
+  private _highlightSegment?: boolean;
   private draftDelta?: Delta;
   private targetDelta?: Delta;
   private builds: BuildDto[] = [];
@@ -162,7 +167,6 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     private readonly draftHandlingService: DraftHandlingService,
     private readonly draftNotificationService: DraftNotificationService,
     private readonly draftOptionsService: DraftOptionsService,
-    private readonly elementRef: ElementRef<HTMLElement>,
     private readonly errorReportingService: ErrorReportingService,
     private readonly i18n: I18nService,
     private readonly projectService: SFProjectService,
@@ -269,13 +273,9 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     return this._draftRevisions;
   }
 
-  ngOnChanges(changes?: SimpleChanges): void {
-    if (
-      changes != null &&
-      Object.keys(changes).every(input => input === 'segmentRef' || input === 'highlightSegment')
-    ) {
-      // Moving around in the target text does not need the draft to be fetched again
-      this.highlightTargetVerse();
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes.projectId == null && changes.bookNum == null && changes.chapter == null && changes.timestamp == null) {
+      // The draft that is shown has not changed
       return;
     }
 
@@ -297,10 +297,6 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   ngAfterViewInit(): void {
     this.generateDraftUrl = `/projects/${this.projectId}/draft-generation`;
     this.populateDraftTextInit();
-    // The verse cannot be scrolled to while the tab is hidden behind another tab
-    elementShown$(this.elementRef.nativeElement)
-      .pipe(quietTakeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.highlightTargetVerse());
   }
 
   onSelectionChanged(e: MatSelectChange): void {
@@ -488,46 +484,36 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   }
 
   /**
-   * Highlights the draft of the verse that is selected in the target text, and scrolls it into view.
+   * Highlights the draft of the verse that is selected in the target text. The draft can split or combine verses
+   * differently to the target, so this highlights the draft segments that fall within the target segment's verses.
    */
   private highlightTargetVerse(): void {
-    if (this.draftText?.editor == null) {
-      return;
-    }
-
-    const segmentRefs: string[] = this.highlightSegment === true ? this.getDraftVerseSegments() : [];
-    // The draft text is not bound to a text doc, so TextComponent.highlight() cannot find the verse's segments
-    this.draftText.viewModel.highlight(segmentRefs);
-    if (segmentRefs.length > 0) {
-      this.draftText.scrollSegmentIntoView(segmentRefs[0]);
-    }
+    // The draft text is not bound to a text doc, so it cannot work out the verse's segments itself
+    const verseRef: VerseRef | undefined =
+      this.highlightSegment === true && this.segmentRef != null && this.bookNum != null
+        ? getVerseRefFromSegmentRef(this.bookNum, this.segmentRef)
+        : undefined;
+    const segmentRefs: string[] =
+      verseRef != null && this.draftDelta?.ops != null && this.textDocId?.isSameBookAndChapter(verseRef)
+        ? getSegmentsInVerses(this.getDraftSegmentRefs(this.draftDelta.ops), verseRef)
+        : [];
+    this.draftText?.highlight(segmentRefs);
   }
 
   /**
-   * Gets the segments of the draft that contain any verse of the target segment. The draft can split or combine verses
-   * differently to the target, e.g. the target segment verse_1_2 matches the draft segments verse_1_1-2 and
-   * verse_1_2/p_1.
+   * Gets the segment refs of the draft, in text order. A blank segment that starts a paragraph, e.g. verse_1_5/p_1
+   * before verse 6, is left out, as TextComponent leaves it out of a verse's highlight in a text that is bound to a doc.
    */
-  private getDraftVerseSegments(): string[] {
-    const targetVerses: VerseSpan | undefined = this.segmentRef == null ? undefined : getVerseSpan(this.segmentRef);
-    if (targetVerses == null || this.draftDelta?.ops == null) {
-      return [];
-    }
-
-    const segmentRefs: string[] = [];
-    for (const op of this.draftDelta.ops) {
+  private getDraftSegmentRefs(ops: DeltaOperation[]): Set<string> {
+    const segmentRefs = new Set<string>();
+    for (const op of ops) {
       const segmentRef: unknown = op.attributes?.segment;
-      if (!isString(segmentRef) || segmentRefs.includes(segmentRef)) {
+      if (!isString(segmentRef)) {
         continue;
       }
-      const draftVerses: VerseSpan | undefined = getVerseSpan(segmentRef);
-      if (
-        draftVerses != null &&
-        draftVerses.chapter === targetVerses.chapter &&
-        draftVerses.firstVerse <= targetVerses.lastVerse &&
-        draftVerses.lastVerse >= targetVerses.firstVerse
-      ) {
-        segmentRefs.push(segmentRef);
+      const isBlankParagraph: boolean = !isString(op.insert) && op.insert?.blank === true && /\/[pq]+/.test(segmentRef);
+      if (!isBlankParagraph) {
+        segmentRefs.add(segmentRef);
       }
     }
     return segmentRefs;
@@ -621,27 +607,4 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     });
     return chapterDrafts.get(chapterNum) ?? [];
   }
-}
-
-interface VerseSpan {
-  chapter: string;
-  firstVerse: number;
-  lastVerse: number;
-}
-
-/**
- * Gets the verses of a verse segment, e.g. verse_1_2-3/p_1 is chapter 1, verses 2 to 3. A verse list such as
- * verse_1_6,8 is treated as the span from its first to its last verse.
- */
-function getVerseSpan(segmentRef: string): VerseSpan | undefined {
-  const verseStr: string | undefined = getVerseStrFromSegmentRef(segmentRef);
-  if (verseStr == null) {
-    return undefined;
-  }
-  const verseParts: string[] = verseStr.split(/[,-]/);
-  return {
-    chapter: segmentRef.split('_')[1],
-    firstVerse: Number.parseInt(verseParts[0]),
-    lastVerse: Number.parseInt(verseParts[verseParts.length - 1])
-  };
 }
