@@ -3,13 +3,12 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Canon } from '@sillsdev/scripture';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
-import { lastValueFrom, Observable } from 'rxjs';
+import { lastValueFrom } from 'rxjs';
 import { distinctUntilChanged, filter, first, map } from 'rxjs/operators';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { NoticeService } from 'xforge-common/notice.service';
 import { UserService } from 'xforge-common/user.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
-import { environment } from '../../environments/environment';
 import { ResumeCheckingService } from '../checking/checking/resume-checking.service';
 import { PermissionsService } from '../core/permissions.service';
 import { SFProjectService } from '../core/sf-project.service';
@@ -34,41 +33,16 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
     super(noticeService, 'ProjectComponent');
   }
 
-  async ngOnInit(): Promise<void> {
-    // Redirect old sharing links
-    if ((this.route.snapshot.queryParams['sharing'] as string) === 'true') {
-      const shareKey = this.route.snapshot.queryParams['shareKey'] as string;
-      void this.router.navigateByUrl(`/join/${shareKey}`, { replaceUrl: true });
-      return;
-    }
-    const projectId$ = this.route.params.pipe(
-      map(params => params['projectId'] as string),
-      distinctUntilChanged(),
-      filter(projectId => projectId != null)
-    );
-
-    // Can only navigate to the project if the user is on the project
-    // Race condition can occur with the user doc sites so listen to remote changes
-    const userDoc = await this.userService.getCurrentUser();
-    const navigateToProject$: Observable<string> = new Observable(subscriber => {
-      let projectId: string | undefined;
-      projectId$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(id => {
-        projectId = id;
-        subscriber.next(projectId);
-      });
-      userDoc.remoteChanges$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(() => {
-        subscriber.next(projectId ?? '');
-      });
-    });
-
-    navigateToProject$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(async projectId => {
-      if (userDoc.data?.sites[environment.siteId].projects?.includes(projectId)) {
-        void this.navigateToProject(projectId);
-      } else {
-        // ProjectAuthGuard has already confirmed with the server that the user was on the project
-        this.navigateToMyProjects();
-      }
-    });
+  /** ProjectAuthGuard has already checked that the user is on the project. */
+  ngOnInit(): void {
+    this.route.params
+      .pipe(
+        map(params => params['projectId'] as string),
+        distinctUntilChanged(),
+        filter(projectId => projectId != null),
+        quietTakeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(projectId => void this.navigateToProject(projectId));
   }
 
   /** Leaves a project page that would otherwise stay blank, without keeping it in the history. */
