@@ -43,7 +43,7 @@
         </div>
       }
     </div>
-    @if (!isOnline) {
+    @if (showOfflineMessage) {
       <p class="offline-text">{{ t("offline_message") }}</p>
     }
 
