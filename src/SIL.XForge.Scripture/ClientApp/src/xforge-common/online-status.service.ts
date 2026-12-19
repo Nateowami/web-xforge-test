@@ -1,9 +1,13 @@
 import { HttpClient } from '@angular/common/http';
 import { DestroyRef, Inject, Injectable } from '@angular/core';
 import { BehaviorSubject, firstValueFrom, fromEvent, merge, Observable, of } from 'rxjs';
-import { filter, map, take } from 'rxjs/operators';
+import { filter, map, take, timeout } from 'rxjs/operators';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { NAVIGATOR } from './browser-globals';
+
+/** A ping timeout for callers that keep the user waiting on the answer, so a stalled network can't hang them. */
+export const USER_FACING_PING_TIMEOUT_MS = 5000;
+
 @Injectable({
   providedIn: 'root'
 })
@@ -75,12 +79,18 @@ export class OnlineStatusService {
     });
   }
 
-  async checkOnline(): Promise<boolean> {
+  /**
+   * Pings the server. Resolves false if the browser is offline, or the ping fails or (when `timeoutMs` is given) takes
+   * longer than `timeoutMs`.
+   */
+  async checkOnline(timeoutMs?: number): Promise<boolean> {
     if (!this.navigator.onLine) {
       return false;
     }
     try {
-      return (await firstValueFrom(this.http.get('ping', { responseType: 'text' }))) === 'ok';
+      let ping$ = this.http.get('ping', { responseType: 'text' });
+      if (timeoutMs != null) ping$ = ping$.pipe(timeout(timeoutMs));
+      return (await firstValueFrom(ping$)) === 'ok';
     } catch {
       return false;
     }
