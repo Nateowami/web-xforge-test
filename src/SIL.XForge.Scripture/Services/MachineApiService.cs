@@ -3497,16 +3497,6 @@ public partial class MachineApiService(
         CancellationToken cancellationToken
     )
     {
-        // Holding the claim, with no build running on Serval, means a draft in progress flag is left over from a build
-        // that never reported back (e.g. its sync job failed). Clear it first, so this build start still changes the
-        // flag from false to true, which is how clients (e.g. other users' draft wizards) see that a draft started.
-        if (projectDoc.Data!.TranslateConfig.DraftConfig.DraftInProgress == true)
-        {
-            await projectDoc.SubmitJson0OpAsync(op =>
-                op.Set(pd => pd.TranslateConfig.DraftConfig.DraftInProgress, false)
-            );
-        }
-
         // Save the selected books
         await projectDoc.SubmitJson0OpAsync(op =>
         {
