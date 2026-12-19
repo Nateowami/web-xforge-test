@@ -1,5 +1,6 @@
+import { fakeAsync, tick } from '@angular/core/testing';
 import Bugsnag, { Client, Event } from '@bugsnag/js';
-import { BugsnagService } from './bugsnag.service';
+import { BugsnagService, DELIVERY_TIMEOUT_MS } from './bugsnag.service';
 
 describe('BugsnagService', () => {
   it('reports errors as cancelled when Bugsnag is not started', async () => {
@@ -25,16 +26,39 @@ describe('BugsnagService', () => {
       expect(result.event!.getMetadata('tab', 'a')).toBe(1);
     });
 
-    it('reports a failed delivery with the reason', async () => {
+    it('reports a delivery that got no response as unreachable, with the reason', async () => {
       const env = new TestEnvironment();
+      // The error Bugsnag's browser delivery gives when the device is offline
       env.deliveryError = new Error('Request failed with status 0');
 
       const result = await env.service.notify(new Error('some error'), () => {});
 
-      expect(result.outcome).toEqual('failed');
+      expect(result.outcome).toEqual('unreachable');
       expect(result.error).toBe(env.deliveryError);
       expect(result.event).toBe(env.sentEvents[0]);
     });
+
+    it('reports a delivery that Bugsnag responded to with an error status as rejected', async () => {
+      const env = new TestEnvironment();
+      env.deliveryError = new Error('Request failed with status 400');
+
+      const result = await env.service.notify(new Error('some error'), () => {});
+
+      expect(result.outcome).toEqual('rejected');
+      expect(result.error).toBe(env.deliveryError);
+    });
+
+    it('reports an event as cancelled if Bugsnag does not report back on delivering it', fakeAsync(() => {
+      // Bugsnag's delivery only logs errors thrown while sending, without calling back
+      const env = new TestEnvironment({ deliveryCallsBack: false });
+      let outcome: string | undefined;
+      void env.service.notify(new Error('some error'), () => {}).then(result => (outcome = result.outcome));
+
+      tick(DELIVERY_TIMEOUT_MS - 1);
+      expect(outcome).toBeUndefined();
+      tick(1);
+      expect(outcome).toEqual('cancelled');
+    }));
 
     it('reports an event cancelled by its limit of events per page as cancelled, not delivered', async () => {
       // Bugsnag calls back without an error both when it delivers an event and when it cancels one
@@ -80,7 +104,7 @@ class TestEnvironment {
   deliveryError: Error | null = null;
   private readonly client: Client;
 
-  constructor({ maxEvents }: { maxEvents?: number } = {}) {
+  constructor({ maxEvents, deliveryCallsBack = true }: { maxEvents?: number; deliveryCallsBack?: boolean } = {}) {
     this.client = Bugsnag.createClient({
       apiKey: '0123456789abcdef0123456789abcdef',
       autoDetectErrors: false,
@@ -93,7 +117,7 @@ class TestEnvironment {
     (this.client as any)._setDelivery(() => ({
       sendEvent: (payload: { events: Event[] }, cb: (err: Error | null) => void) => {
         this.sentEvents.push(...payload.events);
-        cb(this.deliveryError);
+        if (deliveryCallsBack) cb(this.deliveryError);
       },
       sendSession: (_payload: unknown, cb: (err: Error | null) => void) => cb(null)
     }));
