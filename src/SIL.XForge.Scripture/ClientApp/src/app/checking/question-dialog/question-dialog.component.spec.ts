@@ -163,6 +163,19 @@ describe('QuestionDialogComponent', () => {
     expect(env.afterCloseCallback).toHaveBeenCalledWith(env.savedQuestionDoc);
   }));
 
+  it('closes without saving if the question can never be saved', fakeAsync(() => {
+    env = new TestEnvironment();
+    flush();
+    env.saveQuestion.and.resolveTo('close');
+    env.inputValue(env.scriptureStartInput, 'LUK 1:1');
+    env.inputValue(env.questionInput, 'Who is Theophilus?');
+
+    env.clickElement(env.saveButton);
+    flush();
+    expect(env.saveQuestion).toHaveBeenCalledTimes(1);
+    expect(env.afterCloseCallback).toHaveBeenCalledWith('close');
+  }));
+
   it('stays open if saving throws', fakeAsync(() => {
     env = new TestEnvironment();
     flush();
@@ -170,6 +183,8 @@ describe('QuestionDialogComponent', () => {
     env.inputValue(env.scriptureStartInput, 'LUK 1:1');
     env.inputValue(env.questionInput, 'Who is Theophilus?');
 
+    // submit() deliberately doesn't catch the error. From the Save button, the rejection reaches the global
+    // ErrorHandler, which shows the error dialog over the question dialog. Calling submit() here lets the test catch it.
     let error: unknown;
     env.component.submit().catch(e => (error = e));
     flush();
@@ -663,7 +678,7 @@ class TestEnvironment {
   readonly component: QuestionDialogComponent;
   readonly dialogRef: MatDialogRef<QuestionDialogComponent>;
   readonly afterCloseCallback: jasmine.Spy;
-  readonly saveQuestion: jasmine.Spy<(result: QuestionDialogSaveRequest) => Promise<QuestionDoc | undefined>>;
+  readonly saveQuestion: jasmine.Spy<(result: QuestionDialogSaveRequest) => Promise<QuestionDoc | 'close' | undefined>>;
   /** What saveQuestion resolves to by default. */
   readonly savedQuestionDoc = {} as QuestionDoc;
   readonly dialogServiceSpy: DialogService;
