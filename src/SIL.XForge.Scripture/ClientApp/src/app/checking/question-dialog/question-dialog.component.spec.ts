@@ -48,7 +48,7 @@ import { AudioAttachment } from '../checking/checking-audio-player/checking-audi
 import {
   QuestionDialogComponent,
   QuestionDialogComponentData,
-  QuestionDialogResult
+  QuestionDialogSaveRequest
 } from './question-dialog.component';
 
 const mockedAuthService = mock(AuthService);
@@ -663,7 +663,7 @@ class TestEnvironment {
   readonly component: QuestionDialogComponent;
   readonly dialogRef: MatDialogRef<QuestionDialogComponent>;
   readonly afterCloseCallback: jasmine.Spy;
-  readonly saveQuestion: jasmine.Spy<(result: QuestionDialogResult) => Promise<QuestionDoc | undefined>>;
+  readonly saveQuestion: jasmine.Spy<(result: QuestionDialogSaveRequest) => Promise<QuestionDoc | undefined>>;
   /** What saveQuestion resolves to by default. */
   readonly savedQuestionDoc = {} as QuestionDoc;
   readonly dialogServiceSpy: DialogService;
