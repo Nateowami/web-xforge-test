@@ -20,10 +20,11 @@ import { Delta } from 'quill';
 import { Operation } from 'realtime-server/lib/esm/common/models/project-rights';
 import { User } from 'realtime-server/lib/esm/common/models/user';
 import { createTestUser } from 'realtime-server/lib/esm/common/models/user-test-data';
+import { Json0OpBuilder } from 'realtime-server/lib/esm/common/utils/json0-op-builder';
 import { Answer, AnswerStatus } from 'realtime-server/lib/esm/scriptureforge/models/answer';
 import { Comment } from 'realtime-server/lib/esm/scriptureforge/models/comment';
 import { getQuestionDocId, Question } from 'realtime-server/lib/esm/scriptureforge/models/question';
-import { SFProject } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
+import { SFProject, SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { SF_PROJECT_RIGHTS, SFProjectDomain } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-rights';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
 import { createTestProject } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
@@ -494,38 +495,38 @@ describe('CheckingComponent', () => {
       env.waitForSliderUpdate();
     }));
 
-    it('responds to remote deletion of the displayed text', fakeAsync(() => {
+    it('tells the user when a remote change removes the displayed book', fakeAsync(() => {
       const env = new TestEnvironment({ user: CHECKER_USER, projectBookRoute: 'JHN', projectChapterRoute: 1 });
       env.waitForSliderUpdate();
       when(mockedDialogService.message(anything())).thenResolve();
 
-      env.deleteText(getTextDocId('project01', 43, 1));
+      // JHN is texts[0]
+      env.updateProjectRemotely(op => op.remove(p => p.texts, 0));
       verify(mockedDialogService.message('editor.text_has_been_deleted')).once();
       expect(env.location.path()).toEqual('/projects/project01/checking');
       env.waitForSliderUpdate();
     }));
 
-    it('ignores remote deletion of a text that is no longer displayed', fakeAsync(() => {
+    it('tells the user once when a remote change removes the displayed chapter', fakeAsync(() => {
       const env = new TestEnvironment({ user: CHECKER_USER, projectBookRoute: 'JHN', projectChapterRoute: 1 });
       env.waitForSliderUpdate();
-      env.setBookChapter('JHN', 2);
-      env.waitForSliderUpdate();
+      // Leave the message open so that the page stays on the deleted chapter
+      when(mockedDialogService.message(anything())).thenReturn(new Promise<void>(() => {}));
 
-      env.deleteText(getTextDocId('project01', 43, 1));
-      verify(mockedDialogService.message(anything())).never();
+      env.updateProjectRemotely(op => op.remove(p => p.texts[0].chapters, 0));
+      env.updateProjectRemotely(op => op.set(p => p.texts[0].hasSource, true));
+      verify(mockedDialogService.message('editor.text_has_been_deleted')).once();
       env.waitForSliderUpdate();
     }));
 
-    it('tells the user when opening a text that was deleted while the project still lists it', fakeAsync(() => {
+    it('ignores remote removal of a book or chapter that is not displayed', fakeAsync(() => {
       const env = new TestEnvironment({ user: CHECKER_USER, projectBookRoute: 'JHN', projectChapterRoute: 1 });
       env.waitForSliderUpdate();
-      when(mockedDialogService.message(anything())).thenResolve();
-      env.deleteText(getTextDocId('project01', 40, 3));
-      verify(mockedDialogService.message(anything())).never();
 
-      env.setBookChapter('MAT', 3);
-      verify(mockedDialogService.message('editor.text_has_been_deleted')).once();
-      expect(env.location.path()).toEqual('/projects/project01/checking');
+      env.updateProjectRemotely(op => op.remove(p => p.texts[0].chapters, 1));
+      env.updateProjectRemotely(op => op.remove(p => p.texts, 1));
+      verify(mockedDialogService.message(anything())).never();
+      expect(env.component.book).toEqual(43);
       env.waitForSliderUpdate();
     }));
 
@@ -3494,8 +3495,8 @@ class TestEnvironment {
     this.waitForSliderUpdate();
   }
 
-  deleteText(textId: string): void {
-    this.ngZone.run(() => void this.realtimeService.get<TextDoc>(TextDoc.COLLECTION, textId).delete());
+  updateProjectRemotely(build: (op: Json0OpBuilder<SFProjectProfile>) => void): void {
+    this.ngZone.run(() => void this.component.projectDoc!.submitJson0Op(build, false));
     tick();
   }
 
