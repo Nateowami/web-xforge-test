@@ -11,7 +11,7 @@ import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { fromVerseRef } from 'realtime-server/lib/esm/scriptureforge/models/verse-ref-data';
-import { from, of, Subject } from 'rxjs';
+import { Subject } from 'rxjs';
 import { anything, instance, mock, verify, when } from 'ts-mockito';
 import { DialogService } from 'xforge-common/dialog.service';
 import { FileService } from 'xforge-common/file.service';
@@ -63,13 +63,13 @@ describe('QuestionDialogService', () => {
       verseRef: new VerseRef('MAT 1:3'),
       audio: {}
     };
-    env.closeDialogWith(result);
-    await env.service.questionDialog(env.getQuestionDialogData());
+    env.openDialog();
+    await env.save(result);
     verify(mockedQuestionsService.createQuestion(env.PROJECT01, anything(), undefined, undefined)).once();
     expect().nothing();
   });
 
-  it('saves the question while the dialog is still open and returns it', async () => {
+  it('saves the question while the dialog is still open and returns the question the dialog closes with', async () => {
     const env = new TestEnvironment();
     const result: QuestionDialogResult = {
       text: 'question added',
@@ -80,24 +80,21 @@ describe('QuestionDialogService', () => {
     when(mockedQuestionsService.createQuestion(env.PROJECT01, anything(), anything(), anything())).thenResolve(
       createdQuestionDoc
     );
-    const afterClosed$ = new Subject<QuestionDialogResult>();
-    when(env.mockedDialogRef.afterClosed()).thenReturn(afterClosed$);
-    const questionDialogPromise = env.service.questionDialog(env.getQuestionDialogData());
+    const questionDialogPromise = env.openDialog();
     // Nothing is saved until the dialog asks for it
     verify(mockedQuestionsService.createQuestion(anything(), anything(), anything(), anything())).never();
-    expect(await env.dialogData!.saveQuestion(result)).toBe(true);
+    expect(await env.save(result)).toBe(createdQuestionDoc);
     verify(mockedQuestionsService.createQuestion(env.PROJECT01, anything(), 'someFileName.mp3', anything())).once();
-    afterClosed$.next(result);
-    afterClosed$.complete();
+    env.closeDialog(createdQuestionDoc);
     expect(await questionDialogPromise).toBe(createdQuestionDoc);
   });
 
   it('should not add a question if cancelled', async () => {
     const env = new TestEnvironment();
-    env.closeDialogWith('close');
-    await env.service.questionDialog(env.getQuestionDialogData());
+    const questionDialogPromise = env.openDialog();
+    env.closeDialog('close');
+    expect(await questionDialogPromise).toBeUndefined();
     verify(mockedQuestionsService.createQuestion(env.PROJECT01, anything())).never();
-    expect().nothing();
   });
 
   it('should not create question if user does not have permission', async () => {
@@ -107,12 +104,11 @@ describe('QuestionDialogService', () => {
       verseRef: new VerseRef('MAT 1:3'),
       audio: {}
     };
-    env.closeDialogWith(result);
+    env.openDialog();
     env.updateUserRole(SFProjectRole.CommunityChecker);
-    await env.service.questionDialog(env.getQuestionDialogData());
+    expect(await env.save(result)).toBeUndefined();
     verify(mockedQuestionsService.createQuestion(env.PROJECT01, anything())).never();
     verify(mockedNoticeService.show('question_dialog.add_question_denied')).once();
-    expect(env.saveSucceeded).toBe(false);
   });
 
   it('uploads audio when provided', async () => {
@@ -122,8 +118,8 @@ describe('QuestionDialogService', () => {
       verseRef: new VerseRef('MAT 1:3'),
       audio: { fileName: 'someFileName.mp3', blob: new Blob() }
     };
-    env.closeDialogWith(result);
-    await env.service.questionDialog(env.getQuestionDialogData());
+    env.openDialog();
+    await env.save(result);
     verify(mockedQuestionsService.createQuestion(env.PROJECT01, anything(), 'someFileName.mp3', anything())).once();
     expect().nothing();
   });
@@ -135,21 +131,20 @@ describe('QuestionDialogService', () => {
       verseRef: new VerseRef('MAT 1:3'),
       audio: {}
     };
-    env.closeDialogWith(result);
     const questionDoc = env.addQuestion(env.getNewQuestion());
     expect(questionDoc!.data!.text).toBe('question to be edited');
-    await env.service.questionDialog(env.getQuestionDialogData(questionDoc));
+    env.openDialog(questionDoc);
+    expect(await env.save(result)).toBe(questionDoc);
     expect(questionDoc!.data!.text).toBe('question edited');
   });
 
-  it('keeps the dialog open and leaves the question unchanged if the audio fails to upload or store', async () => {
+  it('leaves the question unchanged if the audio fails to upload or store', async () => {
     const env = new TestEnvironment();
     const result: QuestionDialogResult = {
       text: 'question added',
       verseRef: new VerseRef('MAT 1:3'),
       audio: { fileName: 'someFileName.mp3', blob: new Blob() }
     };
-    env.closeDialogWith(result);
     when(
       mockedFileService.uploadFile(
         FileType.Audio,
@@ -163,11 +158,13 @@ describe('QuestionDialogService', () => {
       )
     ).thenResolve(undefined);
     const questionDoc = env.addQuestion(env.getNewQuestion());
-    const editedQuestion = await env.service.questionDialog(env.getQuestionDialogData(questionDoc));
-    expect(env.saveSucceeded).toBe(false);
-    // The user then cancelled the dialog
-    expect(editedQuestion).toBe(questionDoc);
+    const questionDialogPromise = env.openDialog(questionDoc);
+    // Resolving to undefined keeps the dialog open
+    expect(await env.save(result)).toBeUndefined();
     expect(questionDoc.data!.text).toBe('question to be edited');
+    // The user then cancels the dialog
+    env.closeDialog('close');
+    expect(await questionDialogPromise).toBe(questionDoc);
   });
 
   it('removes audio if audio deleted', async () => {
@@ -177,11 +174,11 @@ describe('QuestionDialogService', () => {
       verseRef: new VerseRef('MAT 1:3'),
       audio: { status: 'reset' }
     };
-    env.closeDialogWith(result);
     const audioUrl = 'anAudioFile.mp3';
     const questionDoc = env.addQuestion(env.getNewQuestion(audioUrl));
     expect(questionDoc!.data!.audioUrl).toBe(audioUrl);
-    await env.service.questionDialog(env.getQuestionDialogData(questionDoc));
+    env.openDialog(questionDoc);
+    await env.save(result);
     expect(questionDoc!.data!.audioUrl).toBeUndefined();
     verify(
       mockedFileService.deleteFile(FileType.Audio, env.PROJECT01, QuestionDoc.COLLECTION, anything(), anything())
@@ -196,7 +193,7 @@ interface UserInfo {
 
 class TestEnvironment {
   readonly service: QuestionDialogService;
-  readonly mockedDialogRef = mock<MatDialogRef<QuestionDialogComponent, QuestionDialogResult | 'close'>>(MatDialogRef);
+  readonly mockedDialogRef = mock<MatDialogRef<QuestionDialogComponent, QuestionDoc | 'close'>>(MatDialogRef);
   textsByBookId: TextsByBookId;
   projectProfileDoc: SFProjectProfileDoc;
   matthewText: TextInfo = {
@@ -212,8 +209,7 @@ class TestEnvironment {
   adminUser: UserInfo = { id: 'user01', role: SFProjectRole.ParatextAdministrator };
 
   dialogData?: QuestionDialogComponentData;
-  /** Whether the last save requested by the simulated dialog succeeded. */
-  saveSucceeded?: boolean;
+  private readonly afterClosed$ = new Subject<QuestionDoc | 'close'>();
 
   private testProjectProfile: SFProjectProfile = createTestProjectProfile({
     texts: [this.matthewText],
@@ -242,27 +238,26 @@ class TestEnvironment {
         return instance(this.mockedDialogRef);
       }
     );
+    when(this.mockedDialogRef.afterClosed()).thenReturn(this.afterClosed$);
     when(mockedUserService.currentUserId).thenReturn(this.adminUser.id);
     when(mockedProjectService.getProfile(anything())).thenCall(id =>
       this.realtimeService.subscribe(SFProjectProfileDoc.COLLECTION, id)
     );
   }
 
-  /**
-   * Simulates the dialog closing. When saving, the dialog closes only after the question has been saved. If it could
-   * not be saved, the dialog stays open and the user then cancels it.
-   */
-  closeDialogWith(result: QuestionDialogResult | 'close'): void {
-    when(this.mockedDialogRef.afterClosed()).thenCall(() =>
-      result === 'close'
-        ? of(result)
-        : from(
-            this.dialogData!.saveQuestion(result).then(saved => {
-              this.saveSucceeded = saved;
-              return saved ? result : 'close';
-            })
-          )
-    );
+  /** Opens the dialog, which stays open until closeDialog is called. */
+  openDialog(questionDoc?: QuestionDoc): Promise<QuestionDoc | undefined> {
+    return this.service.questionDialog(this.getQuestionDialogData(questionDoc));
+  }
+
+  /** Saves the question, as the open dialog does when the user clicks Save. */
+  save(result: QuestionDialogResult): Promise<QuestionDoc | undefined> {
+    return this.dialogData!.saveQuestion(result);
+  }
+
+  closeDialog(result: QuestionDoc | 'close'): void {
+    this.afterClosed$.next(result);
+    this.afterClosed$.complete();
   }
 
   addQuestion(question: Question): QuestionDoc {
