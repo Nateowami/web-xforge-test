@@ -689,6 +689,29 @@ describe('SettingsComponent', () => {
       expect(env.sourceProjectMessage).not.toBeNull();
     }));
 
+    it('should restore the current project and rethrow if deleting fails for another reason', fakeAsync(() => {
+      const env = new TestEnvironment();
+      env.setupProject();
+      env.setDialogResponse(true);
+      env.wait();
+      when(mockedSFProjectService.onlineDelete('project01')).thenReject(
+        new CommandError(
+          CommandErrorCode.InvalidParams,
+          'Error invoking delete: A project cannot be deleted while it is syncing.'
+        )
+      );
+
+      // fakeAsync rethrows the unhandled rejection; in the app it reaches the global error handler
+      expect(() => env.clickElement(env.deleteProjectButton)).toThrowError(/cannot be deleted while it is syncing/);
+      verify(mockedSFProjectService.onlineDelete('project01')).once();
+      verify(mockedUserService.setCurrentProjectId(anything(), 'project01')).once();
+      verify(mockedNoticeService.show(anything())).never();
+      expect(env.location.path()).not.toEqual('/projects');
+      env.fixture.detectChanges();
+      expect(env.deleteProjectButton.disabled).toBe(false);
+      expect(env.sourceProjectMessage).toBeNull();
+    }));
+
     it('should not delete project if user cancels', fakeAsync(() => {
       const env = new TestEnvironment();
       env.setupProject();
