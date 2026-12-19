@@ -19,7 +19,7 @@ import { combineLatest, firstValueFrom } from 'rxjs';
 import { map, tap } from 'rxjs/operators';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { AuthService } from 'xforge-common/auth.service';
-import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
+import { CommandError } from 'xforge-common/command.service';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { DialogService } from 'xforge-common/dialog.service';
 import { ExternalUrlService } from 'xforge-common/external-url.service';
@@ -119,6 +119,8 @@ export class SettingsComponent extends DataLoadingComponent implements OnInit {
   resourceLoadingFailed = false;
   mainSettingsLoaded = false;
 
+  /** Matches SFProjectService.ErrorSourceProjectKey on the server. */
+  static readonly errorSourceProjectKey: string = 'error-source-project';
   private static readonly projectSettingValueUnset = 'unset';
   private paratextUsername: string | undefined;
   private projectDoc?: SFProjectDoc;
@@ -311,25 +313,19 @@ export class SettingsComponent extends DataLoadingComponent implements OnInit {
       if (result !== 'accept' || this.projectDoc == null) return;
       const projectId: string = this.projectDoc.id;
 
-      // Another project may have started using this one as a source since the page loaded
-      if (await this.projectService.onlineIsSourceProject(projectId)) {
-        this.showSourceProjectCannotBeDeleted();
-        return;
-      }
-
+      // Clear the current project first, so that this deletion is not reported back to the user as a remote one
       const user: UserDoc = await this.userService.getCurrentUser();
       await this.userService.setCurrentProjectId(user, undefined);
       try {
         await this.projectService.onlineDelete(projectId);
       } catch (error) {
-        // The server also refuses to delete a source project, in case one was set up after the check above
-        const isSourceProjectError: boolean =
-          error instanceof CommandError &&
-          error.code === CommandErrorCode.InvalidParams &&
-          (await this.projectService.onlineIsSourceProject(projectId));
-        if (!isSourceProjectError) throw error;
         await this.userService.setCurrentProjectId(user, projectId);
-        this.showSourceProjectCannotBeDeleted();
+        // Another project may have started using this one as a source since the page loaded
+        if (!(error instanceof CommandError && error.message.includes(SettingsComponent.errorSourceProjectKey))) {
+          throw error;
+        }
+        this.isActiveSourceProject = true;
+        this.noticeService.show(this.i18n.translateStatic('settings.source_projects_cannot_be_deleted'));
         return;
       }
       void this.router.navigateByUrl('/projects', { replaceUrl: true });
@@ -352,11 +348,6 @@ export class SettingsComponent extends DataLoadingComponent implements OnInit {
   set loading(loading: boolean) {
     loading ? this.loadingStarted() : this.loadingFinished();
     this.updateFormEnabled();
-  }
-
-  private showSourceProjectCannotBeDeleted(): void {
-    this.isActiveSourceProject = true;
-    this.noticeService.show(this.i18n.translateStatic('settings.source_projects_cannot_be_deleted'));
   }
 
   private onFormValueChanges(newValue: SFProjectSettings): void {
