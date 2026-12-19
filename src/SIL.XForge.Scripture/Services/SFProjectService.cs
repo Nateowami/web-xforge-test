@@ -34,6 +34,7 @@ namespace SIL.XForge.Scripture.Services;
 public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFProjectService
 {
     public const string ErrorAlreadyConnectedKey = "error-already-connected";
+    public const string ErrorSourceProjectKey = "error-source-project";
     internal const string ProjectSettingValueUnset = "unset";
     internal const string InvalidEmailAddress = "invalid-email-address";
     private readonly IBackgroundJobClient _backgroundJobClient;
@@ -280,10 +281,9 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
             if (projectDoc.Data.Sync.QueuedCount > 0)
                 throw new InvalidOperationException("A project cannot be deleted while it is syncing.");
 
-            // Do not delete a project that another project uses as a source. The client checks this too, but another
-            // admin may have made this project a source since then.
+            // Do not delete a project that another project uses as a source
             if (IsSourceProject(projectId))
-                throw new InvalidOperationException("A source project cannot be deleted.");
+                throw new InvalidOperationException(ErrorSourceProjectKey);
 
             // Get the user information who is deleting the project
             IDocument<User> userDoc = await conn.FetchAsync<User>(curUserId);
@@ -335,15 +335,6 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
             var tasks = new List<Task>();
             foreach (string projectUserId in projectUserIds)
                 tasks.Add(removeUser(projectUserId));
-
-            string[] referringProjects = GetProjectWithReferenceToSource(projectId);
-            async Task removeSourceReference(string projectId)
-            {
-                IDocument<SFProject> doc = await conn.FetchAsync<SFProject>(projectId);
-                await doc.SubmitJson0OpAsync(op => op.Unset(d => d.TranslateConfig.Source));
-            }
-            foreach (string projId in referringProjects)
-                tasks.Add(removeSourceReference(projId));
             await Task.WhenAll(tasks);
         }
 
@@ -2675,19 +2666,6 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
                 Tag = sourcePTProject.LanguageTag,
             },
         };
-    }
-
-    private string[] GetProjectWithReferenceToSource(string projectId)
-    {
-        if (string.IsNullOrEmpty(projectId))
-            return [];
-        IQueryable<SFProject> projectQuery = RealtimeService.QuerySnapshots<SFProject>();
-        return
-        [
-            .. projectQuery
-                .Where(p => p.TranslateConfig.Source != null && p.TranslateConfig.Source.ProjectRef == projectId)
-                .Select(p => p.Id),
-        ];
     }
 
     /// <summary>
