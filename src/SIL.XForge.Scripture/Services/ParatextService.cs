@@ -64,6 +64,15 @@ public class ParatextService : DisposableBase, IParatextService
     /// </summary>
     private const int NoteContextLength = 10;
 
+    /// <summary>The text a note is attached to, and where it is in the verse, as Paratext stores them.</summary>
+    internal sealed record NoteSelection(
+        VerseRef VerseRef,
+        int StartPos,
+        string SelectedText,
+        string ContextBefore,
+        string ContextAfter
+    );
+
     internal HttpClient _registryClient;
     private readonly IOptions<ParatextOptions> _paratextOptions;
     private readonly IRepository<UserSecret> _userSecretRepository;
@@ -1380,7 +1389,7 @@ public class ParatextService : DisposableBase, IParatextService
         IEnumerable<IDocument<NoteThread>> noteThreadDocs,
         Dictionary<int, ChapterDelta> chapterDeltas,
         Dictionary<string, ParatextUserProfile> ptProjectUsers,
-        Dictionary<int, Delta>? sfChapterDeltasBeforeSync = null
+        Dictionary<int, Delta> sfChapterDeltasBeforeSync
     )
     {
         CommentManager commentManager = GetCommentManager(userSecret, paratextId);
@@ -1474,20 +1483,21 @@ public class ParatextService : DisposableBase, IParatextService
             }
             if (existingThread.Comments.Count > 0)
             {
-                // SF's position is relative to the location the note was attached to at the last sync, which is
-                // given by the last reattachment, as in GetThreadTextAnchor. It does not apply if that has changed.
-                bool reattachmentChanged =
-                    threadDoc.Data.Notes.LastOrDefault(n => n.Reattached != null)?.Reattached
-                    != existingThread.Comments.LastOrDefault(c => c.Reattached != null)?.Reattached;
-                // Get the text anchor to use for the note
-                TextAnchor range = reattachmentChanged
-                    ? GetThreadTextAnchor(existingThread, chapterDeltas)
-                    : GetThreadTextAnchor(
-                        existingThread,
-                        chapterDeltas,
-                        threadDoc.Data.Position,
-                        sfChapterDeltasBeforeSync
-                    );
+                Paratext.Data.ProjectComments.Comment anchorComment = GetAnchorComment(existingThread);
+                NoteSelection? selection = GetCommentSelection(anchorComment);
+                // SF's position is relative to where the note was attached at the last sync, so it does not apply
+                // if the thread has been reattached, or a reattachment removed, since then
+                string? sfReattached = threadDoc.Data.Notes.LastOrDefault(n => n.Reattached != null)?.Reattached;
+                if (
+                    selection != null
+                    && sfReattached == anchorComment.Reattached
+                    && sfChapterDeltasBeforeSync.TryGetValue(selection.VerseRef.ChapterNum, out Delta? sfChapterDelta)
+                )
+                {
+                    string sfVerseText = GetNoteVerseText(sfChapterDelta, selection.VerseRef);
+                    selection = SelectionFromSfAnchor(selection, threadDoc.Data.Position, sfVerseText) ?? selection;
+                }
+                TextAnchor range = MatchSelection(selection, chapterDeltas);
                 if (!range.Equals(threadDoc.Data.Position))
                     threadChange.Position = range;
             }
@@ -1525,7 +1535,7 @@ public class ParatextService : DisposableBase, IParatextService
                     }
             )
             {
-                Position = GetThreadTextAnchor(thread, chapterDeltas),
+                Position = MatchSelection(GetCommentSelection(GetAnchorComment(thread)), chapterDeltas),
                 Status = thread.Status.InternalValue,
                 Assignment = GetAssignedUserRef(thread.AssignedUser, ptProjectUsers),
             };
@@ -3752,103 +3762,111 @@ public class ParatextService : DisposableBase, IParatextService
     }
 
     /// <summary>
-    /// Gets where the thread's note is anchored in the verse text of <paramref name="chapterDeltas"/>.
-    /// <paramref name="sfTextAnchor"/> is where SF last anchored the note, relative to <paramref name="sfChapterDeltas"/>.
+    /// The comment whose location a thread's note is attached to: the last reattachment, or else the first comment.
     /// </summary>
-    private static TextAnchor GetThreadTextAnchor(
-        CommentThread thread,
-        Dictionary<int, ChapterDelta> chapterDeltas,
-        TextAnchor? sfTextAnchor = null,
-        Dictionary<int, Delta>? sfChapterDeltas = null
+    private static Paratext.Data.ProjectComments.Comment GetAnchorComment(CommentThread thread) =>
+        thread.Comments.LastOrDefault(c => c.Reattached != null) ?? thread.Comments[0];
+
+    /// <summary>
+    /// Gets the text the comment attaches its note to, or <c>null</c> if the note is on the whole verse.
+    /// </summary>
+    private static NoteSelection? GetCommentSelection(Paratext.Data.ProjectComments.Comment comment)
+    {
+        NoteSelection selection = comment.ReattachedLocation is { } location
+            ? new NoteSelection(
+                location.VerseRef,
+                location.StartPosition,
+                location.SelectedText,
+                location.ContextBefore,
+                location.ContextAfter
+            )
+            : new NoteSelection(
+                comment.VerseRef,
+                comment.StartPosition,
+                comment.SelectedText,
+                comment.ContextBefore,
+                comment.ContextAfter
+            );
+        return selection.StartPos == 0 ? null : selection;
+    }
+
+    /// <summary>
+    /// Gets the selection SF last anchored a note to, if SF's anchor still applies to the comment's selection.
+    /// </summary>
+    /// <param name="commentSelection">The selection from the Paratext comment.</param>
+    /// <param name="sfAnchor">Where SF last anchored the note, relative to <paramref name="sfVerseText"/>.</param>
+    /// <param name="sfVerseText">The SF verse text from before the sync.</param>
+    /// <returns>The selection at SF's anchor, or <c>null</c> if SF's anchor is empty or stale.</returns>
+    /// <remarks>
+    /// The Paratext comment keeps the text that was selected when the note was made, but SF moves and resizes the
+    /// anchor as the text is edited. After an edit inside the selected text, the original selection no longer appears
+    /// in the verse, and matching it would guess a new location.
+    /// </remarks>
+    internal static NoteSelection? SelectionFromSfAnchor(
+        NoteSelection commentSelection,
+        TextAnchor? sfAnchor,
+        string sfVerseText
     )
     {
-        Paratext.Data.ProjectComments.Comment comment =
-            thread.Comments.LastOrDefault(c => c.Reattached != null) ?? thread.Comments[0];
-        VerseRef verseRef = comment.VerseRef;
-        int startPos = comment.StartPosition;
-        string selectedText = comment.SelectedText;
-        string contextBefore = comment.ContextBefore;
-        string contextAfter = comment.ContextAfter;
-        if (comment.ReattachedLocation is not null)
-        {
-            verseRef = comment.ReattachedLocation.VerseRef;
-            selectedText = comment.ReattachedLocation.SelectedText;
-            startPos = comment.ReattachedLocation.StartPosition;
-            contextBefore = comment.ReattachedLocation.ContextBefore;
-            contextAfter = comment.ReattachedLocation.ContextAfter;
-        }
+        if (sfAnchor is not { Length: > 0 } || sfAnchor.Start < 0)
+            return null;
+        int sfAnchorEnd = sfAnchor.Start + sfAnchor.Length;
+        if (sfAnchorEnd > sfVerseText.Length)
+            return null;
 
-        if (!chapterDeltas.TryGetValue(verseRef.ChapterNum, out ChapterDelta chapterDelta) || startPos == 0)
+        // SF only updates the anchor for edits made in the editor, so it is stale if the text was changed in another
+        // way, such as by applying a draft. An edit inside the selection leaves SF's anchor covering where the
+        // comment's selection matches in the same text.
+        (int commentStart, int commentEnd) = FindSelection(commentSelection, sfVerseText);
+        if (commentEnd <= commentStart || commentStart < sfAnchor.Start || commentEnd > sfAnchorEnd)
+            return null;
+
+        int contextBeforeStart = Math.Max(0, sfAnchor.Start - NoteContextLength);
+        int contextAfterEnd = Math.Min(sfVerseText.Length, sfAnchorEnd + NoteContextLength);
+        return commentSelection with
+        {
+            StartPos = sfAnchor.Start,
+            SelectedText = sfVerseText[sfAnchor.Start..sfAnchorEnd],
+            ContextBefore = sfVerseText[contextBeforeStart..sfAnchor.Start],
+            ContextAfter = sfVerseText[sfAnchorEnd..contextAfterEnd],
+        };
+    }
+
+    /// <summary>
+    /// Gets where the selection is in the verse text of <paramref name="chapterDeltas"/>, or an empty anchor if there
+    /// is no selection or the chapter is not there.
+    /// </summary>
+    private static TextAnchor MatchSelection(NoteSelection? selection, Dictionary<int, ChapterDelta> chapterDeltas)
+    {
+        if (
+            selection is null
+            || !chapterDeltas.TryGetValue(selection.VerseRef.ChapterNum, out ChapterDelta chapterDelta)
+        )
             return new TextAnchor();
 
-        string verseText = GetVerseText(chapterDelta.Delta, verseRef);
-        verseText = verseText.Replace("\n", "\0");
-
-        // The Paratext comment keeps the text that was selected when the note was made, but SF moves and resizes the
-        // anchor as the text is edited. After an edit inside the selected text, the original selection no longer
-        // appears in the verse and matching it would guess a new location, so match what SF last anchored to instead.
-        if (
-            sfTextAnchor is { Length: > 0 }
-            && sfChapterDeltas != null
-            && sfChapterDeltas.TryGetValue(verseRef.ChapterNum, out Delta sfChapterDelta)
-        )
-        {
-            string sfVerseText = GetVerseText(sfChapterDelta, verseRef).Replace("\n", "\0");
-            int sfAnchorEnd = sfTextAnchor.Start + sfTextAnchor.Length;
-            // SF only updates the anchor for edits made in the editor, so it is stale if the text was changed in
-            // another way, such as by applying a draft. Only use it if it covers where the comment matches in the
-            // same text, which is what an edit inside the selection leaves.
-            (int commentStart, int commentEnd) = MatchNoteSelection(
-                sfVerseText,
-                contextBefore,
-                selectedText,
-                contextAfter,
-                startPos
-            );
-            if (
-                sfTextAnchor.Start >= 0
-                && sfAnchorEnd <= sfVerseText.Length
-                && commentEnd > commentStart
-                && sfTextAnchor.Start <= commentStart
-                && commentEnd <= sfAnchorEnd
-            )
-            {
-                startPos = sfTextAnchor.Start;
-                selectedText = sfVerseText.Substring(sfTextAnchor.Start, sfTextAnchor.Length);
-                int contextBeforeStart = Math.Max(0, sfTextAnchor.Start - NoteContextLength);
-                contextBefore = sfVerseText[contextBeforeStart..sfTextAnchor.Start];
-                contextAfter = sfVerseText.Substring(
-                    sfAnchorEnd,
-                    Math.Min(NoteContextLength, sfVerseText.Length - sfAnchorEnd)
-                );
-            }
-        }
-
-        (int start, int end) = MatchNoteSelection(verseText, contextBefore, selectedText, contextAfter, startPos);
+        (int start, int end) = FindSelection(selection, GetNoteVerseText(chapterDelta.Delta, selection.VerseRef));
         // The text anchor is relative to the text in the verse
         return new TextAnchor { Start = start, Length = end - start };
     }
 
-    /// <summary>Finds where a note's selected text is in the verse text, as Paratext does.</summary>
-    private static (int Start, int End) MatchNoteSelection(
-        string verseText,
-        string contextBefore,
-        string selectedText,
-        string contextAfter,
-        int startPos
-    )
+    /// <summary>Finds where the selected text is in the verse text, as Paratext does.</summary>
+    private static (int Start, int End) FindSelection(NoteSelection selection, string verseText)
     {
+        int startPos = selection.StartPos;
         PtxUtils.StringUtils.MatchContexts(
             verseText,
-            contextBefore,
-            selectedText,
-            contextAfter,
+            selection.ContextBefore,
+            selection.SelectedText,
+            selection.ContextAfter,
             null,
             ref startPos,
             out int posJustPastLastCharacter
         );
         return (startPos, posJustPastLastCharacter);
     }
+
+    private static string GetNoteVerseText(Delta delta, VerseRef verseRef) =>
+        GetVerseText(delta, verseRef).Replace("\n", "\0");
 
     /// <summary>
     /// Finds the Paratext user profile on the project based on the username, if it exists.

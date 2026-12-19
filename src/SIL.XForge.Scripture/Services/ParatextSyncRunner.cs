@@ -738,7 +738,7 @@ public class ParatextSyncRunner : IParatextSyncRunner
     )
     {
         LogMetric("Updating Biblical Terms thread docs");
-        await UpdateNoteThreadDocsAsync(null, biblicalTermNoteThreadDocs.ToDictionary(nt => nt.Data.DataId), []);
+        await UpdateNoteThreadDocsAsync(null, biblicalTermNoteThreadDocs.ToDictionary(nt => nt.Data.DataId), [], []);
 
         LogMetric("Getting Paratext biblical terms");
         await NotifySyncProgress(syncPhase, 0);
@@ -1414,7 +1414,7 @@ public class ParatextSyncRunner : IParatextSyncRunner
         int? bookNum,
         Dictionary<string, IDocument<NoteThread>> noteThreadDocs,
         Dictionary<int, ChapterDelta> chapterDeltas,
-        Dictionary<int, Delta>? sfChapterDeltasBeforeSync = null
+        Dictionary<int, Delta> sfChapterDeltasBeforeSync
     )
     {
         IEnumerable<NoteThreadChange> noteThreadChanges = _paratextService.GetNoteThreadChanges(

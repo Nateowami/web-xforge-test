@@ -1066,7 +1066,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             chapterDeltas,
-            ptProjectUsers
+            ptProjectUsers,
+            []
         );
         Assert.That(changes.Count, Is.EqualTo(2));
 
@@ -1126,7 +1127,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             chapterDeltas,
-            ptProjectUsers
+            ptProjectUsers,
+            []
         );
         Assert.That(changes.Count, Is.EqualTo(1));
 
@@ -1277,7 +1279,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             chapterDeltas,
-            ptProjectUsers
+            ptProjectUsers,
+            []
         );
         Assert.That(changes.Count, Is.EqualTo(8));
         Assert.That(changes.FirstOrDefault(c => c.ThreadId == "thread8"), Is.Null);
@@ -1424,7 +1427,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             chapterDeltas,
-            ptProjectUsers
+            ptProjectUsers,
+            []
         );
         Assert.That(changes.Count, Is.EqualTo(1));
         NoteThreadChange change1 = changes.Single();
@@ -1493,7 +1497,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             chapterDeltas,
-            ptProjectUsers
+            ptProjectUsers,
+            []
         );
         Assert.That(changes.Count, Is.EqualTo(1));
         NoteThreadChange change1 = changes.Single();
@@ -1576,7 +1581,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             chapterDeltas,
-            ptProjectUsers
+            ptProjectUsers,
+            []
         );
         Assert.That(changes.Count, Is.EqualTo(0));
     }
@@ -1631,7 +1637,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             chapterDeltas,
-            ptProjectUsers
+            ptProjectUsers,
+            []
         );
         // We fetched a single change, of one new note to create.
 
@@ -1717,7 +1724,8 @@ public class ParatextServiceTests
                 40,
                 noteThreadDocs,
                 chapterDeltas,
-                ptProjectUsers
+                ptProjectUsers,
+                []
             );
             Assert.That(changes.Count, Is.EqualTo(1));
             NoteThreadChange change = changes.First();
@@ -1832,7 +1840,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             chapterDeltas,
-            ptProjectUsers
+            ptProjectUsers,
+            []
         );
 
         Assert.That(changes.Count(), Is.Zero);
@@ -1909,7 +1918,8 @@ public class ParatextServiceTests
                 40,
                 noteThreadDocs,
                 chapterDeltas,
-                ptProjectUsers
+                ptProjectUsers,
+                []
             ),
         ];
 
@@ -2052,7 +2062,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             chapterDeltas,
-            ptProjectUsers
+            ptProjectUsers,
+            []
         );
 
         List<int?> expectedIcons = [2, null, null, 2, 3, null, 3, 3, 4];
@@ -2213,7 +2224,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             deltas,
-            ptProjectUsers
+            ptProjectUsers,
+            []
         );
 
         Assert.That(changes.Count, Is.EqualTo(8));
@@ -2327,7 +2339,8 @@ public class ParatextServiceTests
                 40,
                 Array.Empty<IDocument<NoteThread>>(),
                 deltas,
-                ptProjectUsers
+                ptProjectUsers,
+                []
             );
 
             Assert.That(changes.Count, Is.EqualTo(4));
@@ -2446,7 +2459,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             chapterDeltas,
-            syncUsers
+            syncUsers,
+            []
         );
         Assert.That(changes.Count, Is.EqualTo(4));
 
@@ -2840,6 +2854,86 @@ public class ParatextServiceTests
     }
 
     [Test]
+    public void SelectionFromSfAnchor_EditInsideSelection_UsesSFText()
+    {
+        // An SF user typed "Test" inside "Elimelek", and SF grew the anchor to match
+        const string sfVerseText = "His name was ETestlimelek and his wife's name was Naomi.";
+        ParatextService.NoteSelection commentSelection = new ParatextService.NoteSelection(
+            new VerseRef("RUT 1:2"),
+            13,
+            "Elimelek",
+            "name was ",
+            " and his w"
+        );
+
+        ParatextService.NoteSelection? selection = ParatextService.SelectionFromSfAnchor(
+            commentSelection,
+            new TextAnchor { Start = 13, Length = "ETestlimelek".Length },
+            sfVerseText
+        );
+
+        Assert.That(
+            selection,
+            Is.EqualTo(
+                commentSelection with
+                {
+                    SelectedText = "ETestlimelek",
+                    ContextBefore = " name was ",
+                    ContextAfter = " and his w",
+                }
+            )
+        );
+    }
+
+    [Test]
+    public void SelectionFromSfAnchor_ContextLongerThanTextAvailable_TakesWhatIsThere()
+    {
+        const string sfVerseText = "Hello ETestlimelek";
+        ParatextService.NoteSelection commentSelection = new ParatextService.NoteSelection(
+            new VerseRef("RUT 1:2"),
+            6,
+            "Elimelek",
+            "Hello ",
+            ""
+        );
+
+        ParatextService.NoteSelection? selection = ParatextService.SelectionFromSfAnchor(
+            commentSelection,
+            new TextAnchor { Start = 6, Length = "ETestlimelek".Length },
+            sfVerseText
+        );
+
+        Assert.That(selection?.ContextBefore, Is.EqualTo("Hello "));
+        Assert.That(selection?.ContextAfter, Is.EqualTo(""));
+    }
+
+    [TestCase(13, 0, TestName = "Empty anchor")]
+    [TestCase(0, 8, TestName = "Anchor before the comment's selection")]
+    [TestCase(14, 8, TestName = "Anchor one character off")]
+    [TestCase(50, 20, TestName = "Anchor past the end of the verse")]
+    [TestCase(-1, 8, TestName = "Negative start")]
+    public void SelectionFromSfAnchor_AnchorDoesNotCoverCommentSelection_ReturnsNull(int start, int length)
+    {
+        // The comment's selected text is still in the verse, so SF's anchor should be on it
+        const string sfVerseText = "His name was Elimelek and his wife's name was Naomi.";
+        ParatextService.NoteSelection commentSelection = new ParatextService.NoteSelection(
+            new VerseRef("RUT 1:2"),
+            13,
+            "Elimelek",
+            "name was ",
+            " and his w"
+        );
+
+        ParatextService.NoteSelection? selection = ParatextService.SelectionFromSfAnchor(
+            commentSelection,
+            new TextAnchor { Start = start, Length = length },
+            sfVerseText
+        );
+
+        Assert.That(selection, Is.Null);
+    }
+
+    [Test]
     public async Task GetNoteThreadChanges_ReattachedNote_HandleInvalidValues()
     {
         var env = new TestEnvironment();
@@ -2928,7 +3022,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             chapterDeltas,
-            syncUsers
+            syncUsers,
+            []
         );
         Assert.That(changes.Count, Is.EqualTo(5));
 
@@ -2990,7 +3085,8 @@ public class ParatextServiceTests
             40,
             emptyDocs,
             chapterDeltas,
-            syncUsers
+            syncUsers,
+            []
         );
         Assert.That(changes.Count(), Is.EqualTo(0));
     }
@@ -3048,7 +3144,8 @@ public class ParatextServiceTests
             40,
             noteThreadDocs,
             chapterDeltas,
-            ptProjectUsers
+            ptProjectUsers,
+            []
         );
 
         NoteThreadChange change = changes.Single();
@@ -3145,7 +3242,8 @@ public class ParatextServiceTests
             40,
             new[] { noteThreadDoc },
             env.GetChapterDeltasByBook(1, env.ContextBefore, "Text selected"),
-            ptProjectUsers
+            ptProjectUsers,
+            []
         );
         Assert.That(changes.Count(), Is.EqualTo(0));
     }
@@ -3203,7 +3301,8 @@ public class ParatextServiceTests
                 40,
                 noteThreadDocs,
                 chapterDeltas,
-                ptProjectUsers
+                ptProjectUsers,
+                []
             ),
         ];
         // We fetched a single change, of one new note to create.
@@ -8405,7 +8504,8 @@ public class ParatextServiceTests
                 40,
                 noteThreadDocs,
                 chapterDeltas,
-                ptProjectUsers
+                ptProjectUsers,
+                []
             );
 
             return changes;
