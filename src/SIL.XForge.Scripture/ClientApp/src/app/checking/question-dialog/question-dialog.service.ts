@@ -50,17 +50,18 @@ export class QuestionDialogService {
   }
 
   /**
-   * Saves the question, uploading any audio first. Called by the dialog, which stays open until this finishes, and
-   * remains open if this returns undefined because the question could not be saved.
+   * Saves the question, uploading any audio first. Called by the dialog, which stays open until this finishes. Returns
+   * 'close' if the user may not create and edit questions, since trying again can't help. Returns undefined, leaving
+   * the dialog open, if the audio could not be uploaded.
    */
   private async saveQuestion(
     config: QuestionDialogData,
     request: QuestionDialogSaveRequest
-  ): Promise<QuestionDoc | undefined> {
+  ): Promise<QuestionDoc | 'close' | undefined> {
     const questionDoc = config.questionDoc;
     if (!(await this.canCreateAndEditQuestions(config.projectId))) {
       this.noticeService.show(this.transloco.translate('question_dialog.add_question_denied'));
-      return undefined;
+      return 'close';
     }
     const questionId = questionDoc != null && questionDoc.data != null ? questionDoc.data.dataId : objectId();
     const verseRefData = fromVerseRef(request.verseRef);
