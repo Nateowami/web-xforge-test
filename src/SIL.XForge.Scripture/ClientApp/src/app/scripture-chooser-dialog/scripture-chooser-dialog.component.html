@@ -61,7 +61,7 @@
           </h1>
           <div mat-dialog-content>
             <div class="reference">{{ getBookName(selection.book) }} {{ selection.chapter }}</div>
-            @for (verse of versesOf(selection.book, selection.chapter); track verse) {
+            @for (verse of verses; track verse) {
               @if (
                 data.input?.book === selection.book &&
                 data.input?.chapter === selection.chapter &&
@@ -90,10 +90,7 @@
           </div>
           <div mat-dialog-content>
             <div class="reference">{{ getBookName(data.rangeStart?.book) }} {{ data.rangeStart?.chapter }}</div>
-            @for (
-              verse of versesOf(data.rangeStart?.book, data.rangeStart?.chapter, data.rangeStart?.verseNum);
-              track verse
-            ) {
+            @for (verse of verses; track verse) {
               @if (
                 data.input?.book === data.rangeStart?.book &&
                 data.input?.chapter === data.rangeStart?.chapter &&
