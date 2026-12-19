@@ -9,6 +9,7 @@ import { UserService } from 'xforge-common/user.service';
 import { filterNullish, quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { SFProjectUserConfigDoc } from '../../core/models/sf-project-user-config-doc';
 import { SFProjectService } from '../../core/sf-project.service';
+import { getExistingChapterNum } from '../../shared/utils';
 
 /**
  * The base class for resuming the different workflows. Listens to changes in the URL and tracks the last viewed book,
@@ -66,14 +67,16 @@ export abstract class ResumeBaseService {
 
       const projectUserConfigDoc: SFProjectUserConfigDoc | undefined = this.projectUserConfigDoc$.value;
       if (routeBookNum && projectUserConfigDoc) {
-        // A route without a chapter (e.g. opening a book from the overview) shows the last chapter viewed in the book,
-        // or else the book's first chapter, which may not be chapter 1
-        let chapterNum: number | undefined = routeChapterNum;
-        if (chapterNum == null && projectUserConfigDoc.data?.selectedBookNum !== routeBookNum) {
-          chapterNum =
-            this.activatedProjectService.projectDoc?.data?.texts.find(t => t.bookNum === routeBookNum)?.chapters[0]
-              ?.number ?? 1;
-        }
+        // For a route without a chapter (e.g. a book opened from the overview), the editor shows the last chapter
+        // viewed in the book, or else the book's first chapter, but does not record it. Record it here, so that the
+        // stored chapter belongs to the stored book.
+        const lastChapterNumInBook: number | undefined =
+          projectUserConfigDoc.data?.selectedBookNum === routeBookNum
+            ? projectUserConfigDoc.data.selectedChapterNum
+            : undefined;
+        const chapterNum: number | undefined =
+          routeChapterNum ??
+          getExistingChapterNum(this.activatedProjectService.projectDoc?.data, routeBookNum, lastChapterNumInBook);
         let selectedTask: string | undefined = undefined;
         if (this.router.url.includes('checking')) {
           selectedTask = 'checking';

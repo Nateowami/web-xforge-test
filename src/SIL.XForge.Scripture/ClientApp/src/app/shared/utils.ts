@@ -5,6 +5,7 @@ import { Operation } from 'realtime-server/lib/esm/common/models/project-rights'
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { SF_PROJECT_RIGHTS, SFProjectDomain } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-rights';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
+import { Chapter } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { DeltaOperation } from 'rich-text';
 import { firstValueFrom } from 'rxjs';
 import { isObj } from '../../type-utils';
@@ -140,6 +141,21 @@ export function formatFontSizeToRems(fontSize: number | undefined): string | und
 
 export function canInsertNote(project: SFProjectProfile, userId: string): boolean {
   return SF_PROJECT_RIGHTS.hasRight(project, userId, SFProjectDomain.SFNoteThreads, Operation.Create);
+}
+
+/**
+ * Gets a chapter of a book that exists in the project, for when a stored or routed chapter may not exist (e.g. a book
+ * that has only chapter 3).
+ * @returns `chapterNum` if the book has that chapter, otherwise the book's first chapter. Undefined if the book is not
+ * in the project or has no chapters.
+ */
+export function getExistingChapterNum(
+  project: SFProjectProfile | undefined,
+  bookNum: number | undefined,
+  chapterNum?: number
+): number | undefined {
+  const chapters: Chapter[] = project?.texts.find(t => t.bookNum === bookNum)?.chapters ?? [];
+  return chapters.find(c => c.number === chapterNum)?.number ?? chapters[0]?.number;
 }
 
 export function getUnsupportedTags(deltaOp: DeltaOperation): string[] {
