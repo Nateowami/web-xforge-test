@@ -1,12 +1,14 @@
 import { CdkScrollable } from '@angular/cdk/scrolling';
-import { Component, Inject, OnInit } from '@angular/core';
+import { Component, DestroyRef, ErrorHandler, Inject, OnInit } from '@angular/core';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogContent, MatDialogRef, MatDialogTitle } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
 import { TranslocoModule } from '@ngneat/transloco';
 import { Canon, VerseRef } from '@sillsdev/scripture';
+import { catchError, from, map, Observable, of, startWith, Subject, switchMap, timeout } from 'rxjs';
 import { I18nService } from 'xforge-common/i18n.service';
-import { TextDoc, TextDocId } from '../core/models/text-doc';
+import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
+import { TextDocId } from '../core/models/text-doc';
 import { TextsByBookId } from '../core/models/texts-by-book-id';
 import { SFProjectService } from '../core/sf-project.service';
 
@@ -47,6 +49,7 @@ export class ScriptureChooserDialogComponent implements OnInit {
   ntBooks: string[] = [];
   dcBooks: string[] = [];
   chapters: number[] = [];
+  /** Verses offered in the verse or end verse pane. */
   verses: number[] = [];
   closeFocuses: number = 0;
 
@@ -57,16 +60,32 @@ export class ScriptureChooserDialogComponent implements OnInit {
    *  device never loads. */
   private static readonly textLoadTimeoutMs: number = 1500;
 
-  /** Verses that have a verse marker in the text of the chapter whose verses are being chosen. 'loading' while the
-   *  text is being read, and null if the text gives nothing to go by. */
-  private versesInChapterText?: { bookId: string; chapterNum: number; verseNumbers: Set<number> | 'loading' | null };
+  /** Chapter (and first verse) whose verses the verse or end verse pane offers. */
+  private readonly versePaneShown$ = new Subject<{ bookId: string; chapter: string; startingWithVerse?: number }>();
 
   constructor(
     public dialogRef: MatDialogRef<ScriptureChooserDialogComponent>,
     readonly i18n: I18nService,
     private readonly projectService: SFProjectService,
+    private readonly errorHandler: ErrorHandler,
+    destroyRef: DestroyRef,
     @Inject(MAT_DIALOG_DATA) public data: ScriptureChooserDialogData
-  ) {}
+  ) {
+    this.versePaneShown$
+      .pipe(
+        // Switching drops the text of a chapter the user left before it loaded
+        switchMap(pane => {
+          const verses: number[] = this.versesOf(pane.bookId, pane.chapter, pane.startingWithVerse) ?? [];
+          return this.verseNumbersInText$(pane.bookId, +pane.chapter).pipe(
+            map(inText => (inText == null ? verses : verses.filter(verse => inText.has(verse)))),
+            // Offer no verses until the text has loaded, rather than offer verses that may be about to disappear
+            startWith([])
+          );
+        }),
+        quietTakeUntilDestroyed(destroyRef)
+      )
+      .subscribe(verses => (this.verses = verses));
+  }
 
   get hasOTBooks(): boolean {
     return this.otBooks.length > 0;
@@ -161,12 +180,21 @@ export class ScriptureChooserDialogComponent implements OnInit {
 
   showVerseSelection(): void {
     this.showing = 'verses';
-    void this.loadVersesInChapterText(this.selection.book, this.selection.chapter);
+    if (this.selection.book != null && this.selection.chapter != null) {
+      this.versePaneShown$.next({ bookId: this.selection.book, chapter: this.selection.chapter });
+    }
   }
 
   showRangeEndSelection(): void {
     this.showing = 'rangeEnd';
-    void this.loadVersesInChapterText(this.selection.book, this.selection.chapter);
+    const rangeStart: VerseRef | undefined = this.data.rangeStart;
+    if (rangeStart != null) {
+      this.versePaneShown$.next({
+        bookId: rangeStart.book,
+        chapter: rangeStart.chapter,
+        startingWithVerse: rangeStart.verseNum
+      });
+    }
   }
 
   /** Returns an array of all chapters for a given book that the dialog was told about.
@@ -176,38 +204,6 @@ export class ScriptureChooserDialogComponent implements OnInit {
       return [];
     }
     return this.data.booksAndChaptersToShow[bookId].chapters.map(chapter => chapter.number);
-  }
-
-  /** Returns an array of all verses in a chapter, leaving out any verse that the chapter text is known to lack.*/
-  versesOf(bookId: string | undefined, chapter: string | undefined, startingWithVerse?: number): number[] | undefined {
-    if (!bookId || !chapter) {
-      return undefined;
-    }
-
-    const chapterInfo = this.data.booksAndChaptersToShow[bookId].chapters.find(chap => chap.number === +chapter);
-    if (chapterInfo == null) {
-      return undefined;
-    }
-    // Array of [1, 2, ... , lastVerse]
-    let verses = Array.from([...Array(chapterInfo.lastVerse + 1).keys()]).slice(1);
-    if (startingWithVerse != null) {
-      verses = verses.slice(startingWithVerse - 1);
-    }
-    const versesInChapterText = this.versesInChapterText;
-    if (
-      versesInChapterText == null ||
-      versesInChapterText.bookId !== bookId ||
-      versesInChapterText.chapterNum !== chapterInfo.number ||
-      versesInChapterText.verseNumbers == null
-    ) {
-      return verses;
-    }
-    // Offer no verses until the text has loaded, rather than offer verses that may be about to disappear
-    if (versesInChapterText.verseNumbers === 'loading') {
-      return [];
-    }
-    const verseNumbers: Set<number> = versesInChapterText.verseNumbers;
-    return verses.filter(verse => verseNumbers.has(verse));
   }
 
   getBookName(bookId: string | undefined): string {
@@ -225,53 +221,43 @@ export class ScriptureChooserDialogComponent implements OnInit {
     return +num;
   }
 
-  private async loadVersesInChapterText(bookId: string | undefined, chapter: string | undefined): Promise<void> {
-    if (this.data.projectId == null || bookId == null || chapter == null) {
-      return;
+  /** Returns an array of all verses in a chapter.*/
+  private versesOf(
+    bookId: string | undefined,
+    chapter: string | undefined,
+    startingWithVerse?: number
+  ): number[] | undefined {
+    if (!bookId || !chapter) {
+      return undefined;
     }
-    const chapterNum: number = +chapter;
-    const request: { bookId: string; chapterNum: number; verseNumbers: 'loading' } = {
-      bookId: bookId,
-      chapterNum: chapterNum,
-      verseNumbers: 'loading'
-    };
-    this.versesInChapterText = request;
-    let verseNumbers: Set<number> | undefined;
-    try {
-      const textDoc: TextDoc | undefined = await this.getTextUnlessSlow(
-        new TextDocId(this.data.projectId, Canon.bookIdToNumber(bookId), chapterNum)
-      );
-      verseNumbers = textDoc?.getVerseNumbers();
-    } finally {
-      // Leave alone the verses of a chapter that was opened while this one loaded
-      if (this.versesInChapterText === request) {
-        // A text that has not loaded, or has no verse markers, gives nothing to go by, so every verse stays on offer
-        this.versesInChapterText = {
-          bookId: bookId,
-          chapterNum: chapterNum,
-          verseNumbers: verseNumbers != null && verseNumbers.size > 0 ? verseNumbers : null
-        };
-      }
+
+    const chapterInfo = this.data.booksAndChaptersToShow[bookId].chapters.find(chap => chap.number === +chapter);
+    if (chapterInfo == null) {
+      return undefined;
     }
+    // Array of [1, 2, ... , lastVerse]
+    let verses = Array.from([...Array(chapterInfo.lastVerse + 1).keys()]).slice(1);
+    if (startingWithVerse != null) {
+      verses = verses.slice(startingWithVerse - 1);
+    }
+    return verses;
   }
 
-  /** Gets the text doc, or undefined if it takes too long to load. */
-  private getTextUnlessSlow(textDocId: TextDocId): Promise<TextDoc | undefined> {
-    return new Promise<TextDoc | undefined>((resolve, reject) => {
-      const timeout: ReturnType<typeof setTimeout> = setTimeout(
-        () => resolve(undefined),
-        ScriptureChooserDialogComponent.textLoadTimeoutMs
-      );
-      this.projectService.getText(textDocId).then(
-        textDoc => {
-          clearTimeout(timeout);
-          resolve(textDoc);
-        },
-        error => {
-          clearTimeout(timeout);
-          reject(error);
-        }
-      );
-    });
+  /** Verse numbers that have a verse marker in the chapter text. Undefined if the text gives nothing to go by: no
+   *  project was given, the text did not load in time or failed to load, or it has no verse markers. */
+  private verseNumbersInText$(bookId: string, chapterNum: number): Observable<Set<number> | undefined> {
+    if (this.data.projectId == null) {
+      return of(undefined);
+    }
+    const textDocId = new TextDocId(this.data.projectId, Canon.bookIdToNumber(bookId), chapterNum);
+    return from(this.projectService.getText(textDocId)).pipe(
+      map(textDoc => textDoc.getVerseNumbers()),
+      map(verseNumbers => (verseNumbers.size > 0 ? verseNumbers : undefined)),
+      timeout({ first: ScriptureChooserDialogComponent.textLoadTimeoutMs, with: () => of(undefined) }),
+      catchError(error => {
+        this.errorHandler.handleError(error);
+        return of(undefined);
+      })
+    );
   }
 }

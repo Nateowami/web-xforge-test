@@ -1,6 +1,6 @@
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { DebugElement } from '@angular/core';
+import { DebugElement, ErrorHandler } from '@angular/core';
 import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { MatDialog, MatDialogConfig, MatDialogRef } from '@angular/material/dialog';
 import { By } from '@angular/platform-browser';
@@ -14,6 +14,7 @@ import { SFProjectService } from '../core/sf-project.service';
 import { ScriptureChooserDialogComponent, ScriptureChooserDialogData } from './scripture-chooser-dialog.component';
 
 const mockedProjectService = mock(SFProjectService);
+const mockedErrorHandler = mock(ErrorHandler);
 
 describe('ScriptureChooserDialog', () => {
   configureTestingModule(() => ({
@@ -21,7 +22,8 @@ describe('ScriptureChooserDialog', () => {
     providers: [
       provideHttpClient(withInterceptorsFromDi()),
       provideHttpClientTesting(),
-      { provide: SFProjectService, useMock: mockedProjectService }
+      { provide: SFProjectService, useMock: mockedProjectService },
+      { provide: ErrorHandler, useMock: mockedErrorHandler }
     ]
   }));
 
@@ -258,6 +260,18 @@ describe('ScriptureChooserDialog', () => {
     expect(env.versePaneButtons.length).toEqual(0);
     tick(1500);
     env.fixture.detectChanges();
+    expect(env.versePaneButtons.length).toEqual(21);
+  }));
+
+  it('reports a chapter text that fails to load and offers every verse', fakeAsync(() => {
+    env = new TestEnvironment({ projectId: 'project01' });
+    const error = new Error('text failed to load');
+    when(mockedProjectService.getText(anything())).thenReject(error);
+    env.click(env.bookEphesians);
+    env.click(env.chapter3);
+    env.fixture.detectChanges();
+
+    verify(mockedErrorHandler.handleError(error)).once();
     expect(env.versePaneButtons.length).toEqual(21);
   }));
 
@@ -517,6 +531,7 @@ describe('ScriptureChooserDialog', () => {
       textNeverLoads?: boolean;
     }) {
       resetCalls(mockedProjectService);
+      resetCalls(mockedErrorHandler);
       if (args?.textNeverLoads === true) {
         when(mockedProjectService.getText(anything())).thenReturn(new Promise<TextDoc>(() => {}));
       } else {
