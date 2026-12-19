@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 import { ActivatedRouteSnapshot, CanDeactivate, RedirectCommand, Router, RouterStateSnapshot } from '@angular/router';
 import { Operation } from 'realtime-server/lib/esm/common/models/project-rights';
 import { SF_PROJECT_RIGHTS, SFProjectDomain } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-rights';
@@ -16,7 +16,50 @@ function redirectTo(router: Router, commands: string[]): RedirectCommand {
   return new RedirectCommand(router.createUrlTree(commands), { replaceUrl: true });
 }
 
+/**
+ * Whether the current user is on a project, according to the server when possible. The current user doc is read from
+ * IndexedDB before the server answers, so it can miss a project the user was added to while the app was closed, or one
+ * they have just joined or connected (which opens the project as soon as the server has added the user). So when the
+ * local user doc does not list the project and the app is online, the user doc is fetched before deciding.
+ */
+@Injectable({
+  providedIn: 'root'
+})
+export class ProjectMembershipChecker {
+  /**
+   * A fetch waits until the websocket can send, which never happens on a stalled connection that still counts as
+   * online. Past this, the local user doc decides, so that the navigation does not hang on a blank page.
+   */
+  fetchTimeoutMs = 3000;
+
+  constructor(
+    private readonly permissionsService: PermissionsService,
+    private readonly userService: UserService,
+    private readonly onlineStatusService: OnlineStatusService
+  ) {}
+
+  async isUserOnProject(projectId: string): Promise<boolean> {
+    if (await this.permissionsService.isUserOnProject(projectId)) {
+      return true;
+    }
+    if (!this.onlineStatusService.isOnline) {
+      return false;
+    }
+    const userDoc = await this.userService.getCurrentUser();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      // A failed fetch leaves the local user doc to decide
+      userDoc.onlineFetch().catch(() => {}),
+      new Promise<void>(resolve => (timer = setTimeout(resolve, this.fetchTimeoutMs)))
+    ]);
+    clearTimeout(timer);
+    return await this.permissionsService.isUserOnProject(projectId);
+  }
+}
+
 export abstract class RouterGuard {
+  private readonly membershipChecker = inject(ProjectMembershipChecker);
+
   constructor(
     protected readonly authGuard: AuthGuard,
     protected readonly projectService: SFProjectService,
@@ -69,7 +112,7 @@ export abstract class RouterGuard {
     const canRead: boolean =
       this.permissionsService.isServalAdmin ||
       this.permissionsService.isSystemAdmin ||
-      (await this.permissionsService.isUserOnProject(projectId));
+      (await this.membershipChecker.isUserOnProject(projectId));
     return canRead ? await this.projectService.getProfile(projectId) : undefined;
   }
 }
@@ -189,16 +232,15 @@ export class TranslateAuthGuard extends RouterGuard {
 export class ProjectAuthGuard {
   constructor(
     private readonly authGuard: AuthGuard,
-    private readonly permissionsService: PermissionsService,
-    private readonly userService: UserService,
-    private readonly onlineStatusService: OnlineStatusService,
+    private readonly membershipChecker: ProjectMembershipChecker,
     private readonly router: Router
   ) {}
 
   canActivate(next: ActivatedRouteSnapshot, state: RouterStateSnapshot): Observable<boolean | RedirectCommand> {
-    if (next.queryParams['sharing'] === 'true') {
+    const shareKey: string | undefined = next.queryParams['shareKey'];
+    if (next.queryParams['sharing'] === 'true' && shareKey != null && shareKey !== '') {
       // Old sharing links. The join page logs the user in if needed.
-      return of(redirectTo(this.router, ['/join', next.queryParams['shareKey']]));
+      return of(redirectTo(this.router, ['/join', shareKey]));
     }
     const projectId: string = next.params['projectId'];
     return this.authGuard
@@ -206,22 +248,8 @@ export class ProjectAuthGuard {
       .pipe(switchMap(isLoggedIn => (isLoggedIn ? from(this.checkUserOnProject(projectId)) : of(false))));
   }
 
-  /**
-   * Joining or connecting a project opens this page as soon as the server has added the user, which can be before the
-   * local user doc lists the project. So when online, the user doc is fetched before deciding the user is not on it.
-   */
   private async checkUserOnProject(projectId: string): Promise<boolean | RedirectCommand> {
-    let isUserOnProject: boolean = await this.permissionsService.isUserOnProject(projectId);
-    if (!isUserOnProject && this.onlineStatusService.isOnline) {
-      const userDoc = await this.userService.getCurrentUser();
-      try {
-        await userDoc.onlineFetch();
-      } catch {
-        // Decide from the local user doc
-      }
-      isUserOnProject = await this.permissionsService.isUserOnProject(projectId);
-    }
-    return isUserOnProject || redirectTo(this.router, ['/projects']);
+    return (await this.membershipChecker.isUserOnProject(projectId)) || redirectTo(this.router, ['/projects']);
   }
 }
 
