@@ -46,7 +46,7 @@ export interface QuestionDialogData {
   isRightToLeft?: boolean;
 }
 
-export interface QuestionDialogResult {
+export interface QuestionDialogSaveRequest {
   verseRef: VerseRef;
   text: string;
   audio: AudioAttachment;
@@ -57,7 +57,7 @@ export interface QuestionDialogComponentData extends QuestionDialogData {
    * Saves the question. The dialog stays open, showing that it is saving, until this resolves. It closes with the saved
    * question, or stays open if this resolves to undefined, so the user can try again or cancel.
    */
-  saveQuestion: (result: QuestionDialogResult) => Promise<QuestionDoc | undefined>;
+  saveQuestion: (request: QuestionDialogSaveRequest) => Promise<QuestionDoc | undefined>;
 }
 
 @Component({
@@ -230,7 +230,7 @@ export class QuestionDialogComponent implements OnInit {
       return;
     }
 
-    const result: QuestionDialogResult = {
+    const request: QuestionDialogSaveRequest = {
       verseRef: this._selection,
       text: this.textAndAudio.text.value,
       audio: this.textAndAudio.audioAttachment ?? {}
@@ -238,7 +238,7 @@ export class QuestionDialogComponent implements OnInit {
     this.isSaving = true;
     let questionDoc: QuestionDoc | undefined;
     try {
-      questionDoc = await this.data.saveQuestion(result);
+      questionDoc = await this.data.saveQuestion(request);
     } finally {
       this.isSaving = false;
     }
