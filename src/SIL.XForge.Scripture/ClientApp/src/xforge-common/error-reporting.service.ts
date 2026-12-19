@@ -29,12 +29,6 @@ export interface PendingErrorReport extends OfflineData {
   user: ReturnType<Event['getUser']>;
 }
 
-/**
- * What became of an event passed to Bugsnag. It is cancelled when Bugsnag decides not to send it, e.g. because of its
- * limit of 10 events per page (reset on navigation), which failed deliveries also count towards.
- */
-type DeliveryOutcome = 'delivered' | 'failed' | 'cancelled';
-
 /** Resent reports count towards Bugsnag's limit of events per page, so only keep a few to leave room for new errors. */
 const MAX_PENDING_REPORTS = 5;
 /** Drop a report after this many failed deliveries, as it is probably being rejected rather than lost in transit. */
@@ -118,12 +112,13 @@ export class ErrorReportingService {
   }
 
   notify(error: NotifiableError, callback?: (err: any, report: any) => void, unhandled: boolean = true): void {
-    void this.send(error, event => ErrorReportingService.beforeSend(this.metadata, event, unhandled), callback).then(
-      ({ outcome, event }) => {
+    void this.bugsnagService
+      .notify(error, event => ErrorReportingService.beforeSend(this.metadata, event, unhandled))
+      .then(({ outcome, event, error: deliveryError }) => {
         // Bugsnag drops events it fails to deliver, e.g. when offline, so keep them to send once back online
         if (outcome === 'failed') this.storePendingReport(event);
-      }
-    );
+        callback?.(deliveryError, event);
+      });
   }
 
   silentError(message: string, metadata?: object): void {
@@ -143,7 +138,7 @@ export class ErrorReportingService {
       // Sent one at a time, and each stored copy is only removed once Bugsnag has delivered it
       for (const report of await offlineStore.getAll<PendingErrorReport>(PENDING_ERROR_REPORTS)) {
         const error = report.errors[0];
-        const { outcome } = await this.send(
+        const { outcome } = await this.bugsnagService.notify(
           { name: error?.errorClass ?? 'Error', message: error?.errorMessage ?? '' },
           event => ErrorReportingService.restoreEvent(event, report)
         );
@@ -167,31 +162,6 @@ export class ErrorReportingService {
   // Resolved lazily, as this service is injected very early (and in many tests) where the offline store is not needed
   private get offlineStore(): OfflineStore {
     return this.injector.get(OfflineStore);
-  }
-
-  private send(
-    error: NotifiableError,
-    onError: (event: Event) => void,
-    callback?: (err: any, report: any) => void
-  ): Promise<{ outcome: DeliveryOutcome; event?: Event }> {
-    return new Promise(resolve => {
-      let reachedOnError = false;
-      const started = this.bugsnagService.notify(
-        error,
-        event => {
-          // Bugsnag runs this callback after its own ones and only if none of them cancelled the event. It then tries
-          // to deliver the event, even if this callback throws.
-          reachedOnError = true;
-          onError(event);
-        },
-        (err, event) => {
-          // Bugsnag also reports success when it cancels an event, so tell the two apart
-          resolve({ outcome: err != null ? 'failed' : reachedOnError ? 'delivered' : 'cancelled', event });
-          callback?.(err, event);
-        }
-      );
-      if (!started) resolve({ outcome: 'cancelled' });
-    });
   }
 
   /** Stores a snapshot of an event that failed to send. */
