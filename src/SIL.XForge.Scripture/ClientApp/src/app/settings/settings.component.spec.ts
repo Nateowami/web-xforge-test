@@ -665,33 +665,19 @@ describe('SettingsComponent', () => {
       expect(env.location.path()).toEqual('/projects');
     }));
 
-    it('should not delete project if it became a source project while the dialog was open', fakeAsync(() => {
+    it('should show the source project message if the server refuses to delete a source project', fakeAsync(() => {
       const env = new TestEnvironment();
       env.setupProject();
       env.setDialogResponse(true);
       env.wait();
       expect(env.deleteProjectButton.disabled).toBe(false);
 
-      when(mockedSFProjectService.onlineIsSourceProject('project01')).thenResolve(true);
-      env.clickElement(env.deleteProjectButton);
-      verify(mockedSFProjectService.onlineDelete(anything())).never();
-      verify(mockedUserService.setCurrentProjectId(anything(), undefined)).never();
-      verify(mockedNoticeService.show(anything())).once();
-      env.fixture.detectChanges();
-      expect(env.deleteProjectButton.disabled).toBe(true);
-      expect(env.sourceProjectMessage).not.toBeNull();
-    }));
-
-    it('should show the source project message if the server refuses to delete a source project', fakeAsync(() => {
-      const env = new TestEnvironment();
-      env.setupProject();
-      env.setDialogResponse(true);
-      env.wait();
-
-      // Not a source when the dialog closes, but one by the time the server handles the delete
-      when(mockedSFProjectService.onlineIsSourceProject('project01')).thenResolve(false, true);
+      // Another admin made this project a source after the page loaded
       when(mockedSFProjectService.onlineDelete('project01')).thenReject(
-        new CommandError(CommandErrorCode.InvalidParams, 'A source project cannot be deleted.')
+        new CommandError(
+          CommandErrorCode.InvalidParams,
+          `Error invoking delete: ${SettingsComponent.errorSourceProjectKey}`
+        )
       );
       env.clickElement(env.deleteProjectButton);
       verify(mockedSFProjectService.onlineDelete('project01')).once();
