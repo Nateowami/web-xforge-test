@@ -22,7 +22,7 @@ import { FeatureFlagService } from 'xforge-common/feature-flags/feature-flag.ser
 import { I18nKeyForComponent, I18nService } from 'xforge-common/i18n.service';
 import { L10nNumberPipe } from 'xforge-common/l10n-number.pipe';
 import { UserDoc } from 'xforge-common/models/user-doc';
-import { OnlineStatusService } from 'xforge-common/online-status.service';
+import { OnlineStatusService, USER_FACING_PING_TIMEOUT_MS } from 'xforge-common/online-status.service';
 import { UserService } from 'xforge-common/user.service';
 import { filterNullish, quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { hasStringProp } from '../../../../type-utils';
@@ -224,7 +224,9 @@ export class NewDraftComponent {
     // the server is unreachable (the websocket hasn't failed yet), so also ping the server.
     const online =
       this.abortMode !== 'init_failure' ||
-      (this.onlineStatusService.isOnline && (await this.onlineStatusService.checkOnline()));
+      (this.onlineStatusService.isOnline && (await this.onlineStatusService.checkOnline(USER_FACING_PING_TIMEOUT_MS)));
+    // The user may have left the wizard while the ping was in flight; don't navigate them away from where they went.
+    if (this.destroyRef.destroyed) return;
     if (!online) this.logicHandler.abort('offline');
     if (this.abortMode === 'init_failure') {
       this.errorHandler.handleError(this.logicHandler.initError);

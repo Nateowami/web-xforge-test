@@ -6,14 +6,14 @@ import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { TrainingData } from 'realtime-server/lib/esm/scriptureforge/models/training-data';
 import { DraftingEngine } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
-import { BehaviorSubject, filter, firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, delay, filter, firstValueFrom, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { anything, capture, deepEqual, instance, mock, reset, resetCalls, spy, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { DialogService } from 'xforge-common/dialog.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { createTestFeatureFlag, FeatureFlagService } from 'xforge-common/feature-flags/feature-flag.service';
 import { I18nService } from 'xforge-common/i18n.service';
-import { OnlineStatusService } from 'xforge-common/online-status.service';
+import { OnlineStatusService, USER_FACING_PING_TIMEOUT_MS } from 'xforge-common/online-status.service';
 import { provideTestOnlineStatus } from 'xforge-common/test-online-status-providers';
 import { TestOnlineStatusService } from 'xforge-common/test-online-status.service';
 import { getTestTranslocoModule } from 'xforge-common/test-utils';
@@ -1078,6 +1078,36 @@ describe('NewDraftComponent', () => {
         expect(env.component.abortMode).toEqual('offline');
         expect(env.abortScreenText).toContain('Draft generation is not available offline.');
       }));
+
+      it('treats a server ping that never answers as offline after the ping timeout', fakeAsync(() => {
+        const env = new TestEnvironment(testState, { progressError: true, ping$: NEVER, render: true });
+        tick(USER_FACING_PING_TIMEOUT_MS - 1);
+        expect(env.component.abortMode).toEqual('init_failure');
+
+        tick(1);
+        env.fixture!.detectChanges();
+
+        verify(mockedErrorHandler.handleError(anything())).never();
+        verify(mockedRouter.navigate(anything())).never();
+        expect(env.component.abortMode).toEqual('offline');
+        expect(env.abortScreenText).toContain('Draft generation is not available offline.');
+      }));
+
+      it('does not navigate or report the error if the wizard is closed while the server ping is in flight', fakeAsync(() => {
+        // A slow but reachable server: without the destroyed check, the init failure would be reported and the user
+        // sent back to draft generation from wherever they had gone.
+        const env = new TestEnvironment(testState, {
+          progressError: true,
+          ping$: of('ok').pipe(delay(1000)),
+          render: true
+        });
+        tick(500);
+        env.fixture!.destroy();
+        tick(1000);
+
+        verify(mockedErrorHandler.handleError(anything())).never();
+        verify(mockedRouter.navigate(anything())).never();
+      }));
     });
   });
 
@@ -1418,6 +1448,8 @@ class TestEnvironment {
       availableDraftingEngines?: DraftingEngine[];
       /** When true, the browser reports being online but pinging the server fails. */
       serverUnreachable?: boolean;
+      /** The server's answer to a ping, while the browser reports being online. */
+      ping$?: Observable<string>;
       /** When true, the component is created through TestBed so its template renders into `fixture`. */
       render?: boolean;
     } = {}
@@ -1546,6 +1578,11 @@ class TestEnvironment {
     this.onlineStatusService.setIsOnline(!options.offline);
     if (options.serverUnreachable) {
       when(spy(this.onlineStatusService.httpClient).get('ping', anything())).thenReturn(throwError(() => 'error'));
+    }
+    if (options.ping$ != null) {
+      when(spy(this.onlineStatusService.httpClient).get('ping', anything())).thenReturn(
+        options.ping$ as Observable<any>
+      );
     }
     if (options.getProjectsError) {
       when(mockedParatextService.getProjects()).thenReject(new Error('network error'));
