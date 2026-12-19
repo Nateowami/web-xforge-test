@@ -2,11 +2,11 @@ import { DestroyRef } from '@angular/core';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
-import { Subject } from 'rxjs';
+import { BehaviorSubject, Subject } from 'rxjs';
 import { anything, instance, mock, verify, when } from 'ts-mockito';
 import { AuthService } from 'xforge-common/auth.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
-import { OnlineStatusService } from 'xforge-common/online-status.service';
+import { OnlineStatusService, USER_FACING_PING_TIMEOUT_MS } from 'xforge-common/online-status.service';
 import { getTestTranslocoModule } from 'xforge-common/test-utils';
 import { UserService } from 'xforge-common/user.service';
 import { SFProjectDoc } from '../../../../core/models/sf-project-doc';
@@ -284,6 +284,45 @@ describe('DraftPendingUpdatesComponent', () => {
       tick();
 
       expect(env.component.rows[0].syncState).toBe('failed');
+      expect(env.component.showOfflineMessage).toBeFalse();
+      verify(env.mockedOnlineStatusService.checkOnline(USER_FACING_PING_TIMEOUT_MS)).once();
+    }));
+
+    it('leaves the row pending and shows the offline message when the server cannot be reached', fakeAsync(async () => {
+      // The app still thinks it is online (the websocket hasn't noticed the connection drop), but the ping fails.
+      const env = new TestEnvironment([makeProject('proj1', 'P1', SFProjectRole.ParatextAdministrator)]);
+      await env.component.ngOnInit();
+      when(env.mockedProjectService.onlineSync('proj1')).thenReject(new Error('network error'));
+      when(env.mockedOnlineStatusService.checkOnline(anything())).thenResolve(false);
+
+      env.component.syncProject(env.component.rows[0]);
+      tick();
+
+      expect(env.component.rows[0].syncState).toBe('pending');
+      expect(env.component.rows[0].userInitiated).toBeFalse();
+      expect(env.component.showOfflineMessage).toBeTrue();
+
+      // Once the app notices it is offline and then reconnects, the message goes away.
+      when(env.mockedOnlineStatusService.isOnline).thenReturn(false);
+      env.onlineStatus$.next(false);
+      expect(env.component.showOfflineMessage).toBeTrue();
+      when(env.mockedOnlineStatusService.isOnline).thenReturn(true);
+      env.onlineStatus$.next(true);
+      expect(env.component.showOfflineMessage).toBeFalse();
+    }));
+
+    it('does not ping the server when already known to be offline', fakeAsync(async () => {
+      const env = new TestEnvironment([makeProject('proj1', 'P1', SFProjectRole.ParatextAdministrator)]);
+      await env.component.ngOnInit();
+      when(env.mockedProjectService.onlineSync('proj1')).thenReject(new Error('network error'));
+      // The browser went offline while the request was in flight.
+      when(env.mockedOnlineStatusService.isOnline).thenReturn(false);
+
+      env.component.syncProject(env.component.rows[0]);
+      tick();
+
+      expect(env.component.rows[0].syncState).toBe('pending');
+      verify(env.mockedOnlineStatusService.checkOnline(anything())).never();
     }));
   });
 
@@ -324,6 +363,25 @@ describe('DraftPendingUpdatesComponent', () => {
 
       expect(env.button('Retry').disabled).toBeFalse();
       expect(env.button('Sync all').disabled).toBeFalse();
+    });
+
+    it('shows the offline message after a sync request fails because the server cannot be reached', async () => {
+      const env = new TestEnvironment([makeProject('proj1', 'P1', SFProjectRole.ParatextAdministrator)], {
+        render: true
+      });
+      when(env.mockedProjectService.onlineSync('proj1')).thenReject(new Error('network error'));
+      when(env.mockedOnlineStatusService.checkOnline(anything())).thenResolve(false);
+      env.fixture!.detectChanges();
+      await env.fixture!.whenStable();
+      env.fixture!.detectChanges();
+      expect(env.offlineText).toBe('');
+
+      env.button('Sync').click();
+      await env.fixture!.whenStable();
+      env.fixture!.detectChanges();
+
+      expect(env.offlineText).toBe('Draft generation is not available offline.');
+      expect(env.fixture!.nativeElement.textContent).not.toContain('Sync failed');
     });
   });
 
@@ -657,6 +715,7 @@ class TestEnvironment {
   readonly mockedErrorReportingService = mock(ErrorReportingService);
   readonly mockedOnlineStatusService = mock(OnlineStatusService);
   readonly destroyRef = new FakeDestroyRef();
+  readonly onlineStatus$ = new BehaviorSubject<boolean>(true);
   private readonly mockedUserService = mock(UserService);
   private readonly projectDocs = new Map<string, { data: any; remoteChanges$: Subject<void> }>();
 
@@ -666,6 +725,8 @@ class TestEnvironment {
   constructor(projects: ProjectSpec[], options: { render?: boolean } = {}) {
     when(this.mockedUserService.currentUserId).thenReturn(USER_ID);
     when(this.mockedOnlineStatusService.isOnline).thenReturn(true);
+    when(this.mockedOnlineStatusService.onlineStatus$).thenReturn(this.onlineStatus$);
+    when(this.mockedOnlineStatusService.checkOnline(anything())).thenResolve(true);
 
     for (const spec of projects) {
       if (spec.failsToLoad) {
@@ -726,6 +787,10 @@ class TestEnvironment {
     const doc = this.projectDocs.get(projectId)!;
     doc.data.sync = { ...doc.data.sync, queuedCount: 0, lastSyncSuccessful: successful };
     doc.remoteChanges$.next();
+  }
+
+  get offlineText(): string {
+    return this.fixture!.nativeElement.querySelector('.offline-text')?.textContent.trim() ?? '';
   }
 
   button(label: string): HTMLButtonElement {
