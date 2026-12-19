@@ -5946,13 +5946,9 @@ public class ParatextServiceTests
         Assert.AreEqual(created, revisions[0].Timestamp);
     }
 
-    [TestCase(1, 10, ExpectedResult = 2)]
-    [TestCase(1, 120, ExpectedResult = 1)]
-    [TestCase(2, 10, ExpectedResult = 1)]
-    public async Task<int> GetRevisionHistoryAsync_ChapterCreatedBySyncParatextCommitDatedAfterCreation(
-        int chapter,
-        int minutesAfterCreation
-    )
+    [TestCase(true, ExpectedResult = 1)]
+    [TestCase(false, ExpectedResult = 2)]
+    public async Task<int> GetRevisionHistoryAsync_ChapterCreatedBySyncThenChangedInParatext(bool createdWithCommitText)
     {
         var env = new TestEnvironment();
         UserSecret userSecret = TestEnvironment.MakeUserSecret(env.User01, env.Username01, env.ParatextUserId01);
@@ -5962,37 +5958,38 @@ public class ParatextServiceTests
         project.UserRoles = new Dictionary<string, string> { { env.User01, SFProjectRole.PTObserver } };
         env.AddProjectRepository(project);
 
-        // A commit to Ruth is dated after the sync. If it is shortly after, and changes the chapter (MockHgRunner changes
-        // the last verse of Ruth 1 in every revision), it may be the commit that added the chapter, as the Paratext
-        // user's clock may be ahead. Otherwise, it is a later change in Paratext.
+        // A commit dated shortly after the sync changes the chapter (MockHgRunner changes the last verse of Ruth 1 in
+        // every revision). This is either a later edit in Paratext, or, if the Paratext user's clock is ahead, the
+        // commit the chapter was created from. Only the text of the commit before the creation tells them apart.
         DateTime created = new DateTime(2024, 11, 12, 22, 50, 0, DateTimeKind.Utc);
         env.ProjectHg.Log.Insert(
             0,
             new HgRevision
             {
                 Id = "3",
-                CommitTimeStampString = new DateTimeOffset(created.AddMinutes(minutesAfterCreation)).ToString(
-                    "yyyy-MM-ddTHH:mm:sszzz"
-                ),
+                CommitTimeStampString = new DateTimeOffset(created.AddMinutes(10)).ToString("yyyy-MM-ddTHH:mm:sszzz"),
                 Filenames = "08RUT.SFM",
                 ParentsString = "2",
                 UserEscaped = "pt_username",
             }
         );
-        env.AddCreatedBySyncTextDataOp(project.Id, "RUT", chapter, created);
+        env.AddCreatedBySyncTextDataOp(project.Id, "RUT", 1, created, Delta.New().Insert("Created by sync"));
+        env.SetParatextChapterText(
+            1,
+            Delta.New().Insert(createdWithCommitText ? "Created by sync" : "Before the misdated commit")
+        );
         env.ProjectHgRunner.SetStandardOutput(env.RuthBookUsfm, true);
 
         // SUT
         List<DocumentRevision> revisions = [];
         await foreach (
-            DocumentRevision revision in env.Service.GetRevisionHistoryAsync(userSecret, project.Id, "RUT", chapter)
+            DocumentRevision revision in env.Service.GetRevisionHistoryAsync(userSecret, project.Id, "RUT", 1)
         )
         {
             revisions.Add(revision);
         }
 
-        // The earlier commit to Ruth is always returned. The creation of the chapter is only kept if the later commit
-        // may be the one that added the chapter, as then the earlier commit may not contain the chapter.
+        // The commit before the creation is always returned. The creation is only returned if its text is different.
         Assert.AreEqual(new DateTime(2024, 11, 12, 22, 43, 1, DateTimeKind.Utc), revisions.Last().Timestamp);
         if (revisions.Count == 2)
         {
@@ -6044,6 +6041,7 @@ public class ParatextServiceTests
                 Version = 2,
             }
         );
+        env.SetParatextChapterText(1, Delta.New().Insert("In the beginning"));
         env.ProjectHgRunner.SetStandardOutput(env.RuthBookUsfm, true);
 
         // SUT
@@ -6075,6 +6073,7 @@ public class ParatextServiceTests
         env.AddProjectRepository(project);
         DateTime created = new DateTime(2025, 4, 25, 18, 1, 0, DateTimeKind.Utc);
         env.AddCreatedBySyncTextDataOp(project.Id, "RUT", 1, created);
+        env.SetParatextChapterText(1, Delta.New().Insert("In the beginning"));
         env.ProjectHgRunner.SetStandardOutput(env.RuthBookUsfm, true);
 
         // SUT
@@ -7710,9 +7709,17 @@ public class ParatextServiceTests
         }
 
         /// <summary>
-        /// Adds the create op that a sync submits when it creates a chapter from Paratext.
+        /// Adds the create op that a sync submits when it creates a chapter from Paratext, and the chapter's text.
+        /// <see cref="MemoryConnection.FetchSnapshotAsync"/> returns this text at any time after the creation.
         /// </summary>
-        public void AddCreatedBySyncTextDataOp(string projectId, string book, int chapter, DateTime timestamp) =>
+        public void AddCreatedBySyncTextDataOp(
+            string projectId,
+            string book,
+            int chapter,
+            DateTime timestamp,
+            Delta? delta = null
+        )
+        {
             AddTextDataOp(
                 projectId,
                 book,
@@ -7723,6 +7730,21 @@ public class ParatextServiceTests
                     Version = 0,
                 }
             );
+            _textDataOpsRepository.Add(
+                new TextData(delta ?? Delta.New().Insert("In the beginning"))
+                {
+                    Id = TextData.GetTextDocId(projectId, book, chapter),
+                }
+            );
+        }
+
+        /// <summary>
+        /// Sets the text that each Paratext commit has for a chapter, as converted from its USFM.
+        /// </summary>
+        public void SetParatextChapterText(int chapter, Delta delta) =>
+            MockDeltaUsxMapper
+                .ToChapterDeltas(Arg.Any<XDocument>())
+                .Returns([new ChapterDelta(chapter, 2, true, delta)]);
 
         /// <summary>
         /// Appends an op to a text document, adding the texts repository the first time this is called.
