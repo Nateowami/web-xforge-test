@@ -107,14 +107,16 @@ describe('QuestionDialogComponent', () => {
   it('stays open and shows that it is saving until the question is saved', fakeAsync(() => {
     env = new TestEnvironment();
     flush();
-    let finishSaving!: (saved: boolean) => void;
-    env.saveQuestion.and.returnValue(new Promise<boolean>(resolve => (finishSaving = resolve)));
+    let finishSaving!: (questionDoc: QuestionDoc | undefined) => void;
+    env.saveQuestion.and.returnValue(new Promise<QuestionDoc | undefined>(resolve => (finishSaving = resolve)));
     env.inputValue(env.scriptureStartInput, 'LUK 1:1');
     env.inputValue(env.questionInput, 'Who is Theophilus?');
 
     env.clickElement(env.saveButton);
     expect(env.saveQuestion).toHaveBeenCalledTimes(1);
-    expect(env.saveQuestion.calls.mostRecent().args[0].text).toEqual('Who is Theophilus?');
+    expect(env.saveQuestion).toHaveBeenCalledWith(
+      jasmine.objectContaining({ text: 'Who is Theophilus?', verseRef: new VerseRef('LUK 1:1') })
+    );
     expect(env.afterCloseCallback).not.toHaveBeenCalled();
     expect(env.saveButton.disabled).toBe(true);
     expect(env.saveButton.querySelector('mat-spinner')).not.toBeNull();
@@ -131,17 +133,15 @@ describe('QuestionDialogComponent', () => {
     expect(env.component.textDocId).toBeDefined();
     expect(env.component.selection).toEqual(new VerseRef('LUK 1:1'));
 
-    finishSaving(true);
+    finishSaving(env.savedQuestionDoc);
     flush();
-    expect(env.afterCloseCallback).toHaveBeenCalledWith(
-      jasmine.objectContaining({ text: 'Who is Theophilus?', verseRef: new VerseRef('LUK 1:1') })
-    );
+    expect(env.afterCloseCallback).toHaveBeenCalledWith(env.savedQuestionDoc);
   }));
 
   it('stays open so the user can try again if the question could not be saved', fakeAsync(() => {
     env = new TestEnvironment();
     flush();
-    env.saveQuestion.and.resolveTo(false);
+    env.saveQuestion.and.resolveTo(undefined);
     env.inputValue(env.scriptureStartInput, 'LUK 1:1');
     env.inputValue(env.questionInput, 'Who is Theophilus?');
 
@@ -155,11 +155,12 @@ describe('QuestionDialogComponent', () => {
     expect(env.inputElement(env.questionInput).readOnly).toBe(false);
     expect(env.inputElement(env.questionInput).value).toEqual('Who is Theophilus?');
 
-    env.saveQuestion.and.resolveTo(true);
+    env.saveQuestion.and.resolveTo(env.savedQuestionDoc);
     env.clickElement(env.saveButton);
     flush();
     expect(env.saveQuestion).toHaveBeenCalledTimes(2);
-    expect(env.afterCloseCallback).toHaveBeenCalledWith(jasmine.objectContaining({ text: 'Who is Theophilus?' }));
+    expect(env.saveQuestion.calls.mostRecent().args[0].text).toEqual('Who is Theophilus?');
+    expect(env.afterCloseCallback).toHaveBeenCalledWith(env.savedQuestionDoc);
   }));
 
   it('stays open if saving throws', fakeAsync(() => {
@@ -662,7 +663,9 @@ class TestEnvironment {
   readonly component: QuestionDialogComponent;
   readonly dialogRef: MatDialogRef<QuestionDialogComponent>;
   readonly afterCloseCallback: jasmine.Spy;
-  readonly saveQuestion: jasmine.Spy<(result: QuestionDialogResult) => Promise<boolean>>;
+  readonly saveQuestion: jasmine.Spy<(result: QuestionDialogResult) => Promise<QuestionDoc | undefined>>;
+  /** What saveQuestion resolves to by default. */
+  readonly savedQuestionDoc = {} as QuestionDoc;
   readonly dialogServiceSpy: DialogService;
 
   readonly mockedScriptureChooserMatDialogRef = mock(MatDialogRef);
@@ -710,7 +713,7 @@ class TestEnvironment {
       data: createTestProjectProfile({ texts: Object.values(textsByBookId) })
     });
     const projectDoc = this.realtimeService.get<SFProjectProfileDoc>(SFProjectProfileDoc.COLLECTION, 'project01');
-    this.saveQuestion = jasmine.createSpy('saveQuestion').and.resolveTo(true);
+    this.saveQuestion = jasmine.createSpy('saveQuestion').and.resolveTo(this.savedQuestionDoc);
     const config: MatDialogConfig<QuestionDialogComponentData> = {
       data: {
         saveQuestion: this.saveQuestion,
