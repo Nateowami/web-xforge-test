@@ -1,8 +1,9 @@
 import { DestroyRef } from '@angular/core';
 import { Canon } from '@sillsdev/scripture';
 import { mapValues } from 'lodash-es';
-import { BehaviorSubject, firstValueFrom, skip } from 'rxjs';
+import { BehaviorSubject, filter, firstValueFrom, skip, take } from 'rxjs';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
+import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { filterNullish, quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { ChapterSet, VerboseScriptureRange } from '../../../shared/scripture-range';
 import { projectLabel } from '../../../shared/utils';
@@ -146,6 +147,7 @@ export class NewDraftLogicHandler {
     private readonly draftingEngineService: DraftingEngineService,
     private readonly draftSourcesService: DraftSourcesService,
     private readonly progressService: DraftProgressService,
+    private readonly onlineStatusService: OnlineStatusService,
     private readonly destroyRef: DestroyRef
   ) {
     void this.init();
@@ -313,11 +315,35 @@ export class NewDraftLogicHandler {
    * exactly those; unchanged projects are served from cache. Valid only before the user has made any selection (the
    * pre-step precedes Step 1), so it returns the selection state to its post-init baseline rather than trying to
    * preserve stale selections.
+   *
+   * The progress fetch is online-only. If it fails because the app went offline, waits until the app is back online and
+   * tries again, since losing the network here is expected rather than an error. If the wizard is destroyed while
+   * waiting, the returned promise never settles, so nothing runs on behalf of a wizard that is gone.
    */
   async reload(): Promise<void> {
-    const bundle = await this.fetchProgressBundle();
+    let bundle: Awaited<ReturnType<typeof this.fetchProgressBundle>>;
+    try {
+      bundle = await this.fetchProgressBundle();
+    } catch (error) {
+      if (this.onlineStatusService.isOnline) throw error;
+      await this.untilOnline();
+      return this.reload();
+    }
     this.applyDerivedRanges(bundle);
     this.resetSelectionState();
+  }
+
+  /** Resolves when the app is next online. Never resolves if the wizard is destroyed first. */
+  private untilOnline(): Promise<void> {
+    return new Promise(resolve => {
+      this.onlineStatusService.onlineStatus$
+        .pipe(
+          filter(isOnline => isOnline),
+          take(1),
+          quietTakeUntilDestroyed(this.destroyRef, { logWarnings: false })
+        )
+        .subscribe(() => resolve());
+    });
   }
 
   /** Returns all selection-derived state to its post-init baseline. */
