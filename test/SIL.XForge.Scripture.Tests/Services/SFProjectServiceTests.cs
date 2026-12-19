@@ -4437,20 +4437,23 @@ public class SFProjectServiceTests
     }
 
     [Test]
+    public async Task ShouldShowCheckingFeedbackNoticeAsync_ShowsWhenOnlyArchivedQuestionsAreOldEnough()
+    {
+        var env = new TestEnvironment();
+        await env.AddQuestionAsync(Project01, DateTime.UtcNow.AddDays(-31), isArchived: true);
+
+        // SUT
+        bool result = await env.Service.ShouldShowCheckingFeedbackNoticeAsync(User01, Project01);
+
+        Assert.That(result, Is.True);
+    }
+
+    [Test]
     public async Task ShouldShowCheckingFeedbackNoticeAsync_HiddenWhenFeedbackSentInTheLastYear()
     {
         var env = new TestEnvironment();
         await env.AddQuestionAsync(Project01, DateTime.UtcNow.AddDays(-31));
-        await env.UserFeedback.InsertAsync(
-            new UserFeedback
-            {
-                Id = "feedback01",
-                ProjectRef = Project01,
-                UserRef = User01,
-                Source = FeedbackSourcePage.CommunityCheckingPage,
-                DateSubmitted = DateTime.UtcNow.AddDays(-364),
-            }
-        );
+        await env.SetCheckingFeedbackDatesAsync(Project01, User01, submissionDate: DateTime.UtcNow.AddDays(-364));
 
         // SUT
         bool result = await env.Service.ShouldShowCheckingFeedbackNoticeAsync(User01, Project01);
@@ -4459,40 +4462,13 @@ public class SFProjectServiceTests
     }
 
     [Test]
-    public async Task ShouldShowCheckingFeedbackNoticeAsync_ShowsWhenFeedbackWasOlderOrFromElsewhere()
+    public async Task ShouldShowCheckingFeedbackNoticeAsync_ShowsWhenFeedbackWasSentMoreThanAYearAgo()
     {
         var env = new TestEnvironment();
         await env.AddQuestionAsync(Project01, DateTime.UtcNow.AddDays(-31));
-        await env.UserFeedback.InsertAsync(
-            new UserFeedback
-            {
-                Id = "feedback01",
-                ProjectRef = Project01,
-                UserRef = User01,
-                Source = FeedbackSourcePage.CommunityCheckingPage,
-                DateSubmitted = DateTime.UtcNow.AddDays(-366),
-            }
-        );
-        await env.UserFeedback.InsertAsync(
-            new UserFeedback
-            {
-                Id = "feedback02",
-                ProjectRef = Project01,
-                UserRef = User01,
-                Source = FeedbackSourcePage.GenerateDraftPage,
-                DateSubmitted = DateTime.UtcNow,
-            }
-        );
-        await env.UserFeedback.InsertAsync(
-            new UserFeedback
-            {
-                Id = "feedback03",
-                ProjectRef = Project01,
-                UserRef = User05,
-                Source = FeedbackSourcePage.CommunityCheckingPage,
-                DateSubmitted = DateTime.UtcNow,
-            }
-        );
+        await env.SetCheckingFeedbackDatesAsync(Project01, User01, submissionDate: DateTime.UtcNow.AddDays(-366));
+        // Another user's feedback does not count
+        await env.SetCheckingFeedbackDatesAsync(Project01, User05, submissionDate: DateTime.UtcNow);
 
         // SUT
         bool result = await env.Service.ShouldShowCheckingFeedbackNoticeAsync(User01, Project01);
@@ -4505,7 +4481,7 @@ public class SFProjectServiceTests
     {
         var env = new TestEnvironment();
         await env.AddQuestionAsync(Project01, DateTime.UtcNow.AddDays(-31));
-        await env.SetFeedbackNoticeDismissedDateAsync(Project01, User01, DateTime.UtcNow.AddDays(-89));
+        await env.SetCheckingFeedbackDatesAsync(Project01, User01, dismissalDate: DateTime.UtcNow.AddDays(-89));
 
         // SUT
         bool result = await env.Service.ShouldShowCheckingFeedbackNoticeAsync(User01, Project01);
@@ -4518,7 +4494,7 @@ public class SFProjectServiceTests
     {
         var env = new TestEnvironment();
         await env.AddQuestionAsync(Project01, DateTime.UtcNow.AddDays(-31));
-        await env.SetFeedbackNoticeDismissedDateAsync(Project01, User01, DateTime.UtcNow.AddDays(-91));
+        await env.SetCheckingFeedbackDatesAsync(Project01, User01, dismissalDate: DateTime.UtcNow.AddDays(-91));
 
         // SUT
         bool result = await env.Service.ShouldShowCheckingFeedbackNoticeAsync(User01, Project01);
@@ -6675,7 +6651,7 @@ public class SFProjectServiceTests
             );
         }
 
-        public async Task AddQuestionAsync(string projectId, DateTime dateCreated)
+        public async Task AddQuestionAsync(string projectId, DateTime dateCreated, bool isArchived = false)
         {
             string dataId = Guid.NewGuid().ToString("N");
             await RealtimeService
@@ -6687,14 +6663,16 @@ public class SFProjectServiceTests
                         DataId = dataId,
                         ProjectRef = projectId,
                         DateCreated = dateCreated,
+                        IsArchived = isArchived,
                     }
                 );
         }
 
-        public async Task SetFeedbackNoticeDismissedDateAsync(
+        public async Task SetCheckingFeedbackDatesAsync(
             string projectId,
             string userId,
-            DateTime dateDismissed
+            DateTime? dismissalDate = null,
+            DateTime? submissionDate = null
         ) =>
             await RealtimeService
                 .GetRepository<SFProjectUserConfig>()
@@ -6702,10 +6680,8 @@ public class SFProjectServiceTests
                     new SFProjectUserConfig
                     {
                         Id = SFProjectUserConfig.GetDocId(projectId, userId),
-                        FeedbackNoticeDismissedDates = new Dictionary<string, DateTime>
-                        {
-                            { FeedbackSourcePage.CommunityCheckingPage, dateDismissed },
-                        },
+                        CheckingFeedbackDismissalDate = dismissalDate,
+                        CheckingFeedbackSubmissionDate = submissionDate,
                     },
                     upsert: true
                 );

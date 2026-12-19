@@ -27,8 +27,9 @@ import {
 import { createTestProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config-test-data';
 import { TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { VerseRefData } from 'realtime-server/lib/esm/scriptureforge/models/verse-ref-data';
-import { of } from 'rxjs';
+import { defer, of } from 'rxjs';
 import { anything, instance, mock, resetCalls, verify, when } from 'ts-mockito';
+import { ActivatedProjectUserConfigService } from 'xforge-common/activated-project-user-config.service';
 import { AuthService } from 'xforge-common/auth.service';
 import { DialogService } from 'xforge-common/dialog.service';
 import { NoticeService } from 'xforge-common/notice.service';
@@ -46,7 +47,13 @@ import { SFProjectUserConfigDoc } from '../../core/models/sf-project-user-config
 import { SF_TYPE_REGISTRY } from '../../core/models/sf-type-registry';
 import { TextDocId } from '../../core/models/text-doc';
 import { SFProjectService } from '../../core/sf-project.service';
-import { UserFeedbackComponent } from '../../shared/user-feedback/user-feedback.component';
+import {
+  FeedbackPermission,
+  FeedbackSourcePage,
+  FeedbackType,
+  UserFeedbackDialogComponent,
+  UserFeedbackDialogResult
+} from '../../shared/user-feedback/user-feedback-dialog.component';
 import { ChapterAudioDialogService } from '../chapter-audio-dialog/chapter-audio-dialog.service';
 import { CheckingQuestionsService } from '../checking/checking-questions.service';
 import { ImportQuestionsDialogComponent } from '../import-questions-dialog/import-questions-dialog.component';
@@ -63,6 +70,7 @@ const mockedUserService = mock(UserService);
 const mockedQuestionDialogService = mock(QuestionDialogService);
 const mockedChapterAudioDialogService = mock(ChapterAudioDialogService);
 const mockedAuthService = mock(AuthService);
+const mockedActivatedProjectUserConfigService = mock(ActivatedProjectUserConfigService);
 
 describe('CheckingOverviewComponent', () => {
   configureTestingModule(() => ({
@@ -79,7 +87,8 @@ describe('CheckingOverviewComponent', () => {
       { provide: QuestionDialogService, useMock: mockedQuestionDialogService },
       { provide: OnlineStatusService, useClass: TestOnlineStatusService },
       { provide: ChapterAudioDialogService, useMock: mockedChapterAudioDialogService },
-      { provide: AuthService, useMock: mockedAuthService }
+      { provide: AuthService, useMock: mockedAuthService },
+      { provide: ActivatedProjectUserConfigService, useMock: mockedActivatedProjectUserConfigService }
     ]
   }));
 
@@ -707,7 +716,7 @@ describe('CheckingOverviewComponent', () => {
       verify(mockedProjectService.onlineShouldShowCheckingFeedbackNotice(anything())).never();
     }));
 
-    it('records the dismissal on the project user config', fakeAsync(() => {
+    it('records the dismissal on the project user config and hides the notice', fakeAsync(() => {
       const env = new TestEnvironment();
       when(mockedProjectService.onlineShouldShowCheckingFeedbackNotice('project01')).thenResolve(true);
       env.waitForQuestions();
@@ -715,21 +724,46 @@ describe('CheckingOverviewComponent', () => {
       env.clickElement(env.feedbackNoticeDismissButton);
 
       expect(env.feedbackNotice).toBeNull();
-      const dismissedDate: string | undefined =
-        env.adminProjectUserConfigDoc.data?.feedbackNoticeDismissedDates?.['community_checking_page'];
-      expect(dismissedDate).toBeDefined();
-      expect(Date.now() - new Date(dismissedDate!).getTime()).toBeLessThan(60_000);
+      const dismissalDate: string | undefined = env.adminProjectUserConfigDoc.data?.checkingFeedbackDismissalDate;
+      expect(dismissalDate).toBeDefined();
+      expect(Date.now() - new Date(dismissalDate!).getTime()).toBeLessThan(60_000);
     }));
 
-    it('hides the notice once feedback is sent', fakeAsync(() => {
+    it('hides the notice once feedback is sent from it', fakeAsync(() => {
       const env = new TestEnvironment();
+      when(mockedProjectService.onlineShouldShowCheckingFeedbackNotice('project01')).thenResolve(true);
+      const feedback: UserFeedbackDialogResult = {
+        sfProjectId: 'project01',
+        feedbackParams: {
+          type: FeedbackType.HowSfImpactedProject,
+          source: FeedbackSourcePage.CommunityCheckingPage,
+          permission: FeedbackPermission.Private,
+          feedback: 'It helped'
+        }
+      };
+      when(mockedDialogService.openMatDialog(UserFeedbackDialogComponent, anything())).thenReturn({
+        afterClosed: () => of(feedback)
+      } as MatDialogRef<UserFeedbackDialogComponent, UserFeedbackDialogResult>);
+      when(mockedProjectService.onlineAddUserFeedback(anything())).thenResolve();
+      env.waitForQuestions();
+
+      env.clickElement(env.feedbackNoticeSendFeedbackLink);
+
+      verify(mockedProjectService.onlineAddUserFeedback(feedback)).once();
+      expect(env.adminProjectUserConfigDoc.data?.checkingFeedbackSubmissionDate).toBeDefined();
+      expect(env.feedbackNotice).toBeNull();
+    }));
+
+    it('still shows the notice if the user dismissed it before the backend allowed it again', fakeAsync(() => {
+      const env = new TestEnvironment();
+      const dismissalDate: string = new Date(Date.now() - 91 * 24 * 60 * 60 * 1000).toISOString();
+      env.adminProjectUserConfigDoc.submitJson0Op(op =>
+        op.set(puc => puc.checkingFeedbackDismissalDate, dismissalDate)
+      );
       when(mockedProjectService.onlineShouldShowCheckingFeedbackNotice('project01')).thenResolve(true);
       env.waitForQuestions();
 
-      (env.feedbackNotice.componentInstance as UserFeedbackComponent).submitted.emit();
-      env.fixture.detectChanges();
-
-      expect(env.feedbackNotice).toBeNull();
+      expect(env.feedbackNotice).not.toBeNull();
     }));
   });
 
@@ -1121,6 +1155,14 @@ class TestEnvironment {
       }
     );
     when(mockedProjectService.onlineShouldShowCheckingFeedbackNotice(anything())).thenResolve(false);
+    when(mockedActivatedProjectUserConfigService.projectUserConfigDoc$).thenReturn(
+      defer(() =>
+        this.realtimeService.subscribe<SFProjectUserConfigDoc>(
+          SFProjectUserConfigDoc.COLLECTION,
+          getSFProjectUserConfigDocId('project01', instance(mockedUserService).currentUserId)
+        )
+      )
+    );
     when(mockedImportQuestionsDialogRef.afterClosed()).thenReturn(of(undefined));
     when(mockedDialogService.openMatDialog(ImportQuestionsDialogComponent, anything())).thenReturn(
       instance(mockedImportQuestionsDialogRef)
@@ -1139,6 +1181,10 @@ class TestEnvironment {
 
   get feedbackNoticeDismissButton(): DebugElement {
     return this.fixture.debugElement.query(By.css('app-user-feedback .dismiss-button'));
+  }
+
+  get feedbackNoticeSendFeedbackLink(): DebugElement {
+    return this.fixture.debugElement.query(By.css('app-user-feedback a'));
   }
 
   get adminProjectUserConfigDoc(): SFProjectUserConfigDoc {

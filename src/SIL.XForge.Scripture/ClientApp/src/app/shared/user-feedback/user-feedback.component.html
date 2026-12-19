@@ -1,13 +1,17 @@
 <ng-container *transloco="let t; read: 'user_feedback'">
   <app-notice type="primary" mode="basic" icon="feedback">
-    {{ t(promptKey, { siteName }) }}
-    <a href="javascript:;" (click)="onSendFeedback()">{{ t("send_feedback") }}</a>
-    {{ t("or") }}
-    <a target="_blank" [href]="issueMailTo">{{ t("ask_for_help") }}</a>
+    <div class="feedback-content">
+      <div>
+        {{ t(promptKey, { siteName }) }}
+        <a href="javascript:;" (click)="onSendFeedback()">{{ t("send_feedback") }}</a>
+        {{ t("or") }}
+        <a target="_blank" [href]="issueMailTo">{{ t("ask_for_help") }}</a>
+      </div>
+      @if (canDismiss) {
+        <button mat-icon-button type="button" class="dismiss-button" [matTooltip]="t('dismiss')" (click)="onDismiss()">
+          <mat-icon>close</mat-icon>
+        </button>
+      }
+    </div>
   </app-notice>
-  @if (dismissible) {
-    <button mat-icon-button class="dismiss-button" [matTooltip]="t('dismiss')" (click)="dismissed.emit()">
-      <mat-icon>close</mat-icon>
-    </button>
-  }
 </ng-container>
