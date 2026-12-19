@@ -18,7 +18,7 @@ import {
   QuestionDialogComponent,
   QuestionDialogComponentData,
   QuestionDialogData,
-  QuestionDialogResult
+  QuestionDialogSaveRequest
 } from './question-dialog.component';
 
 @Injectable({
@@ -38,7 +38,7 @@ export class QuestionDialogService {
   async questionDialog(config: QuestionDialogData): Promise<QuestionDoc | undefined> {
     const data: QuestionDialogComponentData = {
       ...config,
-      saveQuestion: (result: QuestionDialogResult) => this.saveQuestion(config, result)
+      saveQuestion: (request: QuestionDialogSaveRequest) => this.saveQuestion(config, request)
     };
     const dialogConfig: MatDialogConfig = { data, autoFocus: true, disableClose: true };
     const dialogRef = this.dialogService.openMatDialog(QuestionDialogComponent, dialogConfig) as MatDialogRef<
@@ -55,7 +55,7 @@ export class QuestionDialogService {
    */
   private async saveQuestion(
     config: QuestionDialogData,
-    result: QuestionDialogResult
+    request: QuestionDialogSaveRequest
   ): Promise<QuestionDoc | undefined> {
     const questionDoc = config.questionDoc;
     if (!(await this.canCreateAndEditQuestions(config.projectId))) {
@@ -63,23 +63,23 @@ export class QuestionDialogService {
       return undefined;
     }
     const questionId = questionDoc != null && questionDoc.data != null ? questionDoc.data.dataId : objectId();
-    const verseRefData = fromVerseRef(result.verseRef);
-    const text = result.text;
+    const verseRefData = fromVerseRef(request.verseRef);
+    const text = request.text;
     let audioUrl = questionDoc != null && questionDoc.data != null ? questionDoc.data.audioUrl : undefined;
-    if (questionDoc != null && result.audio.fileName != null && result.audio.blob != null) {
+    if (questionDoc != null && request.audio.fileName != null && request.audio.blob != null) {
       // Get the amended filename and save it against the answer
       const urlResult = await questionDoc.uploadFile(
         FileType.Audio,
         questionId,
-        result.audio.blob,
-        result.audio.fileName
+        request.audio.blob,
+        request.audio.fileName
       );
       if (urlResult == null) {
         // The audio could not be uploaded or stored. FileService tells the user why, and the dialog stays open.
         return undefined;
       }
       audioUrl = urlResult;
-    } else if (result.audio.status === 'reset') {
+    } else if (request.audio.status === 'reset') {
       audioUrl = undefined;
     }
 
@@ -113,8 +113,8 @@ export class QuestionDialogService {
     return await this.checkingQuestionsService.createQuestion(
       config.projectId,
       newQuestion,
-      result.audio.fileName,
-      result.audio.blob
+      request.audio.fileName,
+      request.audio.blob
     );
   }
 
