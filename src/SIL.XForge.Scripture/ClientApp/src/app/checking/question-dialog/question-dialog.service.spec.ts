@@ -106,7 +106,8 @@ describe('QuestionDialogService', () => {
     };
     env.openDialog();
     env.updateUserRole(SFProjectRole.CommunityChecker);
-    expect(await env.save(result)).toBeUndefined();
+    // Trying again can't succeed, so the dialog is told to close rather than stay open.
+    expect(await env.save(result)).toEqual('close');
     verify(mockedQuestionsService.createQuestion(env.PROJECT01, anything())).never();
     verify(mockedNoticeService.show('question_dialog.add_question_denied')).once();
   });
@@ -251,7 +252,7 @@ class TestEnvironment {
   }
 
   /** Saves the question, as the open dialog does when the user clicks Save. */
-  save(result: QuestionDialogSaveRequest): Promise<QuestionDoc | undefined> {
+  save(result: QuestionDialogSaveRequest): Promise<QuestionDoc | 'close' | undefined> {
     return this.dialogData!.saveQuestion(result);
   }
 
