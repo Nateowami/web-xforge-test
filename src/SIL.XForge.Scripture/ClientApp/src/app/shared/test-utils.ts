@@ -132,7 +132,10 @@ export const createMockMediaStream = (): MediaStream => {
  * Replaces ResizeObserver with a fake for the current spec, so that a spec can simulate an element being shown or
  * hidden, such as by switching tabs, without waiting for the browser to lay out the page.
  */
-export function fakeResizeObserver(): { setShown(element: Element, shown: boolean): void } {
+export function fakeResizeObserver(): {
+  setShown(element: Element, shown: boolean): void;
+  isObserved(element: Element): boolean;
+} {
   const observed: { element: Element; observer: FakeResizeObserver }[] = [];
 
   class FakeResizeObserver implements ResizeObserver {
@@ -159,6 +162,7 @@ export function fakeResizeObserver(): { setShown(element: Element, shown: boolea
 
   spyOn(window, 'ResizeObserver').and.callFake(FakeResizeObserver as any);
   return {
+    isObserved: (element: Element) => observed.some(o => o.element === element),
     setShown: (element: Element, shown: boolean) => {
       const size: number = shown ? 100 : 0;
       const contentRect = new DOMRectReadOnly(0, 0, size, size);
