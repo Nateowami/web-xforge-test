@@ -1,13 +1,13 @@
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { Location } from '@angular/common';
-import { Component, DebugElement, NgZone } from '@angular/core';
+import { Component, DebugElement, inject, NgZone } from '@angular/core';
 import { ComponentFixture, discardPeriodicTasks, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { MatIcon } from '@angular/material/icon';
 import { MatMenu } from '@angular/material/menu';
 import { MatTooltip } from '@angular/material/tooltip';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { provideRouter, Route, Router } from '@angular/router';
+import { NavigationStart, provideRouter, Route, Router } from '@angular/router';
 import { CookieService } from 'ngx-cookie-service';
 import { SystemRole } from 'realtime-server/lib/esm/common/models/system-role';
 import { User } from 'realtime-server/lib/esm/common/models/user';
@@ -19,7 +19,7 @@ import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/mode
 import { createTestProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config-test-data';
 import { TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { BehaviorSubject, filter, firstValueFrom, Subject } from 'rxjs';
-import { anything, capture, mock, verify, when } from 'ts-mockito';
+import { anything, capture, mock, resetCalls, verify, when } from 'ts-mockito';
 import { AuthService, LoginResult } from 'xforge-common/auth.service';
 import { AvatarComponent } from 'xforge-common/avatar/avatar.component';
 import { DialogService } from 'xforge-common/dialog.service';
@@ -47,7 +47,14 @@ import { SF_TYPE_REGISTRY } from './core/models/sf-type-registry';
 import { SFProjectService } from './core/sf-project.service';
 import { NavigationComponent } from './navigation/navigation.component';
 import { GlobalNoticesComponent } from './shared/global-notices/global-notices.component';
-import { NmtDraftAuthGuard, SettingsAuthGuard, SyncAuthGuard, UsersAuthGuard } from './shared/project-router.guard';
+import {
+  CheckingAuthGuard,
+  NmtDraftAuthGuard,
+  SettingsAuthGuard,
+  SyncAuthGuard,
+  TranslateAuthGuard,
+  UsersAuthGuard
+} from './shared/project-router.guard';
 import { paratextUsersFromRoles } from './shared/test-utils';
 
 const mockedAuthService = mock(AuthService);
@@ -73,14 +80,31 @@ const mockedDialogService = mock(DialogService);
 })
 class MockComponent {}
 
+/** Lets a test give the event log route a functional guard. */
+let eventLogGuardAllows = true;
+let eventLogGuardCalls = 0;
+
 const ROUTES: Route[] = [
   { path: 'projects/:projectId/settings', component: MockComponent, canActivate: [SettingsAuthGuard] },
+  {
+    path: 'projects/:projectId/event-log',
+    component: MockComponent,
+    canActivate: [
+      () => {
+        // Only works when called in an injection context, as the router does
+        inject(Router);
+        eventLogGuardCalls++;
+        return eventLogGuardAllows;
+      }
+    ]
+  },
   { path: 'projects/:projectId', component: MockComponent },
-  { path: 'projects/:projectId/translate/:bookId', component: MockComponent },
-  { path: 'projects/:projectId/translate', component: MockComponent },
+  // The real translate and checking guards, which redirect when they deny
+  { path: 'projects/:projectId/translate/:bookId', component: MockComponent, canActivate: [TranslateAuthGuard] },
+  { path: 'projects/:projectId/translate', component: MockComponent, canActivate: [TranslateAuthGuard] },
   { path: 'projects/:projectId/draft-generation', component: MockComponent },
-  { path: 'projects/:projectId/checking/:bookId', component: MockComponent },
-  { path: 'projects/:projectId/checking', component: MockComponent },
+  { path: 'projects/:projectId/checking/:bookId', component: MockComponent, canActivate: [CheckingAuthGuard] },
+  { path: 'projects/:projectId/checking', component: MockComponent, canActivate: [CheckingAuthGuard] },
   { path: 'projects', component: MockComponent },
   { path: 'my-account', component: MockComponent },
   { path: 'connect-project', component: MockComponent },
@@ -430,18 +454,19 @@ describe('AppComponent', () => {
     expect(env.location.path()).toEqual('/projects/project01/settings');
   }));
 
-  it('keeps a serval admin removed from a project on a page its route guards still allow', fakeAsync(() => {
+  it('keeps a user removed from a project on a page whose (mocked) route guard still allows it', fakeAsync(() => {
+    // The settings guard is mocked to allow, as it does for a Serval admin; this checks AppComponent follows its answer
     const env = new TestEnvironment();
     env.setCurrentUser('user05');
-    when(mockedAuthService.currentUserRoles).thenReturn([SystemRole.ServalAdmin]);
     env.changeUserRole('project01', 'user05', SFProjectRole.ParatextAdministrator);
     env.navigate(['/projects', 'project01', 'settings']);
     when(mockedLocationService.pathname).thenReturn('/projects/project01/settings');
     env.init();
 
     expect(env.selectedProjectId).toEqual('project01');
+    resetCalls(mockedSettingsAuthGuard);
     env.removeUserFromProject('project01', { userId: 'user05' });
-    verify(mockedSettingsAuthGuard.canActivate(anything(), anything())).twice();
+    verify(mockedSettingsAuthGuard.canActivate(anything(), anything())).once();
     verify(mockedDialogService.message(anything())).never();
     verify(mockedSFProjectService.localDelete(anything())).never();
     tick();
@@ -479,6 +504,71 @@ describe('AppComponent', () => {
     verify(mockedDialogService.message(anything())).once();
     tick();
     expect(env.location.path()).toEqual('/projects');
+  }));
+
+  it('sends a translator removed while in the editor straight to My Projects, not via the project overview', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.navigate(['/projects', 'project01', 'translate', 'MAT']);
+    when(mockedLocationService.pathname).thenReturn('/projects/project01/translate/MAT');
+    env.init();
+    expect(env.location.path()).toEqual('/projects/project01/translate/MAT');
+    const urls: string[] = [];
+    env.router.events.subscribe(event => {
+      if (event instanceof NavigationStart) urls.push(event.url);
+    });
+
+    // The real TranslateAuthGuard denies, which must not start its own redirect to /projects/project01
+    env.removeUserFromProject('project01');
+    tick();
+    expect(urls).toEqual(['/projects']);
+    expect(env.location.path()).toEqual('/projects');
+    verify(mockedDialogService.message(anything())).once();
+    verify(mockedSFProjectService.localDelete('project01')).once();
+  }));
+
+  it('asks a functional route guard whether a removed user can stay', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setCurrentUser('user05');
+    env.changeUserRole('project01', 'user05', SFProjectRole.ParatextAdministrator);
+    env.navigate(['/projects', 'project01', 'event-log']);
+    when(mockedLocationService.pathname).thenReturn('/projects/project01/event-log');
+    env.init();
+
+    eventLogGuardCalls = 0;
+    env.removeUserFromProject('project01', { userId: 'user05' });
+    expect(eventLogGuardCalls).toEqual(1);
+    verify(mockedDialogService.message(anything())).never();
+    verify(mockedErrorReportingService.silentError(anything(), anything())).never();
+    tick();
+    expect(env.location.path()).toEqual('/projects/project01/event-log');
+
+    eventLogGuardAllows = false;
+    try {
+      env.changeUserRole('project01', 'user05', SFProjectRole.ParatextAdministrator);
+      env.removeUserFromProject('project01', { userId: 'user05' });
+      verify(mockedDialogService.message(anything())).once();
+      tick();
+      expect(env.location.path()).toEqual('/projects');
+    } finally {
+      eventLogGuardAllows = true;
+    }
+  }));
+
+  it('does not ask the route guards about a page for another project', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setCurrentUser('user05');
+    env.changeUserRole('project01', 'user05', SFProjectRole.ParatextAdministrator);
+    env.navigate(['/projects', 'project01', 'settings']);
+    when(mockedLocationService.pathname).thenReturn('/projects/project01/settings');
+    env.init();
+
+    // The route has moved on to project02 before AppComponent has selected it
+    env.setLeafProjectId('project02');
+    resetCalls(mockedSettingsAuthGuard);
+    env.removeUserFromProject('project01', { userId: 'user05' });
+    verify(mockedSettingsAuthGuard.canActivate(anything(), anything())).never();
+    verify(mockedDialogService.message(anything())).never();
+    verify(mockedSFProjectService.localDelete('project01')).once();
   }));
 
   it('does not show the checking disabled message to a serval admin who is not on the project', fakeAsync(() => {
@@ -1092,6 +1182,13 @@ class TestEnvironment {
       projectDoc.delete();
     });
     this.wait();
+  }
+
+  /** Changes the projectId param of the current route without navigating, as during a navigation to another project. */
+  setLeafProjectId(projectId: string): void {
+    let route = this.router.routerState.snapshot.root;
+    while (route.firstChild != null) route = route.firstChild;
+    route.params = { ...route.params, projectId };
   }
 
   removeUserFromProject(projectId: string, { userId = 'user01', thenChangeProjectTimes = 0 } = {}): void {
