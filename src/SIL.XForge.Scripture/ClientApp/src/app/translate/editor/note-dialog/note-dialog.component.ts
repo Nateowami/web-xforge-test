@@ -429,12 +429,14 @@ export class NoteDialogComponent implements OnInit {
     this.dialogRef.close(content);
   }
 
-  /** Keeps the dialog in step with notes edited or deleted by other users while it is open. */
+  /**
+   * Refreshes the displayed notes after another user changes the thread, or closes the dialog if no notes are left or
+   * the note being edited can no longer be edited.
+   */
   private async onRemoteThreadChange(): Promise<void> {
     if (this.isClosingForRemoteChange) return;
     const notes: Note[] = this.sortedUndeletedNotes();
     if (notes.length === 0) {
-      // There is nothing left to view or reply to
       this.closeForRemoteChange('note_dialog.note_deleted_by_another_user', { deleted: true });
       return;
     }
@@ -452,7 +454,7 @@ export class NoteDialogComponent implements OnInit {
     await this.updateNotesToDisplayAsync();
   }
 
-  /** Closes the dialog without saving, and tells the user why, as anything they typed is discarded. */
+  /** Closes the dialog, discarding anything the user typed, and shows a message explaining why. */
   private closeForRemoteChange(message: I18nKey, result?: NoteDialogResult): void {
     this.isClosingForRemoteChange = true;
     this.dialogRef.close(result);
