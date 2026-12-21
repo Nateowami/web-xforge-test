@@ -200,8 +200,8 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
   private audioChangedSub?: Subscription;
   private projectRemoteChangesSub?: Subscription;
   private questionsRemoteChangesSub?: Subscription;
-  private textDeletedSub?: Subscription;
   private textsChangedSub?: Subscription;
+  private leavingDeletedText: boolean = false;
   private text?: TextInfo;
   private _scriptureAudioPlayer?: CheckingScriptureAudioPlayerComponent;
   private _showScriptureAudioPlayer: boolean = false;
@@ -398,8 +398,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
     }
 
     this._book = book;
-    this.text = this.projectDoc.data.texts.find(t => t.bookNum === book);
-    this.chapters = this.text == null ? [] : this.text.chapters.map(c => c.number);
+    this.refreshTextInfo();
     this._chapter = undefined;
   }
 
@@ -571,7 +570,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
               throw new Error('Project has no texts');
             }
 
-            this.books = this.getProjectBooks();
+            this.refreshTextInfo();
             this.initQuestionFilters();
 
             this.projectUserConfigDoc = await this.projectService.getUserConfig(
@@ -616,41 +615,22 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
               .pipe(quietTakeUntilDestroyed(this.destroyRef))
               .subscribe(() => this.onRemovedFromProject());
 
-            // A sync can add or remove books and chapters, so keep the book and chapter chooser's lists current
+            // A sync can add or remove books and chapters, including the displayed one
             this.textsChangedSub?.unsubscribe();
             this.textsChangedSub = this.projectDoc.changes$
               .pipe(quietTakeUntilDestroyed(this.destroyRef))
-              .subscribe(() => this.updateBooksAndChapters());
-
-            // A sync that deletes the displayed book or chapter removes it from the project's texts
-            this.textDeletedSub?.unsubscribe();
-            this.textDeletedSub = this.projectDoc.changes$
-              .pipe(
-                filter(() => this.book != null && !this.projectHasText(this.book, this.chapter)),
-                take(1),
-                quietTakeUntilDestroyed(this.destroyRef)
-              )
-              .subscribe(() => this.onTextDeleted(routeProjectId));
+              .subscribe(() => {
+                this.refreshTextInfo();
+                if (this.book != null && !this.projectHasText(this.book, this.chapter)) {
+                  this.onTextDeleted(routeProjectId);
+                }
+              });
           }
 
           this.activeQuestionScope = routeScope;
 
-          // The route can name a book or chapter that a sync has since removed, such as from a bookmark or refresh
-          if (routeBookNum != null && !this.projectHasText(routeBookNum, routeChapterNum)) {
-            // Canon.bookIdToNumber() returns 0 for an ID that is not a book, so it can't have been deleted
-            if (routeBookNum === 0) {
-              void this.router.navigateByUrl(`/projects/${routeProjectId}/checking`, { replaceUrl: true });
-              return;
-            }
-            // The project's offline copy can be older than the server's, such as when a sync added the book while
-            // the user was away, so only say it was deleted once the server agrees. Offline, load the page as usual.
-            if (this.onlineStatusService.isOnline) {
-              await this.projectDoc!.onlineFetch();
-              if (!this.projectHasText(routeBookNum, routeChapterNum)) {
-                this.onTextDeleted(routeProjectId);
-                return;
-              }
-            }
+          if (!(await this.ensureRoutedTextExists(this.projectDoc!, routeBookNum, routeChapterNum))) {
+            return;
           }
 
           // If book/chapter is specified in route, use routed book/chapter even if it contains no questions
@@ -1591,12 +1571,9 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
     this.changeDetector.markForCheck();
   }
 
-  private getProjectBooks(): number[] {
-    return this.projectDoc?.data?.texts.map(t => t.bookNum).sort((a, b) => a - b) ?? [];
-  }
-
-  private updateBooksAndChapters(): void {
-    const books: number[] = this.getProjectBooks();
+  /** Sets the book list, and the displayed book's text and chapter list, from the project's texts. */
+  private refreshTextInfo(): void {
+    const books: number[] = this.projectDoc?.data?.texts.map(t => t.bookNum).sort((a, b) => a - b) ?? [];
     // Only replace the lists when they change, as the project doc changes for many other reasons
     if (!isEqual(books, this.books)) {
       this.books = books;
@@ -1615,8 +1592,43 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
     return text != null && (chapterNum == null || text.chapters.some(c => c.number === chapterNum));
   }
 
+  /**
+   * Checks that the routed book and chapter are in the project, as a bookmark or refresh can name one that a sync has
+   * since removed. Returns false if they are not and the page is leaving.
+   */
+  private async ensureRoutedTextExists(
+    projectDoc: SFProjectProfileDoc,
+    bookNum: number | undefined,
+    chapterNum: number | undefined
+  ): Promise<boolean> {
+    if (bookNum == null || this.projectHasText(bookNum, chapterNum)) {
+      return true;
+    }
+    // Canon.bookIdToNumber() returns 0 for an ID that is not a book, so it can't have been deleted
+    if (bookNum === 0) {
+      void this.router.navigateByUrl(`/projects/${projectDoc.id}/checking`, { replaceUrl: true });
+      return false;
+    }
+    // The project's offline copy can be older than the server's, such as when a sync added the book while the user
+    // was away, so only say it was deleted once the server agrees. Offline, load the page as usual.
+    if (!this.onlineStatusService.isOnline) {
+      return true;
+    }
+    await projectDoc.onlineFetch();
+    if (this.projectHasText(bookNum, chapterNum)) {
+      return true;
+    }
+    this.onTextDeleted(projectDoc.id);
+    return false;
+  }
+
   /** Tells the user the displayed book or chapter no longer exists, then leaves the page. */
   private onTextDeleted(projectId: string): void {
+    // A sync sends several project changes after removing a text, and each must not open another message
+    if (this.leavingDeletedText) {
+      return;
+    }
+    this.leavingDeletedText = true;
     void this.dialogService.message('editor.text_has_been_deleted').then(() => {
       void this.router.navigateByUrl(`/projects/${projectId}/checking`, { replaceUrl: true });
     });
