@@ -212,9 +212,8 @@ export class PermissionsService {
     );
   }
 
-  /** The user has no role that allows editing the page and is a serval admin. Unknown (false) until the project has
-   * loaded: offline, an uncached project doc only loads once the app is back online, and until then the user's role
-   * is unknown, not missing. */
+  /** Whether the user is a serval admin without edit rights on the page. This is false until the project doc has data,
+   * because the user's project role is not known before then. */
   private isReadOnlyForServalAdmin(
     projectDoc: SFProjectProfileDoc | undefined,
     hasEditRights: (projectDoc: SFProjectProfileDoc) => boolean
