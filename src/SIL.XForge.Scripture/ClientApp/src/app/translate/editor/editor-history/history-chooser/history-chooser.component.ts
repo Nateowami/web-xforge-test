@@ -196,6 +196,10 @@ export class HistoryChooserComponent implements AfterViewInit, OnChanges {
 
   async loadHistory(): Promise<void> {
     if (this.projectId != null && this.bookNum != null && this.chapter != null) {
+      // Taken before any await: a load started later, while this one is pending, is for another chapter. Revision
+      // timestamps are per book, so it must not restore this chapter's revision.
+      const revisionTimestampToRestore: string | undefined = this.revisionTimestampToRestore;
+      this.revisionTimestampToRestore = undefined;
       this.loading$.next(true);
       try {
         this.projectDoc = await this.projectService.getProfile(this.projectId);
@@ -203,10 +207,8 @@ export class HistoryChooserComponent implements AfterViewInit, OnChanges {
           this.historyRevisions =
             (await this.paratextService.getRevisions(this.projectId, this.bookId, this.chapter)) ?? [];
           const revisionToRestore: Revision | undefined = this.historyRevisions.find(
-            r => r.timestamp === this.revisionTimestampToRestore
+            r => r.timestamp === revisionTimestampToRestore
           );
-          // Cleared even if this chapter has no history, as a later load is for another chapter
-          this.revisionTimestampToRestore = undefined;
 
           if (this.historyRevisions.length > 0) {
             await this.selectRevision(revisionToRestore ?? this.historyRevisions[0]);
