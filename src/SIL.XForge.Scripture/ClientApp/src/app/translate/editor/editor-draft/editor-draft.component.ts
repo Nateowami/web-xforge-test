@@ -112,21 +112,9 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   @Input() fontSize?: string;
   @Input() timestamp?: Date;
   /** The segment selected in the target text. */
-  @Input() set segmentRef(value: string | undefined) {
-    this._segmentRef = value;
-    this.highlightTargetVerse();
-  }
-  get segmentRef(): string | undefined {
-    return this._segmentRef;
-  }
+  @Input() segmentRef?: string;
   /** Whether the target text is focused, so its verse is highlighted. */
-  @Input() set highlightSegment(value: boolean | undefined) {
-    this._highlightSegment = value;
-    this.highlightTargetVerse();
-  }
-  get highlightSegment(): boolean | undefined {
-    return this._highlightSegment;
-  }
+  @Input() highlightSegment?: boolean;
 
   @Output() applyInProgress: EventEmitter<boolean> = new EventEmitter();
 
@@ -164,8 +152,6 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
 
   locale$: Observable<Locale> = this.i18n.locale$;
 
-  private _segmentRef?: string;
-  private _highlightSegment?: boolean;
   private draftDelta?: Delta;
   private targetDelta?: Delta;
   private builds: BuildDto[] = [];
@@ -286,24 +272,28 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes.projectId == null && changes.bookNum == null && changes.chapter == null && changes.timestamp == null) {
-      // The draft that is shown has not changed
-      return;
+    const isDraftChanged: boolean =
+      changes.projectId != null || changes.bookNum != null || changes.chapter != null || changes.timestamp != null;
+    if (isDraftChanged) {
+      if (this.projectId == null || this.bookNum == null || this.chapter == null) {
+        throw new Error('projectId, bookNum, or chapter is null');
+      }
+
+      const textDocId = new TextDocId(this.projectId, this.bookNum, this.chapter, 'target');
+      if (this.textDocId != null && textDocId.toString() !== this.textDocId.toString()) {
+        // Clear the previously viewed chapter's draft immediately, so it cannot be applied to this chapter while this
+        // chapter's own draft is still loading
+        this.draftDelta = undefined;
+        this.targetDelta = undefined;
+      }
+      this.textDocId = textDocId;
+      this.inputChanged$.next(this.textDocId);
     }
 
-    if (this.projectId == null || this.bookNum == null || this.chapter == null) {
-      throw new Error('projectId, bookNum, or chapter is null');
+    // Highlight once per change detection pass, even when both the target segment and its focus changed
+    if (isDraftChanged || changes.segmentRef != null || changes.highlightSegment != null) {
+      this.highlightTargetVerse();
     }
-
-    const textDocId = new TextDocId(this.projectId, this.bookNum, this.chapter, 'target');
-    if (this.textDocId != null && textDocId.toString() !== this.textDocId.toString()) {
-      // Clear the previously viewed chapter's draft immediately, so it cannot be applied to this chapter while this
-      // chapter's own draft is still loading
-      this.draftDelta = undefined;
-      this.targetDelta = undefined;
-    }
-    this.textDocId = textDocId;
-    this.inputChanged$.next(this.textDocId);
   }
 
   ngAfterViewInit(): void {

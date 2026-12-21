@@ -300,8 +300,12 @@ describe('EditorDraftComponent', () => {
       selectTargetSegment('verse_1_2', true);
       expect(highlightedSegments()).toEqual(['verse_1_2']);
 
+      // Moving to another verse and focusing the target in the same pass highlights once
+      selectTargetSegment('verse_1_1', false);
+      const highlightSpy = spyOn(component.draftText, 'highlight').and.callThrough();
       selectTargetSegment('verse_1_3', true);
       expect(highlightedSegments()).toEqual(['verse_1_3']);
+      expect(highlightSpy).toHaveBeenCalledTimes(1);
 
       // The target lost focus
       selectTargetSegment('verse_1_3', false);
