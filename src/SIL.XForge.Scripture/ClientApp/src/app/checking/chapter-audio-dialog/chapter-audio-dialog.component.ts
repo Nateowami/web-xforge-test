@@ -314,7 +314,7 @@ export class ChapterAudioDialogComponent implements AfterViewInit, OnDestroy {
   }
 
   async save(): Promise<void> {
-    // Save is not disabled while saving, so that its spinner stays visible
+    // Ignore repeat clicks here, because the Save button stays enabled while saving to keep its spinner visible
     if (this._loadingAudio) return;
 
     let canSave = false;
@@ -349,7 +349,7 @@ export class ChapterAudioDialogComponent implements AfterViewInit, OnDestroy {
     const chapter: number = this.chapter;
     const timing: AudioTiming[] = this.timing_processed;
     await this.saveAndClose('upload_failed', 'Error occurred saving chapter audio', async () => {
-      // If only saving the timing data failed last time, reuse the file that was uploaded then
+      // Reuse the upload if an earlier attempt uploaded this file but failed to save the timing data
       const audioUrl: string | undefined =
         this._uploadedAudio?.blob === blob
           ? this._uploadedAudio.url
@@ -364,8 +364,6 @@ export class ChapterAudioDialogComponent implements AfterViewInit, OnDestroy {
             );
       if (audioUrl == null) return false;
       this._uploadedAudio = { blob, url: audioUrl };
-
-      // Save the timing data before closing, so that the user keeps their files if the connection drops
       await this.projectService.onlineCreateAudioTimingData(this.data.projectId, book, chapter, timing, audioUrl);
       return true;
     });
@@ -380,8 +378,9 @@ export class ChapterAudioDialogComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Runs the save with Save and Cancel disabled, then closes the dialog. If saving fails or returns false, shows the
-   * given message and leaves the dialog open with the user's files, so they can try again.
+   * Runs the given save step, then closes the dialog. The user cannot close the dialog or save again while it runs. If
+   * the step throws or returns false, shows the given message and leaves the dialog open with the user's files, so they
+   * can try again.
    */
   private async saveAndClose(
     failedKey: I18nKeyForComponent<'chapter_audio_dialog'>,
