@@ -1540,8 +1540,8 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
 
     const currentVerseRef: VerseRef | undefined = this.commenterSelectedVerseRef;
     this.setNoteFabVisibility('hidden');
-    // On mobile, the bottom sheet must not stay open underneath the note dialog. Remember whether a new note was
-    // being written in it, so that it can be restored with the unsaved text once the dialog closes.
+    // On mobile, the bottom sheet must not stay open underneath the note dialog. Remember its state so that it can be
+    // restored, along with any unsaved note text, once the dialog closes.
     const wasAddingMobileNote: boolean = this.addingMobileNote;
     const wasShowingBottomSheet: boolean = this.bottomSheetRef?.containerInstance != null;
     this.addingMobileNote = false;
@@ -1579,8 +1579,8 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
   }
 
   private focusMobileNoteTextarea(): void {
-    // On-screen keyboards appearing can interfere with the resize height logic which then changes the focus
-    // Waiting for 100ms was found to be a good amount of time for that to be resolved
+    // An on-screen keyboard appearing can interfere with the resize height logic, which then changes the focus.
+    // The delay gives that time to settle.
     setTimeout(() => this.mobileNoteTextarea?.nativeElement.focus(), 650);
   }
 
