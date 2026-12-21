@@ -185,12 +185,12 @@ describe('RouterGuard canActivate', () => {
 
   it('redirects a project member without access to the project', async () => {
     const env = new CanActivateTestEnvironment({ memberOf: ['project01'], role: SFProjectRole.ParatextTranslator });
-    env.expectRedirect(await env.canActivate(UsersAuthGuard), '/projects/project01');
+    expectRedirect(await env.canActivate(UsersAuthGuard), '/projects/project01');
   });
 
   it('redirects a user who is not on the project to my projects without reading the project', async () => {
     const env = new CanActivateTestEnvironment({ memberOf: [] });
-    env.expectRedirect(await env.canActivate(UsersAuthGuard), '/projects');
+    expectRedirect(await env.canActivate(UsersAuthGuard), '/projects');
     // The realtime server denies the read, which would show an error dialog
     verify(mockedProjectService.getProfile(anything())).never();
   });
@@ -202,7 +202,7 @@ describe('RouterGuard canActivate', () => {
 
   it('redirects to my projects when the project does not exist', async () => {
     const env = new CanActivateTestEnvironment({ memberOf: [], servalAdmin: true, projectExists: false });
-    env.expectRedirect(await env.canActivate(UsersAuthGuard), '/projects');
+    expectRedirect(await env.canActivate(UsersAuthGuard), '/projects');
   });
 
   it('refuses without redirecting when not logged in', async () => {
@@ -213,12 +213,12 @@ describe('RouterGuard canActivate', () => {
 
   it('redirects a project member without community checking access to the project', async () => {
     const env = new CanActivateTestEnvironment({ memberOf: ['project01'], role: SFProjectRole.Commenter });
-    env.expectRedirect(await env.canActivate(CheckingAuthGuard), '/projects/project01');
+    expectRedirect(await env.canActivate(CheckingAuthGuard), '/projects/project01');
   });
 
-  it('redirects a translator who is not on the project away from translate', async () => {
+  it('redirects a user who is not on the project away from translate', async () => {
     const env = new CanActivateTestEnvironment({ memberOf: [] });
-    env.expectRedirect(await env.canActivate(TranslateAuthGuard), '/projects');
+    expectRedirect(await env.canActivate(TranslateAuthGuard), '/projects');
   });
 
   it('allows a user added to the project while the app was closed, whose cached user doc does not list it', async () => {
@@ -257,7 +257,7 @@ describe('ProjectAuthGuard', () => {
 
   it('redirects a user who is not on the project to my projects', async () => {
     const env = new ProjectAuthTestEnvironment({ memberOf: [] });
-    env.expectRedirect(await env.canActivate(), '/projects');
+    expectRedirect(await env.canActivate(), '/projects');
     expect(env.fetchCount).toBe(1);
   });
 
@@ -270,14 +270,14 @@ describe('ProjectAuthGuard', () => {
   it('redirects without fetching the user doc when offline', async () => {
     const env = new ProjectAuthTestEnvironment({ memberOf: [], memberOfOnServer: ['project01'] });
     (TestBed.inject(OnlineStatusService) as TestOnlineStatusService).setIsOnline(false);
-    env.expectRedirect(await env.canActivate(), '/projects');
+    expectRedirect(await env.canActivate(), '/projects');
     expect(env.fetchCount).toBe(0);
   });
 
   it('decides from the local user doc when the server does not answer the fetch', async () => {
     const env = new ProjectAuthTestEnvironment({ memberOf: [], memberOfOnServer: ['project01'], fetchHangs: true });
     TestBed.inject(ProjectMembershipChecker).fetchTimeoutMs = 10;
-    env.expectRedirect(await env.canActivate(), '/projects');
+    expectRedirect(await env.canActivate(), '/projects');
     expect(env.fetchCount).toBe(1);
   });
 
@@ -288,18 +288,59 @@ describe('ProjectAuthGuard', () => {
 
   it('redirects an old sharing link to joining the project, before logging in', async () => {
     const env = new ProjectAuthTestEnvironment({ memberOf: [], loggedIn: false });
-    env.expectRedirect(await env.canActivate({ sharing: 'true', shareKey: 'shareKey01' }), '/join/shareKey01');
+    expectRedirect(await env.canActivate({ sharing: 'true', shareKey: 'shareKey01' }), '/join/shareKey01');
     verify(mockedAuthGuard.canActivate(anything(), anything())).never();
   });
 
   it('treats an old sharing link without a share key as a plain project link', async () => {
     const env = new ProjectAuthTestEnvironment({ memberOf: [] });
-    env.expectRedirect(await env.canActivate({ sharing: 'true' }), '/projects');
+    expectRedirect(await env.canActivate({ sharing: 'true' }), '/projects');
   });
 });
 
+interface StubbedCurrentUser {
+  fetchCount: number;
+}
+
+/**
+ * Stubs the current user doc. Its local data lists memberOf, and fetching it from the server replaces that with
+ * memberOfOnServer, or never finishes when fetchHangs is set.
+ */
+function stubCurrentUser({
+  memberOf,
+  memberOfOnServer,
+  fetchHangs = false
+}: {
+  memberOf: string[];
+  memberOfOnServer: string[];
+  fetchHangs?: boolean;
+}): StubbedCurrentUser {
+  const stub: StubbedCurrentUser = { fetchCount: 0 };
+  const userDoc = {
+    data: createTestUser({ sites: { sf: { projects: memberOf } } }),
+    onlineFetch: async () => {
+      stub.fetchCount++;
+      if (fetchHangs) {
+        // Like a fetch over a websocket that the server never answers
+        await new Promise<void>(() => {});
+      }
+      userDoc.data = createTestUser({ sites: { sf: { projects: memberOfOnServer } } });
+    }
+  };
+  when(mockedUserService.getCurrentUser()).thenResolve(userDoc as unknown as UserDoc);
+  return stub;
+}
+
+/** Expects a redirect to the URL that replaces the refused URL in the history. */
+function expectRedirect(result: boolean | RedirectCommand, url: string): void {
+  expect(result).toBeInstanceOf(RedirectCommand);
+  const redirect = result as RedirectCommand;
+  expect(TestBed.inject(Router).serializeUrl(redirect.redirectTo)).toEqual(url);
+  expect(redirect.navigationBehaviorOptions?.replaceUrl).toBe(true);
+}
+
 class ProjectAuthTestEnvironment {
-  fetchCount = 0;
+  private readonly currentUser: StubbedCurrentUser;
 
   constructor({
     memberOf,
@@ -313,18 +354,11 @@ class ProjectAuthTestEnvironment {
     fetchHangs?: boolean;
   }) {
     when(mockedAuthGuard.canActivate(anything(), anything())).thenReturn(of(loggedIn));
-    const userDoc = {
-      data: createTestUser({ sites: { sf: { projects: memberOf } } }),
-      onlineFetch: async () => {
-        this.fetchCount++;
-        if (fetchHangs) {
-          // Like a fetch over a websocket that the server never answers
-          await new Promise<void>(() => {});
-        }
-        userDoc.data = createTestUser({ sites: { sf: { projects: memberOfOnServer } } });
-      }
-    };
-    when(mockedUserService.getCurrentUser()).thenResolve(userDoc as unknown as UserDoc);
+    this.currentUser = stubCurrentUser({ memberOf, memberOfOnServer, fetchHangs });
+  }
+
+  get fetchCount(): number {
+    return this.currentUser.fetchCount;
   }
 
   canActivate(queryParams: Params = {}): Promise<boolean | RedirectCommand> {
@@ -332,13 +366,6 @@ class ProjectAuthTestEnvironment {
     snapshot.params = { projectId: 'project01' };
     snapshot.queryParams = queryParams;
     return firstValueFrom(TestBed.inject(ProjectAuthGuard).canActivate(snapshot, {} as RouterStateSnapshot));
-  }
-
-  expectRedirect(result: boolean | RedirectCommand, url: string): void {
-    expect(result).toBeInstanceOf(RedirectCommand);
-    const redirect = result as RedirectCommand;
-    expect(TestBed.inject(Router).serializeUrl(redirect.redirectTo)).toEqual(url);
-    expect(redirect.navigationBehaviorOptions?.replaceUrl).toBe(true);
   }
 }
 
@@ -362,13 +389,7 @@ class CanActivateTestEnvironment {
     when(mockedAuthGuard.allowTransition()).thenReturn(of(loggedIn));
     when(mockedAuthService.currentUserRoles).thenReturn(servalAdmin ? [SystemRole.ServalAdmin] : [SystemRole.User]);
     when(mockedUserService.currentUserId).thenReturn('user01');
-    const userDoc = {
-      data: createTestUser({ sites: { sf: { projects: memberOf } } }),
-      onlineFetch: async () => {
-        userDoc.data = createTestUser({ sites: { sf: { projects: memberOfOnServer } } });
-      }
-    };
-    when(mockedUserService.getCurrentUser()).thenResolve(userDoc as unknown as UserDoc);
+    stubCurrentUser({ memberOf, memberOfOnServer });
     when(mockedProjectService.getProfile('project01')).thenResolve({
       id: 'project01',
       data: projectExists ? createTestProjectProfile({ userRoles: role == null ? {} : { user01: role } }) : undefined
@@ -379,13 +400,6 @@ class CanActivateTestEnvironment {
     const snapshot = new ActivatedRouteSnapshot();
     snapshot.params = { projectId: 'project01' };
     return firstValueFrom(TestBed.inject(guardType).canActivate(snapshot, {} as RouterStateSnapshot));
-  }
-
-  expectRedirect(result: boolean | RedirectCommand, url: string): void {
-    expect(result).toBeInstanceOf(RedirectCommand);
-    const redirect = result as RedirectCommand;
-    expect(TestBed.inject(Router).serializeUrl(redirect.redirectTo)).toEqual(url);
-    expect(redirect.navigationBehaviorOptions?.replaceUrl).toBe(true);
   }
 }
 
