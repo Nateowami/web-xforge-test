@@ -85,7 +85,7 @@ export class CheckingOverviewComponent extends DataLoadingComponent implements O
   texts: TextInfo[] = [];
   projectId?: string;
   questionsLoaded: boolean = false;
-  readonly feedbackSourcePage = FeedbackSourcePage.CommunityCheckingPage;
+  protected readonly feedbackSourcePage = FeedbackSourcePage.CommunityCheckingPage;
 
   private questionDocs = new Map<string, QuestionDoc[]>();
   private textsByBookId?: TextsByBookId;
@@ -94,8 +94,11 @@ export class CheckingOverviewComponent extends DataLoadingComponent implements O
   private questionsLoadedSub?: Subscription;
   private projectUserConfigDoc?: SFProjectUserConfigDoc;
   private questionsQuery?: RealtimeQuery<QuestionDoc>;
-  /** When the backend said to show the feedback notice, or undefined if it has not. */
-  private feedbackNoticeAllowedAt?: number;
+  /**
+   * The checking feedback dates on the user's project config when the backend said to show the feedback notice, or
+   * undefined if it has not.
+   */
+  private feedbackNoticeAllowedDates?: (string | undefined)[];
   private feedbackNoticeSub?: Subscription;
 
   constructor(
@@ -233,6 +236,9 @@ export class CheckingOverviewComponent extends DataLoadingComponent implements O
       this.loadingStarted();
       this.changeDetector.markForCheck();
       this.projectId = projectId;
+      // Hide the previous project's notice while this one loads
+      this.feedbackNoticeAllowedDates = undefined;
+      this.feedbackNoticeSub?.unsubscribe();
       try {
         this.projectDoc = await projectDocPromise;
         this.projectUserConfigDoc = await this.projectService.getUserConfig(projectId, this.userService.currentUserId);
@@ -247,7 +253,6 @@ export class CheckingOverviewComponent extends DataLoadingComponent implements O
         this.loadingFinished();
       }
 
-      this.feedbackNoticeAllowedAt = undefined;
       if (this.canCreateQuestion) void this.loadShowFeedbackNotice(projectId);
 
       this.dataChangesSub?.unsubscribe();
@@ -295,14 +300,15 @@ export class CheckingOverviewComponent extends DataLoadingComponent implements O
   }
 
   get showFeedbackNotice(): boolean {
-    const allowedAt: number | undefined = this.feedbackNoticeAllowedAt;
-    if (!this.canCreateQuestion || allowedAt == null) return false;
-    // The backend only allows the notice if neither date is recent, so a later date means that the user has since
-    // dismissed the notice or sent feedback from it
+    const allowedDates: (string | undefined)[] | undefined = this.feedbackNoticeAllowedDates;
+    if (!this.canCreateQuestion || allowedDates == null) return false;
+    // Either date changing means that the user has since dismissed the notice or sent feedback from it
+    return this.checkingFeedbackDates.every((date, i) => date === allowedDates[i]);
+  }
+
+  private get checkingFeedbackDates(): (string | undefined)[] {
     const puc: SFProjectUserConfig | undefined = this.projectUserConfigDoc?.data;
-    return ![puc?.checkingFeedbackDismissalDate, puc?.checkingFeedbackSubmissionDate].some(
-      date => date != null && new Date(date).getTime() >= allowedAt
-    );
+    return [puc?.checkingFeedbackDismissalDate, puc?.checkingFeedbackSubmissionDate];
   }
 
   getRouterLink(bookId: string): string[] {
@@ -540,7 +546,7 @@ export class CheckingOverviewComponent extends DataLoadingComponent implements O
       const showFeedbackNotice: boolean = await this.projectService.onlineShouldShowCheckingFeedbackNotice(projectId);
       // The user may have switched to another project while waiting
       if (projectId !== this.projectId || !showFeedbackNotice) return;
-      this.feedbackNoticeAllowedAt = Date.now();
+      this.feedbackNoticeAllowedDates = this.checkingFeedbackDates;
       this.feedbackNoticeSub?.unsubscribe();
       this.feedbackNoticeSub = this.projectUserConfigDoc?.changes$
         .pipe(quietTakeUntilDestroyed(this.destroyRef))
