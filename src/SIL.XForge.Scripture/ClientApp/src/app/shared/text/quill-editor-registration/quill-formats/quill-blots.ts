@@ -505,14 +505,16 @@ export class ParaInline extends QuillInlineBlot {
   }
 
   /**
-   * Formatting belongs on the children of a para contents element (see formatAt). But when quill wraps formatted
-   * content in a new para contents element, such as while applying an undo, parchment moves the attributes of the
-   * wrapped content onto the new wrapper. Move them back down, so that they are styled and can be updated as usual.
+   * Moves formatting from this element to its children, where all formatting except invalid-inline belongs (see
+   * formatAt). Formatting ends up on this element when quill wraps formatted content in a new para contents element,
+   * such as while applying an undo, because parchment moves the attributes of the wrapped content onto the wrapper.
+   * Left there, it would not be styled, and formatAt could not update or remove it.
    */
   private moveAttributesToChildren(): void {
     const attributes: { [name: string]: any } = omit(this.attributes.values(), 'invalid-inline');
     if (Object.keys(attributes).length === 0) return;
     this.children.forEach(child => {
+      // Embeds and other leaves can't hold formatting themselves, so wrap them in an inline that can
       const inline =
         child instanceof QuillInlineBlot ? child : (child.wrap(QuillInlineBlot.blotName, true) as QuillInlineBlot);
       for (const [name, value] of Object.entries(attributes)) {
