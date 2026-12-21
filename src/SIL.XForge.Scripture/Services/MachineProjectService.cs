@@ -605,13 +605,14 @@ public class MachineProjectService(
             cancellationToken
         );
 
-        // Clear the queued status and job id
+        // Clear the queued status, job id, and draft generation request id
         await projectSecrets.UpdateAsync(
             buildConfig.ProjectId,
             u =>
             {
                 u.Unset(p => p.ServalData!.PreTranslationJobId);
                 u.Unset(p => p.ServalData!.PreTranslationQueuedAt);
+                u.Unset(p => p.ServalData!.PreTranslationDraftGenerationRequestId);
             },
             cancellationToken: cancellationToken
         );
