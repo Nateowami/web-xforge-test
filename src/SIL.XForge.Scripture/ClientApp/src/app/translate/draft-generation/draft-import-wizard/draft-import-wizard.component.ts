@@ -19,7 +19,7 @@ import {
 import { TranslocoModule } from '@ngneat/transloco';
 import { Canon } from '@sillsdev/scripture';
 import { TranslocoMarkupComponent } from 'ngx-transloco-markup';
-import { BehaviorSubject, filter, Subscription } from 'rxjs';
+import { BehaviorSubject, filter, interval, Subscription } from 'rxjs';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { AuthService } from 'xforge-common/auth.service';
 import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
@@ -88,6 +88,12 @@ export interface DraftApplyState {
   message?: string;
   status: DraftApplyStatus;
 }
+
+/**
+ * How often to ask the server whether applying a draft has finished, when SignalR could not connect and so the final
+ * notification will not arrive.
+ */
+export const DRAFT_APPLY_STATUS_POLL_INTERVAL_MS = 5000;
 
 /** The status of the background job that applies a draft. */
 export interface DraftApplyJobStatus {
@@ -361,8 +367,6 @@ export class DraftImportWizardComponent implements OnInit {
   importProgress: ImportProgress[] = [];
   importError?: string;
   importComplete = false;
-  /** The import was started, but its progress and result cannot be shown as SignalR could not connect. */
-  importStartedWithoutProgress = false;
   importStepTriggered = false;
 
   // Step 7: Sync confirmation and completion
@@ -868,11 +872,13 @@ export class DraftImportWizardComponent implements OnInit {
       );
       // The connection may have been restored before the job was started
       if (reconnectedBeforeJobStarted) await checkJobStatus();
-      if (!hasProgressUpdates && this.isImporting) {
-        // Only a SignalR notification ends the import, so stop waiting and tell the user it continues in the background
-        draftApplyProgress.unsubscribe();
-        this.isImporting = false;
-        this.importStartedWithoutProgress = true;
+      if (!hasProgressUpdates) {
+        // SignalR could not connect, so the final notification may never arrive. Ask the server until the job finishes.
+        draftApplyProgress.add(
+          interval(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS)
+            .pipe(quietTakeUntilDestroyed(this.destroyRef))
+            .subscribe(() => void checkJobStatus())
+        );
       }
     } catch (error) {
       draftApplyProgress.unsubscribe();
@@ -1086,7 +1092,6 @@ export class DraftImportWizardComponent implements OnInit {
     this.importProgress = [];
     this.importError = undefined;
     this.importComplete = false;
-    this.importStartedWithoutProgress = false;
     this.importStepTriggered = false;
     this.selectedBooksWithLowConfidence = 0;
   }
