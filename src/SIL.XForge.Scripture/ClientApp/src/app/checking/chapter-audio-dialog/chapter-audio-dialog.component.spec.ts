@@ -543,7 +543,7 @@ describe('ChapterAudioDialogComponent', () => {
     expect(env.fileUploadElement.disabled).toBe(true);
     expect(env.browseButton.disabled).toBe(true);
 
-    // Deleting while uploading previously closed the dialog with no timing data
+    // The delete icons are hidden, so call the methods directly to check that they are ignored
     env.component.deleteTimingData();
     env.component.deleteAudioData();
     // A second save would upload the audio again, orphaning one of the uploaded files
