@@ -256,8 +256,9 @@ export class XmlUtils {
   private static encodeTextAndLinkUrls(text: string): string {
     let html = '';
     let textIndex = 0;
-    // A url is printable ascii other than "<>, or non-ascii other than punctuation, spaces and controls. Stopping at
-    // non-ascii punctuation ends the url at e.g. ” » 」 。 ， which are often written straight after it.
+    // A url can contain any printable ascii character except double quotes and angle brackets, and any non-ascii
+    // character except punctuation, spaces and control characters. Non-ascii punctuation, such as ” » 」 。 ， is
+    // excluded because it often directly follows a url without a space.
     const urlRegex = /\b(?:https?:\/\/|www\.)[\p{L}\p{N}](?:[!#-;=?-~]|[^\x00-\x7f\p{P}\p{Z}\p{C}])*/giu;
     for (const match of text.matchAll(urlRegex)) {
       const url: string = this.trimUrlEnd(match[0]);
