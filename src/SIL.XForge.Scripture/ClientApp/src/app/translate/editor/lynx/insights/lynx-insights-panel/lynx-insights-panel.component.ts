@@ -526,8 +526,9 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
   }
 
   private isInOtherChapter(insight: LynxInsight): boolean {
+    // The editor may show text of no chapter or of another one (e.g. when the route's chapter does not exist)
     if (this.activeBookChapter?.bookId == null || this.activeBookChapter?.chapter == null) {
-      return false;
+      return true;
     }
 
     return (
