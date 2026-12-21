@@ -156,8 +156,8 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
   }
 
   ngOnInit(): void {
-    // Both requests need the server. Offline they would fail once and never be retried (an error dialog for the
-    // check, empty source project pickers for the lists), so wait until the app is online.
+    // Wait until the app is online, because these requests are not retried if they fail. A failed check would show an
+    // error dialog, and a failed load would leave the source project pickers empty.
     this.onlineStatus.onlineStatus$
       .pipe(
         filter(isOnline => isOnline),
