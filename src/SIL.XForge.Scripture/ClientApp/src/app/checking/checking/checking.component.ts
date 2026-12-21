@@ -647,7 +647,9 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
               'next',
               this.activeQuestionFilter,
               this.userService.currentUserId,
-              this.destroyRef
+              this.destroyRef,
+              // A sync removes a deleted book from the project before it archives the book's questions
+              this.books
             );
             this.defaultQuestionsQuerySub = this.defaultQuestionsQuery.ready$
               .pipe(ready => ready, quietTakeUntilDestroyed(this.destroyRef))
@@ -1706,12 +1708,9 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
       }
     }
 
-    // Suggest book/chapter from first question (within route book if provided). Skip questions in books that are no
-    // longer in the project, as a sync removes a deleted book before it archives the book's questions.
+    // Suggest book/chapter from first question (within route book if provided)
     if (suggestedBookChapter == null) {
-      const firstQuestionVerseRef: VerseRefData | undefined = this.defaultQuestionsQuery!.docs.find(
-        q => q.data != null && this.books.includes(q.data.verseRef.bookNum)
-      )?.data?.verseRef;
+      const firstQuestionVerseRef: VerseRefData | undefined = this.defaultQuestionsQuery!.docs[0]?.data?.verseRef;
 
       if (firstQuestionVerseRef != null) {
         // If route book is provided, don't use question from a different book
