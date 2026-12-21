@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@angular/core';
-import { NavigationCancel, NavigationEnd, NavigationError, NavigationSkipped, Params, Router } from '@angular/router';
+import { Navigation, Router } from '@angular/router';
 import { isEqual } from 'lodash-es';
 import {
   LynxInsightFilter,
@@ -18,7 +18,6 @@ import {
   filter,
   map,
   Observable,
-  of,
   shareReplay,
   take,
   withLatestFrom
@@ -30,6 +29,8 @@ import { filterNullish } from 'xforge-common/util/rxjs-util';
 import { EDITOR_INSIGHT_DEFAULTS, LynxInsight, LynxInsightConfig, LynxInsightDisplayState } from './lynx-insight';
 import { LynxInsightFilterService } from './lynx-insight-filter.service';
 import { LynxWorkspaceService } from './lynx-workspace.service';
+
+const LINKED_INSIGHT_STATE_KEY = 'lynxInsightId';
 
 type BooleanProp<T> = { [K in keyof T]: T[K] extends boolean | undefined ? K : never }[keyof T];
 
@@ -166,6 +167,9 @@ export class LynxInsightStateService {
     shareReplay(1)
   );
 
+  /** The insight to show once the editor has rendered the insights of the chapter that a link opened. */
+  private linkedInsightId?: string;
+
   constructor(
     @Inject(EDITOR_INSIGHT_DEFAULTS) private defaults: LynxInsightConfig,
     private readonly insightFilterService: LynxInsightFilterService,
@@ -178,18 +182,9 @@ export class LynxInsightStateService {
     this.init();
   }
 
-  /** The query params of a url that links to the insight, so the editor shows the insight when opened at the url. */
-  getInsightLinkQueryParams(insightId: string): Params {
-    return { [this.defaults.queryParamName]: insightId };
-  }
-
-  /**
-   * Whether an insight is shown with its action overlay, or is about to be once its chapter is rendered.
-   * The overlay places the editor cursor at the insight.
-   */
-  isActionOverlayActive(): boolean {
-    const displayState: LynxInsightDisplayState = this.displayStateSource$.value;
-    return displayState.actionOverlayActive === true && displayState.activeInsightIds.length > 0;
+  /** The navigation state that makes the editor show the insight once it opens the insight's chapter. */
+  getInsightLinkState(insightId: string): Record<string, string> {
+    return { [LINKED_INSIGHT_STATE_KEY]: insightId };
   }
 
   getInsight(id: string): LynxInsight | undefined {
@@ -280,59 +275,28 @@ export class LynxInsightStateService {
     });
   }
 
-  private getLinkedInsightId(): string | undefined {
-    return this.router.routerState.snapshot.root.queryParams[this.defaults.queryParamName];
-  }
-
   /**
-   * Shows the insight that the url links to, if any, in place of the previous chapter's display state.
+   * Shows the insight that the navigation to the current chapter linked to, if it is among the chapter's insights.
+   * The editor calls this once it has rendered the chapter's insights, as the action overlay anchors to the insight.
    */
-  private showLinkedInsight(): void {
-    this.clearDisplayState();
-
-    const linkedInsightId: string | undefined = this.getLinkedInsightId();
-    if (linkedInsightId == null) return;
-
-    // An insight that no longer exists gets no overlay, and the editor ignores the cursor while an overlay is pending
-    if (this.getInsight(linkedInsightId) != null) {
+  showLinkedInsight(chapterInsights: LynxInsight[]): void {
+    const linkedInsightId: string | undefined = this.linkedInsightId;
+    this.linkedInsightId = undefined;
+    if (linkedInsightId != null && chapterInsights.some(insight => insight.id === linkedInsightId)) {
       this.updateDisplayState({ activeInsightIds: [linkedInsightId], promptActive: false, actionOverlayActive: true });
     }
-    this.removeInsightLink();
-  }
-
-  /**
-   * Removes the insight link from the url, so that going back to the chapter later does not show the insight again.
-   */
-  private removeInsightLink(): void {
-    // The chapter changes while the router activates the linked route. Navigating then would cancel that navigation.
-    const navigationSettled$: Observable<unknown> =
-      this.router.currentNavigation() == null
-        ? of(undefined)
-        : this.router.events.pipe(
-            filter(
-              event =>
-                event instanceof NavigationEnd ||
-                event instanceof NavigationCancel ||
-                event instanceof NavigationError ||
-                event instanceof NavigationSkipped
-            ),
-            take(1)
-          );
-
-    navigationSettled$.subscribe(() => {
-      if (this.getLinkedInsightId() == null) return;
-      void this.router.navigate([], {
-        queryParams: { [this.defaults.queryParamName]: null },
-        queryParamsHandling: 'merge',
-        replaceUrl: true
-      });
-    });
   }
 
   private init(): void {
-    // Each chapter starts with no insight shown, unless the insights panel linked to one in the chapter.
-    // This is done here rather than in the editor, as navigating to the link may recreate the editor.
-    this.activatedBookChapter.activatedBookChapter$.subscribe(() => this.showLinkedInsight());
+    // Each chapter starts with no insight shown. This is done here rather than in the editor, as navigating to
+    // another chapter may recreate the editor.
+    this.activatedBookChapter.activatedBookChapter$.subscribe(() => {
+      this.clearDisplayState();
+      const navigation: Navigation | null = this.router.currentNavigation();
+      // Going back or forward to a chapter that was opened from a link does not show the insight again
+      this.linkedInsightId =
+        navigation?.trigger === 'imperative' ? navigation.extras.state?.[LINKED_INSIGHT_STATE_KEY] : undefined;
+    });
 
     const stateLoaded$ = new BehaviorSubject<boolean>(false);
 
