@@ -75,6 +75,23 @@ export class OnlineStatusService {
     });
   }
 
+  /**
+   * Like `online`, but stops waiting when `destroyRef` is destroyed. Resolves to true once the user is online, or to
+   * false if `destroyRef` is destroyed first (including if it already has been). Use it to wait for a connection before
+   * loading online-only data, so that a screen opened offline and left before reconnecting never loads it.
+   */
+  onlineOrDestroyed(destroyRef: DestroyRef): Promise<boolean> {
+    return firstValueFrom(
+      this.onlineStatus$.pipe(
+        filter(isOnline => isOnline),
+        take(1),
+        map(() => true),
+        quietTakeUntilDestroyed(destroyRef, { logWarnings: false })
+      ),
+      { defaultValue: false }
+    );
+  }
+
   async checkOnline(): Promise<boolean> {
     if (!this.navigator.onLine) {
       return false;

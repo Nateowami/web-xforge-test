@@ -274,6 +274,9 @@ function setUpMocks(args: StoryArgs): void {
   // The wizard only loads once online, so unless it is opened offline, report online first and then `args.online`.
   when(mockedOnlineStatusService.isOnline).thenReturn(args.online && !args.openedOffline);
   when(mockedOnlineStatusService.onlineStatus$).thenReturn(args.openedOffline ? of(false) : of(true, args.online));
+  when(mockedOnlineStatusService.onlineOrDestroyed(anything())).thenCall(() =>
+    args.openedOffline ? new Promise<boolean>(() => {}) : Promise.resolve(true)
+  );
 
   when(mockedUserService.getCurrentUser()).thenResolve({
     data: { email: 'translator@example.com' }
