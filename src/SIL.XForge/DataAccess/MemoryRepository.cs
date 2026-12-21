@@ -46,6 +46,11 @@ public class MemoryRepository<T> : IRepository<T>
 
     public bool EntitiesUpdated { get; set; }
 
+    /// <summary>
+    /// Called with each entity added or replaced, so that tests can see the states an entity passes through.
+    /// </summary>
+    public Action<T>? EntityChanged { get; set; }
+
     public void Init() { }
 
     public void Add(T entity)
@@ -57,6 +62,7 @@ public class MemoryRepository<T> : IRepository<T>
         }
         _entities[entity.Id] = JsonConvert.SerializeObject(entity, Settings);
         EntitiesUpdated = true;
+        EntityChanged?.Invoke(entity);
     }
 
     public void Add(IEnumerable<T> entities)
