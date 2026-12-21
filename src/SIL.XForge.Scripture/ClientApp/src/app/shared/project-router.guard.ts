@@ -28,9 +28,11 @@ function redirectTo(router: Router, commands: string[]): RedirectCommand {
 export class ProjectMembershipChecker {
   /**
    * A fetch waits until the websocket can send, which never happens on a stalled connection that still counts as
-   * online. Past this, the local user doc decides, so that the navigation does not hang on a blank page.
+   * online. Past this, the local user doc decides, so that the navigation does not hang on a blank page. On a slow
+   * connection, a fetch while the app starts has to wait for the websocket to connect first, which can take several
+   * round trips of 2 s each.
    */
-  fetchTimeoutMs = 3000;
+  fetchTimeoutMs = 10_000;
 
   constructor(
     private readonly permissionsService: PermissionsService,
