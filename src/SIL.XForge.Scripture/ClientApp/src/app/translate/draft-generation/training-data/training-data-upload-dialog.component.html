@@ -25,9 +25,11 @@
         }
       </div>
     </div>
-    @if (saveError != null) {
-      <span class="error-message">{{ t(saveError) }}</span>
-    }
+    <div class="save-error" role="alert">
+      @if (saveError != null) {
+        <span class="error-message">{{ t(saveError) }}</span>
+      }
+    </div>
   </mat-dialog-content>
   <mat-dialog-actions>
     @if (isUploading) {
