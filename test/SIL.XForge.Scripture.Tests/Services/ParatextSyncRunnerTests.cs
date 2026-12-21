@@ -788,15 +788,8 @@ public class ParatextSyncRunnerTests
         const int newCheckingNoteTagId = 7;
         env.ParatextService.UpdateCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
             .Returns(newCheckingNoteTagId);
-        env.SetupParatextNoteTags(
-            new NoteTag
-            {
-                TagId = env.checkingNoteTagId,
-                Icon = "flag1",
-                Name = "Peter's Tag",
-            },
-            TestEnvironment.CheckingNoteTag(newCheckingNoteTagId)
-        );
+        env.ParatextService.FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
+            .Returns(newCheckingNoteTagId);
 
         await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
 
@@ -838,15 +831,8 @@ public class ParatextSyncRunnerTests
         env.SetupSFData(true, false, false, books);
         env.SetupPTData(books);
         Assert.That(env.GetProject().CheckingConfig.NoteTagId, Is.EqualTo(env.checkingNoteTagId), "setup");
-        // After send/receive, the tag with the stored ID is a tag a Paratext user added
-        env.SetupParatextNoteTags(
-            new NoteTag
-            {
-                TagId = env.checkingNoteTagId,
-                Icon = "flag1",
-                Name = "Peter's Tag",
-            }
-        );
+        // After send/receive, Paratext has no checking tag
+        env.ParatextService.FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>()).Returns((int?)null);
 
         await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
 
@@ -861,22 +847,10 @@ public class ParatextSyncRunnerTests
         Book[] books = [new Book("MAT", 1)];
         env.SetupSFData(true, false, false, books);
         env.SetupPTData(books);
-        // The checking tag has a different ID after send/receive. Match it by name, ignoring case, as Paratext does.
+        // The checking tag has a different ID after send/receive
         const int checkingNoteTagId = 8;
-        env.SetupParatextNoteTags(
-            new NoteTag
-            {
-                TagId = env.checkingNoteTagId,
-                Icon = "flag1",
-                Name = "Peter's Tag",
-            },
-            new NoteTag
-            {
-                TagId = checkingNoteTagId,
-                Icon = "flag2",
-                Name = NoteTag.checkingTagName.ToUpperInvariant(),
-            }
-        );
+        env.ParatextService.FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
+            .Returns(checkingNoteTagId);
 
         await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
 
@@ -3890,8 +3864,10 @@ public class ParatextSyncRunnerTests
                     FullName = (string)x[1],
                     IsRightToLeft = false,
                     Editable = true,
-                    NoteTags = [CheckingNoteTag(checkingNoteTagId)],
                 });
+            ParatextService
+                .FindCommentTagId(Arg.Any<UserSecret>(), Arg.Any<string>(), Arg.Any<NoteTag>())
+                .Returns(checkingNoteTagId);
             ParatextService.GetLatestSharedVersion(Arg.Any<UserSecret>(), "target").Returns("beforeSR");
             ParatextService.GetLatestSharedVersion(Arg.Any<UserSecret>(), "source").Returns("beforeSR", "afterSR");
             RealtimeService = new SFMemoryRealtimeService();
@@ -4665,25 +4641,6 @@ public class ParatextSyncRunnerTests
                 .GetRepository<SFProject>()
                 .UpdateAsync(p => p.Id == projectId, u => u.Set(p => p.NoteTags, noteTags));
         }
-
-        public static NoteTag CheckingNoteTag(int tagId) =>
-            new NoteTag
-            {
-                TagId = tagId,
-                Icon = NoteTag.checkingTagIcon,
-                Name = NoteTag.checkingTagName,
-            };
-
-        public void SetupParatextNoteTags(params NoteTag[] noteTags) =>
-            ParatextService
-                .GetParatextSettings(Arg.Any<UserSecret>(), Arg.Any<string>())
-                .Returns(x => new ParatextSettings
-                {
-                    FullName = (string)x[1],
-                    IsRightToLeft = false,
-                    Editable = true,
-                    NoteTags = noteTags,
-                });
 
         public Task AddAnswerToQuestion(string projectId, string bookId, int chapter)
         {

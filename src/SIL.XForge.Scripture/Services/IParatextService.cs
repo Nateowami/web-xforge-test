@@ -73,6 +73,7 @@ public interface IParatextService
         Dictionary<int, ChapterDelta> chapterDeltas,
         Dictionary<string, ParatextUserProfile> ptProjectUsers
     );
+    int? FindCommentTagId(UserSecret userSecret, string paratextId, NoteTag noteTag);
     int UpdateCommentTag(UserSecret userSecret, string paratextId, NoteTag noteTag);
     Task<BiblicalTermsChanges> GetBiblicalTermsAsync(UserSecret userSecret, string paratextId, IEnumerable<int> books);
     SyncMetricInfo UpdateBiblicalTerms(
