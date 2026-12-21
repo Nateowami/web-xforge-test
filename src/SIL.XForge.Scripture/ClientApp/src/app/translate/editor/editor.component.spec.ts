@@ -3487,7 +3487,7 @@ describe('EditorComponent', () => {
           sourceSelectionHeight: 140,
           targetSelectionTop: 400
         },
-        () => resourceTab!.resourceText
+        () => resourceTab!.text!
       );
 
       expect(env.component['hasSource']).toBeFalse();
@@ -3507,7 +3507,7 @@ describe('EditorComponent', () => {
         editorTabsOpen: [{ tabType: 'project-resource', groupId: 'source', projectId: 'project02', isSelected: true }]
       });
       env.wait();
-      const resourceText: TextComponent = env.component.resourceTabs!.first.resourceText;
+      const resourceText: TextComponent = env.component.resourceTabs!.first.text!;
       const syncScrollSpy = spyOn<any>(env.component, 'syncScroll');
       tick(100);
       syncScrollSpy.calls.reset();
@@ -3516,6 +3516,23 @@ describe('EditorComponent', () => {
       tick(100);
 
       expect(syncScrollSpy).toHaveBeenCalledTimes(1);
+
+      env.dispose();
+    }));
+
+    it('gives a newly opened resource tab the target segment', fakeAsync(() => {
+      const env = new TestEnvironment();
+      delete env.testProjectProfile.translateConfig.source;
+      env.setupProject();
+      env.setProjectUserConfig();
+      env.wait();
+      env.clickSegmentRef('verse_1_2');
+      expect(env.component.resourceTabs!.length).withContext('resource tabs').toEqual(0);
+
+      env.component.tabState.addTab('source', env.tabFactory.createTab('project-resource', { projectId: 'project02' }));
+      env.wait();
+
+      expect(env.component.resourceTabs!.first.text!.segmentRef).toEqual('verse_1_2');
 
       env.dispose();
     }));
@@ -3533,7 +3550,7 @@ describe('EditorComponent', () => {
           sourceSelectionHeight: 140,
           targetSelectionTop: 400
         },
-        () => resourceTab.resourceText
+        () => resourceTab.text!
       );
       // Clicking the tab header takes the focus from the target
       env.component.targetFocused = false;
@@ -3559,7 +3576,7 @@ describe('EditorComponent', () => {
           sourceSelectionHeight: 140,
           targetSelectionTop: 400
         },
-        () => resourceTab.resourceText
+        () => resourceTab.text!
       );
       // As when the target is in a tab that is not selected, in the single pane layout
       Object.defineProperty(env.component.target!.editor!.root, 'clientHeight', { get: () => 0 });
