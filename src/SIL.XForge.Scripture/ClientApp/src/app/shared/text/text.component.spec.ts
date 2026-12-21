@@ -526,8 +526,8 @@ describe('TextComponent', () => {
     expect(env.component.segmentRef).toEqual('verse_2_2');
     const cursorIndex: number = env.component.editor!.getSelection()!.index;
 
-    // Every verse marker and blank segment is an embed, so Quill's diff of the chapter cannot tell where the note
-    // icon went and used to carry the cursor to the end of the paragraph
+    // Every verse marker and blank segment is an embed, so Quill's diff of the chapter is ambiguous about where the
+    // note icon went. Left uncorrected, it carries the cursor to the end of the paragraph.
     env.embedThreadAt('MAT 2:1', { start: 0, length: 0 });
     tick();
     env.fixture.detectChanges();
@@ -606,8 +606,8 @@ describe('TextComponent', () => {
     tick();
     env.fixture.detectChanges();
 
-    // Type the way the browser does, at the native caret. Chrome used to put the first character inside the note
-    // icon's text anchor, ahead of the blank, where removing the blank deleted the character instead.
+    // Type at the browser's native caret, which can differ from Quill's selection. If the caret is left inside the
+    // note's text anchor, ahead of the blank, the first character is deleted when the blank is removed.
     for (const char of ['X', 'Y']) {
       // eslint-disable-next-line @typescript-eslint/no-deprecated
       document.execCommand('insertText', false, char);
@@ -644,9 +644,8 @@ describe('TextComponent', () => {
     env.fixture.detectChanges();
     const cursorIndex: number = editor.getSelection()!.index;
 
-    // A 'text-change' listener that inserts text ahead of the cursor while the note icon's change is being handled.
-    // It is silent so the component does not react to it, which is why the selection is checked straight away: the
-    // view model does not know about the text, and the next update would move the cursor again.
+    // Insert text ahead of the cursor while the note icon's change is being handled. The insert is silent, so the view
+    // model does not know about it and the next update would move the cursor again. Check the selection before then.
     const chapterStart: number = env.component.getSegmentRange('p_1')!.index;
     editor.once('text-change', () => editor.insertText(chapterStart, 'a', 'silent'));
     env.embedThreadAt('MAT 2:1', { start: 0, length: 0 });
