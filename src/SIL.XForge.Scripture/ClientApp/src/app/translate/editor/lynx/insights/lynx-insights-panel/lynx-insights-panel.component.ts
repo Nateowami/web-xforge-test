@@ -541,7 +541,7 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
 
     await this.router.navigate(
       ['/projects', this.activatedProject.projectId, 'translate', insightBookId, insight.textDocId.chapterNum],
-      { state: this.editorInsightState.getInsightLinkState(insight.id) }
+      { state: this.editorInsightState.getInsightLinkState(insight) }
     );
   }
 
