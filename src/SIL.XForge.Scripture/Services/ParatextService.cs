@@ -2453,22 +2453,40 @@ public class ParatextService : DisposableBase, IParatextService
         // We initialize it here to prevent issues when iterating over revisions below.
         _ = scrText?.Settings.GetBookNumberFromFilename(string.Empty);
 
+        // The Paratext commits the history lists: those at or before the earliest Mongo op that change the book.
+        // Both the check below and the listing use them, so the collection and each commit's changes are read once.
+        int bookNum = Canon.BookIdToNumber(book);
+        HgRevisionCollection? revisionCollection = null;
+        List<HgRevision> listedRevisions = [];
+        if (scrText is not null)
+        {
+            HgRevisionCollection revisions = HgRevisionCollection
+                .Get(scrText)
+                .FilterRevisions(r => r.CommitTimeStamp <= timeStampOffset);
+            revisionCollection = revisions;
+            listedRevisions = [.. revisions.Where(revision => ChangesBook(revisions, revision, bookNum))];
+        }
+
         // A sync creates a chapter with the text of the latest Paratext commit to the book. If no later op shares the
         // creation's milestone, that milestone duplicates the commit, which is returned below.
         bool creationShownByParatextCommit =
             milestoneOps == 1
             && IsCreationBySync(ops[0])
-            && await IsCreationShownByParatextCommitAsync(connection, id, scrText, book, chapter, timeStampOffset);
+            && await IsCreationShownByParatextCommitAsync(
+                connection,
+                id,
+                scrText,
+                revisionCollection,
+                listedRevisions.MaxBy(r => r.CommitTimeStamp),
+                book,
+                chapter,
+                timeStampOffset
+            );
 
         // Emit the last op(s), if not emitted already
         if (milestoneOps > 0 && !creationShownByParatextCommit)
         {
             yield return documentRevision;
-        }
-
-        if (scrText is null)
-        {
-            yield break;
         }
 
         // Get the Paratext users
@@ -2477,20 +2495,8 @@ public class ParatextService : DisposableBase, IParatextService
             user => user.SFUserId
         );
 
-        // Note: The following code is not testable due to ParatextData limitations
-        // Iterate over the Paratext commits earlier than the earliest MongoOp
-        HgRevisionCollection revisionCollection = HgRevisionCollection
-            .Get(scrText)
-            .FilterRevisions(r => r.CommitTimeStamp <= timeStampOffset);
-        int bookNum = Canon.BookIdToNumber(book);
-        foreach (HgRevision revision in revisionCollection)
+        foreach (HgRevision revision in listedRevisions)
         {
-            // Skip the revision if this book is not modified
-            if (!ChangesBook(revisionCollection, revision, bookNum))
-            {
-                continue;
-            }
-
             // We do not check for changes in the chapter, as ChapterHasChange() is a slow IO intensive call when
             // performed across all revisions. This is because it loads the previous revision's USFM and the current
             // revision's USFM and compares it. For a 1000 revision history (common for large projects), this can take
@@ -2536,35 +2542,43 @@ public class ParatextService : DisposableBase, IParatextService
         IConnection connection,
         string id,
         ScrText? scrText,
+        HgRevisionCollection? revisions,
+        HgRevision? latestListedRevision,
         string book,
         int chapter,
         DateTimeOffset created
     )
     {
-        if (scrText is null)
-        {
-            return false;
-        }
-
-        HgRevisionCollection revisions = HgRevisionCollection.Get(scrText);
-        int bookNum = Canon.BookIdToNumber(book);
-        HgRevision? latestListedRevision = revisions
-            .FilterRevisions(r => r.CommitTimeStamp <= created)
-            .OrderByDescending(r => r.CommitTimeStamp)
-            .FirstOrDefault(r => ChangesBook(revisions, r, bookNum));
-        if (latestListedRevision is null)
+        if (scrText is null || revisions is null || latestListedRevision is null)
         {
             return false;
         }
 
         Snapshot<TextData> snapshot = await connection.FetchSnapshotAsync<TextData>(id, created.UtcDateTime);
-        ChapterDelta? listedChapterDelta = GetParatextChapterDeltaAt(
-            scrText,
-            revisions,
-            book,
-            chapter,
-            latestListedRevision.CommitTimeStamp
-        );
+        ChapterDelta? listedChapterDelta;
+        try
+        {
+            listedChapterDelta = GetParatextChapterDeltaAt(
+                scrText,
+                revisions,
+                book,
+                chapter,
+                latestListedRevision.CommitTimeStamp
+            );
+        }
+        catch (Exception e)
+        {
+            // This only decides whether to hide one entry, so it must not stop the history from being listed
+            _logger.LogWarning(
+                e,
+                "Could not read {Book} {Chapter} at Paratext revision {Revision}",
+                book,
+                chapter,
+                latestListedRevision.Id
+            );
+            return false;
+        }
+
         return snapshot.Data is not null
             && listedChapterDelta is not null
             && snapshot.Data.Diff(listedChapterDelta.Delta).Ops.Count == 0;
@@ -2574,7 +2588,8 @@ public class ParatextService : DisposableBase, IParatextService
     /// Gets the text of a chapter in the latest Paratext commit dated at or before a time, or in the first commit if
     /// none is. This is the text the history shows for that time when SF has no ops for it.
     /// </summary>
-    /// <returns>The chapter's text, or <c>null</c> if the project has no commits.</returns>
+    /// <returns>The chapter's text, or <c>null</c> if the project has no commits or that commit has no text for the
+    /// chapter.</returns>
     private ChapterDelta? GetParatextChapterDeltaAt(
         ScrText scrText,
         HgRevisionCollection revisions,
@@ -2609,12 +2624,12 @@ public class ParatextService : DisposableBase, IParatextService
     /// <param name="scrText">The Paratext scripture text.</param>
     /// <param name="bookNum">The book number</param>
     /// <param name="usfm">The USFM data</param>
-    /// <returns>The delta.</returns>
-    private ChapterDelta GetDeltaFromUsfm(ScrText scrText, int bookNum, string usfm)
+    /// <returns>The delta, or <c>null</c> if the USFM has no chapter.</returns>
+    private ChapterDelta? GetDeltaFromUsfm(ScrText scrText, int bookNum, string usfm)
     {
         string usx = UsfmToUsx.ConvertToXmlString(scrText, scrText.ScrStylesheet(bookNum), usfm, false);
         XDocument usxDoc = XDocument.Parse(usx);
-        return _deltaUsxMapper.ToChapterDeltas(usxDoc).First();
+        return _deltaUsxMapper.ToChapterDeltas(usxDoc).FirstOrDefault();
     }
 
     /// <summary>
