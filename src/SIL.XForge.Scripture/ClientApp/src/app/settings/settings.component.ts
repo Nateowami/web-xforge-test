@@ -317,8 +317,8 @@ export class SettingsComponent extends DataLoadingComponent implements OnInit {
           try {
             await this.projectService.onlineDelete(this.projectDoc.id);
           } catch (error) {
-            // The current project was cleared above so that the deletion is not reported as a remote deletion.
-            // Restore it, since the project has not been deleted.
+            // The current project was cleared above so that AppComponent does not show its "project has been deleted"
+            // dialog to the user who deleted it. The delete failed, so restore the current project.
             await this.userService.setCurrentProjectId(user, this.projectDoc.id);
             if (isNetworkError(error) || !this._isAppOnline) {
               this.noticeService.showError(this.i18n.translateStatic('settings.delete_project_failed_offline'));
