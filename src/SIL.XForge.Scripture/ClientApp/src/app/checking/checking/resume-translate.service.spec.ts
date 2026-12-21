@@ -170,9 +170,10 @@ describe('ResumeTranslateService', () => {
       selectedSegmentChecksum: 12345
     });
 
-    expect(opsUnsets.length).toEqual(2);
+    // An unset checksum makes the editor in the user's other sessions reload, so only the segment is unset
+    expect(opsUnsets.length).toEqual(1);
     expect(opsUnsets[0]).toContain('puc.selectedSegment');
-    expect(opsUnsets[1]).toContain('puc.selectedSegmentChecksum');
+    expect(opsUnsets[0]).not.toContain('puc.selectedSegmentChecksum');
   }));
 
   /** Navigates to Mark 23 while the user config holds the given selection. */
