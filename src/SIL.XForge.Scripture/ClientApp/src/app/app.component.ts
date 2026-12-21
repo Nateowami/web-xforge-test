@@ -2,7 +2,17 @@ import { BidiModule } from '@angular/cdk/bidi';
 import { BreakpointObserver, BreakpointState } from '@angular/cdk/layout';
 import { CdkScrollable } from '@angular/cdk/scrolling';
 import { AsyncPipe, DOCUMENT } from '@angular/common';
-import { Component, DestroyRef, HostBinding, Inject, Injector, OnDestroy, OnInit, ProviderToken } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  HostBinding,
+  Inject,
+  Injector,
+  OnDestroy,
+  OnInit,
+  ProviderToken,
+  runInInjectionContext
+} from '@angular/core';
 import { MatButton, MatIconAnchor, MatIconButton } from '@angular/material/button';
 import { MatDivider } from '@angular/material/divider';
 import { MatIcon } from '@angular/material/icon';
@@ -14,6 +24,9 @@ import { MatTooltip } from '@angular/material/tooltip';
 import {
   ActivatedRouteSnapshot,
   CanActivate,
+  CanActivateFn,
+  GuardResult,
+  MaybeAsync,
   NavigationEnd,
   Router,
   RouterLink,
@@ -514,31 +527,47 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
   private async onRemovedFromProject(projectId: string): Promise<void> {
     // Take this project's subscriptions now, as the selected project can change while the guards run
     const projectSubs: (Subscription | undefined)[] = [this.selectedProjectChangedSub, this.selectedProjectDeleteSub];
-    // A site role can still let the user see this page, such as a Serval admin on the project's settings
-    if (await this.currentRouteGuardsAllow()) return;
+    const isOnProjectPage = (): boolean => this.currentLeafRoute().params['projectId'] === projectId;
+    // A site role can still let the user see this page, such as a Serval admin on the project's settings. The guards
+    // only answer for this project's page, so if the user has already moved on they are not asked.
+    if (isOnProjectPage() && (await this.currentRouteGuardsAllow())) return;
     // Stop listening to the project so that its later changes, or deleting it locally, do not show the notice again
     for (const sub of projectSubs) sub?.unsubscribe();
-    void this.showProjectDeletedDialog();
+    // A user who has already left the project does not need telling, and would be sent away from where they are now
+    if (isOnProjectPage()) void this.showProjectDeletedDialog();
     void this.projectService.localDelete(projectId);
+  }
+
+  private currentLeafRoute(): ActivatedRouteSnapshot {
+    let route: ActivatedRouteSnapshot = this.router.routerState.snapshot.root;
+    while (route.firstChild != null) route = route.firstChild;
+    return route;
   }
 
   /** Runs the current route's canActivate guards again, so the routes stay the one place that says who can see what. */
   private async currentRouteGuardsAllow(): Promise<boolean> {
     const state: RouterStateSnapshot = this.router.routerState.snapshot;
-    let route: ActivatedRouteSnapshot = state.root;
-    while (route.firstChild != null) route = route.firstChild;
+    const route: ActivatedRouteSnapshot = this.currentLeafRoute();
     // AuthGuard only checks that the user is logged in, so on its own (the project overview) it says nothing about
     // whether the user can see the project
     const guards = (route.routeConfig?.canActivate ?? []).filter(guard => guard !== AuthGuard);
     if (guards.length === 0) return false;
     try {
       for (const guard of guards) {
-        // The app's route guards are all classes. A functional guard would throw here, and be treated as a denial.
-        const result = this.injector.get(guard as ProviderToken<CanActivate>).canActivate(route, state);
+        // Same lookup as the router: an injectable guard class, otherwise a CanActivateFn
+        const instance: CanActivate | null = this.injector.get(guard as ProviderToken<CanActivate>, null);
+        const result: MaybeAsync<GuardResult> =
+          instance != null
+            ? instance.canActivate(route, state)
+            : runInInjectionContext(this.injector, () => (guard as CanActivateFn)(route, state));
         if ((isObservable(result) ? await firstValueFrom(result) : await result) !== true) return false;
       }
       return true;
-    } catch {
+    } catch (error) {
+      this.reportingService.silentError(
+        'Could not ask the route guards whether a removed user can stay',
+        ErrorReportingService.normalizeError(error)
+      );
       return false;
     }
   }
