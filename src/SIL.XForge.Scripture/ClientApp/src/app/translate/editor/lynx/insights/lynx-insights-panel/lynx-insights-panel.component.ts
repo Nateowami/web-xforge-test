@@ -539,12 +539,9 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
   private async navInsight(insight: LynxInsight): Promise<void> {
     const insightBookId: string = Canon.bookNumberToId(insight.textDocId.bookNum);
 
-    // Navigate to book/chapter with insight id as query params
     await this.router.navigate(
       ['/projects', this.activatedProject.projectId, 'translate', insightBookId, insight.textDocId.chapterNum],
-      {
-        queryParams: this.editorInsightState.getInsightLinkQueryParams(insight.id)
-      }
+      { state: this.editorInsightState.getInsightLinkState(insight.id) }
     );
   }
 
