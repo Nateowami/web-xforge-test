@@ -181,7 +181,8 @@ export class NewDraftComponent {
     };
 
     this.initTrainingDataFiles(this.initData.projectId);
-    this.watchInvolvedProjects();
+    // The logic handler only reaches 'input' once the project doc has loaded, so this resolves at once
+    this.watchInvolvedProjects(await firstValueFrom(this.activatedProjectService.projectDoc$.pipe(filterNullish())));
 
     const sources = this.logicHandler.sources;
     const targetTag = this.activatedProjectService.projectDoc?.data?.writingSystem.tag;
@@ -347,29 +348,21 @@ export class NewDraftComponent {
    * with 'project_syncing', and a draft started elsewhere goes to the draft generation page, which shows its progress.
    * Watches from the start of input, including the pending-updates pre-step.
    */
-  private watchInvolvedProjects(): void {
-    const targetDoc: SFProjectProfileDoc | undefined = this.activatedProjectService.projectDoc;
-    if (targetDoc == null) return;
+  private watchInvolvedProjects(targetDoc: SFProjectProfileDoc): void {
     this.projectWatcher = new NewDraftProjectWatcher(
       targetDoc,
       this.projectService,
       this.errorReportingService,
       this.destroyRef
     );
-    this.projectWatcher.leave$
-      .pipe(
-        filter(() => !this.building),
-        take(1),
-        quietTakeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe(reason => {
-        if (reason === 'project_syncing') {
-          this.logicHandler.abort('project_syncing');
-          return;
-        }
-        void this.dialogService.message('draft_generation.draft_already_running');
-        this.goBack();
-      });
+    this.projectWatcher.leave$.pipe(take(1), quietTakeUntilDestroyed(this.destroyRef)).subscribe(reason => {
+      if (reason === 'project_syncing') {
+        this.logicHandler.abort('project_syncing');
+        return;
+      }
+      void this.dialogService.message('draft_generation.draft_already_running');
+      this.goBack();
+    });
   }
 
   /**
@@ -480,12 +473,6 @@ export class NewDraftComponent {
   }
 
   submitting = false;
-  /**
-   * Latched when the build request is sent, so the draft start and sync that the request causes on the backend don't
-   * make the wizard leave (see watchInvolvedProjects). Reset if the request fails, so a retry is guarded against
-   * stale data the same way the first attempt was (unlike `submitting`, which only drives the button/spinner state).
-   */
-  private building = false;
   async generateDraftClicked(): Promise<void> {
     if (!this.onlineStatusService.isOnline || this.initData == null) return;
 
@@ -534,13 +521,14 @@ export class NewDraftComponent {
         sendEmailOnBuildFinished: this.sendEmailOnBuildFinished
       };
 
-      this.building = true;
+      // The draft start and sync that this request causes on the backend must not make the wizard leave. If the request
+      // fails, watch again, so a retry is guarded against stale data the same way the first attempt was.
+      this.projectWatcher?.setOwnBuildRequestInFlight(true);
       let result: StartBuildResult | undefined;
       try {
         result = await firstValueFrom(this.draftGenerationService.startBuildOrGetActiveBuild(buildConfig));
       } catch (error) {
-        // The build didn't start, so re-arm the sync-abort guard before the error propagates.
-        this.building = false;
+        this.projectWatcher?.setOwnBuildRequestInFlight(false);
         throw error;
       }
 
