@@ -499,9 +499,8 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
   }
 
   /**
-   * Overlays such as the editor's add comment bottom sheet are rendered in the CDK overlay container, which is always
-   * above the drawer. Flag on the container when the drawer slides over the page content, so that overlays with the
-   * HIDE_UNDER_MENU_DRAWER_PANEL_CLASS panel class can be hidden instead of covering the drawer's menu items.
+   * Marks the CDK overlay container while the drawer is open over the page content, so that overlays with the
+   * HIDE_UNDER_MENU_DRAWER_PANEL_CLASS panel class are hidden instead of covering the drawer's menu items.
    */
   private updateDrawerOverContentClass(): void {
     this.overlayContainer
