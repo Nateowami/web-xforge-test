@@ -339,7 +339,7 @@ export class CheckingAnswersComponent implements OnInit {
     if (this.projectUserConfigDoc == null || this.projectUserConfigDoc.data == null) {
       return;
     }
-    // So that when the answers are rendered again after editing they won't be shown as unread
+    // Prevent the answers from being highlighted as unread when they are rendered again after editing
     this.markShownAnswersAsSeen();
     this.activeAnswer = cloneDeep(answer);
     if (this.activeAnswer.verseRef != null) {
@@ -608,8 +608,8 @@ export class CheckingAnswersComponent implements OnInit {
   }
 
   /**
-   * Adds the answers on screen to the answers the user has read, so they are not spotlighted again. This is used rather
-   * than re-reading answerRefsRead, which can also contain answers that are still held back and so not yet seen.
+   * Records the answers currently on screen as read, so they are not highlighted as new again. Don't copy answerRefsRead
+   * from the project user config here, as it can include answers that are still held back and the user hasn't seen.
    */
   private markShownAnswersAsSeen(): void {
     this.userAnswerRefsRead = union(
