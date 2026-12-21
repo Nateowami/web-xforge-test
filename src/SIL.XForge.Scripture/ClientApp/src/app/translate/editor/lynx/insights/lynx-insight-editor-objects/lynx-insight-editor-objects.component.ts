@@ -165,7 +165,13 @@ export class LynxInsightEditorObjectsComponent implements OnChanges, OnInit, OnD
                         insights.map(insight => this.adjustInsightRange(insight)),
                         this.editor!
                       )
-                    ).pipe(tap(() => chapterInsightsRendered$.next(true)));
+                    ).pipe(
+                      tap(() => {
+                        // A linked insight's action overlay anchors to the insight's rendered element
+                        this.insightState.showLinkedInsight(insights);
+                        chapterInsightsRendered$.next(true);
+                      })
+                    );
                   })
                 ),
                 (this.lynxTextModelConverter?.numberEmbedsChanged$ ?? EMPTY).pipe(
@@ -247,12 +253,6 @@ export class LynxInsightEditorObjectsComponent implements OnChanges, OnInit, OnD
     // Null selection happens when changing chapters,
     // which could be due to lynx panel nav, so don't update display state.
     if (selection == null || this.overlayService.isOpen) {
-      return;
-    }
-
-    // An insight selected in the insights panel opens its overlay once the chapter's insights are rendered.
-    // Until then, a cursor left in the editor (the panel click does not move it) must not replace that insight.
-    if (this.insightState.isActionOverlayActive()) {
       return;
     }
 
