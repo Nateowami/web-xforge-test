@@ -444,8 +444,8 @@ describe('ImportQuestionsDialogComponent', () => {
     expect(env.headerText).toBe('These rows in the CSV file were invalid and will be skipped.');
     const invalidRows = env.tableRows;
     expect(invalidRows.length).toBe(2);
-    expect(env.getColumnTwoText(invalidRows[0])).toEqual('MAT 2:1');
-    expect(env.getColumnTwoText(invalidRows[1])).toEqual('MAT 121:2');
+    expect(env.getColumnTwoText(invalidRows[0])).toEqual('MAT 2:1 This chapter is not in the project');
+    expect(env.getColumnTwoText(invalidRows[1])).toEqual('MAT 121:2 This chapter is not in the project');
 
     env.click(env.continueImportButton);
 
@@ -791,6 +791,35 @@ describe('ImportQuestionsDialogComponent', () => {
       expect(env.component.filteredList[0].sfVersionOfQuestion).toBeUndefined();
     }));
 
+    it('skips Paratext notes in chapters that are not in the project', fakeAsync(() => {
+      const tagQuestions: ParatextNoteTag = { id: 7, name: 'Questions' };
+      const notes: ParatextNote[] = [
+        {
+          id: 'note-1',
+          verseRef: 'MAT 1:1',
+          comments: [{ verseRef: 'MAT 1:1', content: '<p>Question in chapter 1</p>', tag: tagQuestions }]
+        },
+        {
+          id: 'note-2',
+          verseRef: 'MAT 2:1',
+          comments: [{ verseRef: 'MAT 2:1', content: '<p>Question in chapter 2</p>', tag: tagQuestions }]
+        }
+      ];
+      const env = new TestEnvironment({ paratextNotes: notes });
+      env.setParatextNotes(env.component, notes);
+      env.setParatextTagOptions(env.component, env.collectParatextTagOptions(env.component, notes));
+      env.component.selectedParatextTagId = tagQuestions.id;
+      env.component.questionSource = 'paratext';
+      env.component.showParatextTagSelector = true;
+
+      void env.component.confirmParatextTagSelection();
+      tick();
+      env.fixture.detectChanges();
+
+      expect(env.component.filteredList.length).toBe(1);
+      expect(env.component.filteredList[0].question.id).toBe('note-1');
+    }));
+
     it('shows an error when no Paratext project can be found', fakeAsync(() => {
       const env = new TestEnvironment({ paratextProjects: [], paratextNotes: [] });
 
@@ -1051,7 +1080,7 @@ class TestEnvironment {
   }
 
   getColumnTwoText(row: HTMLElement): string {
-    return row.querySelector('td:nth-child(2)')?.textContent || '';
+    return (row.querySelector('td:nth-child(2)')?.textContent || '').trim().replace(/\s+/g, ' ');
   }
 
   selectQuestion(row: HTMLElement): void {

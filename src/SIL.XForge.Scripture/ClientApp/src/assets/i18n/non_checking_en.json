@@ -618,6 +618,7 @@
     "canceling_import_not_remove_questions": "Note: Cancelling will not delete questions that are already imported.",
     "canceling_import": "Canceling import...",
     "cannot_convert_offline": "You cannot import Excel files when offline. Please connect to the internet and try again.",
+    "chapter_not_in_project": "This chapter is not in the project",
     "close": "Close",
     "continue_import": "Continue import",
     "csv_instructions": "Create a spreadsheet with a column for the reference and a column for the question, as shown below:\nExport or save the spreadsheet as an Excel, CSV or TSV file.\nClick {{ boldStart }}{{ importFromCsvFile }}{{ boldEnd }} below and select the file.",
