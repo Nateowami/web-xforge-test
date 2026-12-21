@@ -492,18 +492,23 @@ describe('DraftJobsComponent', () => {
         timeStamp: '2025-01-01T00:02:00.000Z',
         exception: 'Serval.Client.ServalApiException: 500'
       });
-      const cancel = env.createEvent('cancel-2', 'CancelPreTranslationBuildAsync', {
+      // If the browser stops waiting for the response, the event has neither a result nor an exception
+      const abortedCancel = env.createEvent('cancel-2', 'CancelPreTranslationBuildAsync', {
+        timeStamp: '2025-01-01T00:02:30.000Z'
+      });
+      const cancel = env.createEvent('cancel-3', 'CancelPreTranslationBuildAsync', {
         timeStamp: '2025-01-01T00:03:00.000Z',
         result: 'build-1'
       });
 
       // SUT
-      const before: DraftJob[] = DraftJobsComponent['buildDraftJobs']([start, build, failedCancel], 'requestId');
-      const after: DraftJob[] = DraftJobsComponent['buildDraftJobs']([start, build, failedCancel, cancel], 'requestId');
+      const events: EventMetric[] = [start, build, failedCancel, abortedCancel];
+      const before: DraftJob[] = DraftJobsComponent['buildDraftJobs'](events, 'requestId');
+      const after: DraftJob[] = DraftJobsComponent['buildDraftJobs']([...events, cancel], 'requestId');
 
       expect(before[0].status).toEqual('running');
       expect(after[0].status).toEqual('cancelled');
-      expect(after[0].cancelEvent!.id).toEqual('cancel-2');
+      expect(after[0].cancelEvent!.id).toEqual('cancel-3');
     }));
   });
 
