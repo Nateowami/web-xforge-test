@@ -102,6 +102,11 @@
   padding-right: 1em;
 }
 
+.skip-reason {
+  font-size: 0.85em;
+  color: var(--mdc-theme-error, #b00020);
+}
+
 // Section: Question list screen
 
 // Make reference inputs and filter input denser
