@@ -164,7 +164,12 @@
               </ng-container>
               <ng-container matColumnDef="reference">
                 <th mat-header-cell *matHeaderCellDef>{{ t("reference") }}</th>
-                <td mat-cell *matCellDef="let element">{{ element[1] }}</td>
+                <td mat-cell *matCellDef="let element">
+                  {{ element[1] }}
+                  @if (element[3] === "chapter_not_in_project") {
+                    <div class="skip-reason">{{ t("chapter_not_in_project") }}</div>
+                  }
+                </td>
               </ng-container>
               <ng-container matColumnDef="question">
                 <th mat-header-cell *matHeaderCellDef>{{ t("question") }}</th>

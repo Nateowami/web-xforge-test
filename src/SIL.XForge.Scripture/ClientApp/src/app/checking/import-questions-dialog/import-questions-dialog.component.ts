@@ -159,6 +159,7 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
 
   questionList: DialogListItem[] = [];
   filteredList: DialogListItem[] = [];
+  /** Row number, reference and question text, and optionally the i18n key of the reason the row is skipped */
   invalidRows: string[][] = [];
   errorState?: DialogErrorState;
   transceleratorOutdated = false;
@@ -754,9 +755,9 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
         continue;
       }
       // Rows for books the project does not have are skipped silently, as a file may cover more books than the project
-      // has. A row for a chapter missing from a book the project has is reported, so the user can see why it is skipped.
+      // has. A row for a chapter missing from a book the project has is listed with the reason it is skipped.
       if (this.data.textsByBookId[verseRef.book] != null && !this.isInProject(verseRef)) {
-        invalidRows.push([rowNumber, reference, questionText]);
+        invalidRows.push([rowNumber, reference, questionText, 'chapter_not_in_project']);
         continue;
       }
       questions.push({ verseRef, text: questionText });
