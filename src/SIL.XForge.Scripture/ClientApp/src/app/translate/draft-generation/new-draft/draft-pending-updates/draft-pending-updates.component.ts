@@ -2,7 +2,7 @@ import { Component, DestroyRef, EventEmitter, Input, OnInit, Output } from '@ang
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinner } from '@angular/material/progress-spinner';
-import { filter } from 'rxjs';
+import { BehaviorSubject, EMPTY, exhaustMap, filter, first, interval, switchMap } from 'rxjs';
 import { TranslocoModule } from '@ngneat/transloco';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { OnlineStatusService, USER_FACING_PING_TIMEOUT_MS } from 'xforge-common/online-status.service';
@@ -15,6 +15,8 @@ import { isSFProjectSyncing } from '../../../../sync/sync.component';
 
 /** How long the "All synced" state lingers before auto-advancing, so the transition isn't jarring. */
 const AUTO_ADVANCE_DELAY_MS = 1500;
+/** How often to ping the server again while it is unreachable but the app still thinks it is online. */
+const SERVER_RECHECK_INTERVAL_MS = 15000;
 
 interface PendingProjectRow {
   projectId?: string;
@@ -49,13 +51,18 @@ export class DraftPendingUpdatesComponent implements OnInit {
 
   rows: PendingProjectRow[] = [];
   loading = true;
-  /**
-   * Set when a sync request failed because the server could not be reached while the app still thought it was online
-   * (the websocket had not noticed yet). Cleared when the app next reports being online, or a sync request succeeds.
-   */
-  serverUnreachable = false;
 
   private autoAdvanceTimeout?: ReturnType<typeof setTimeout>;
+  private readonly serverUnreachable$ = new BehaviorSubject<boolean>(false);
+  private serverPing?: Promise<boolean>;
+
+  /**
+   * Set when a sync request failed because the server could not be reached. Cleared when the app next reports being
+   * online, a sync request succeeds, or a later ping reaches the server.
+   */
+  get serverUnreachable(): boolean {
+    return this.serverUnreachable$.value;
+  }
 
   /** Whether everything is up to date and the auto-advance to the next step has been scheduled. */
   get autoAdvancing(): boolean {
@@ -77,7 +84,23 @@ export class DraftPendingUpdatesComponent implements OnInit {
         filter(online => online),
         quietTakeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(() => (this.serverUnreachable = false));
+      .subscribe(() => this.serverUnreachable$.next(false));
+    // The ping can fail while the websocket stays up (e.g. a proxy error), so onlineStatus$ may never change. Keep
+    // pinging while the flag is set so the offline message does not outlive the outage.
+    this.serverUnreachable$
+      .pipe(
+        switchMap(unreachable =>
+          unreachable
+            ? interval(SERVER_RECHECK_INTERVAL_MS).pipe(
+                filter(() => this.isOnline),
+                exhaustMap(() => this.pingServer()),
+                first(reachable => reachable)
+              )
+            : EMPTY
+        ),
+        quietTakeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => this.serverUnreachable$.next(false));
   }
 
   async ngOnInit(): Promise<void> {
@@ -192,7 +215,7 @@ export class DraftPendingUpdatesComponent implements OnInit {
       row.projectDoc = projectId != null ? await this.projectService.get(projectId) : undefined;
       this.monitorSync(row);
       this.projectService.onlineSync(projectId).then(
-        () => (this.serverUnreachable = false),
+        () => this.serverUnreachable$.next(false),
         () => this.handleSyncRequestFailure(row)
       );
     } catch {
@@ -205,7 +228,7 @@ export class DraftPendingUpdatesComponent implements OnInit {
     row.userInitiated = true;
     row.syncState = 'syncing';
     this.projectService.onlineSync(row.projectId).then(
-      () => (this.serverUnreachable = false),
+      () => this.serverUnreachable$.next(false),
       () => this.handleSyncRequestFailure(row)
     );
   }
@@ -237,8 +260,7 @@ export class DraftPendingUpdatesComponent implements OnInit {
    */
   private async handleSyncRequestFailure(row: PendingProjectRow): Promise<void> {
     // isOnline can still be true for a while after the connection drops, so also ping the server.
-    const online =
-      this.onlineStatusService.isOnline && (await this.onlineStatusService.checkOnline(USER_FACING_PING_TIMEOUT_MS));
+    const online = this.onlineStatusService.isOnline && (await this.pingServer());
     // A sync someone else started may have taken over the row while the ping was in flight.
     if (row.syncState !== 'syncing' || row.wasSyncing) return;
     if (online) {
@@ -246,8 +268,19 @@ export class DraftPendingUpdatesComponent implements OnInit {
     } else {
       row.syncState = 'pending';
       row.userInitiated = false;
-      this.serverUnreachable = true;
+      if (!this.serverUnreachable) this.serverUnreachable$.next(true);
     }
+  }
+
+  /**
+   * Pings the server. Callers that ask while a ping is in flight share it, so a "Sync all" that fails for every row at
+   * once sends one ping rather than one per row.
+   */
+  private pingServer(): Promise<boolean> {
+    this.serverPing ??= this.onlineStatusService
+      .checkOnline(USER_FACING_PING_TIMEOUT_MS)
+      .finally(() => (this.serverPing = undefined));
+    return this.serverPing;
   }
 
   /** IDs of the projects that completed a sync during this pre-step (so the wizard can re-derive from fresh data). */
