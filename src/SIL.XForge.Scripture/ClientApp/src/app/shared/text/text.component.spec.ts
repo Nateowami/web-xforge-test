@@ -1636,7 +1636,7 @@ describe('TextComponent', () => {
       { insert: ' fox', attributes: { segment: segmentRef } }
     ];
     const env = new TestEnvironment({ chapterNum, textDoc: textDocOps });
-    // The editor shows a chapter with invalid USFM read-only, with invalid formatting marked
+    // When a chapter has invalid USFM, the editor is read-only and marks the invalid formatting
     env.hostComponent.isReadOnly = true;
     env.hostComponent.markInvalid = true;
     env.waitForEditor();
