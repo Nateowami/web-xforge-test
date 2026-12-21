@@ -193,6 +193,40 @@ describe('DraftImportWizardComponent', () => {
     env.component.close();
   }));
 
+  it('keeps the connection going when the user returns to project selection while it syncs', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.wait();
+
+    // Start connecting the target project, which syncs it
+    env.selectProject('paratext02');
+    env.clickNextButton(1);
+    env.clickNextButton(2);
+    expect(env.component.isConnecting).toBe(true);
+    expect(env.syncProgress).not.toBeNull();
+
+    // Return to project selection via a step header while the sync is running. The connection steps stay, as the sync
+    // progress in them is what ends the connection.
+    env.selectStep(0);
+    env.isStepVisible(1);
+    expect(env.component.needsConnection).toBe(true);
+    expect(env.syncProgress).not.toBeNull();
+    // Choosing another project would abandon the connection with the wizard still waiting on it
+    expect(env.projectSelect.isDisabled).toBe(true);
+    env.clickNextButton(1);
+    env.isStepVisible(1);
+    expect(env.component.triedToAdvanceTooSoon).toBe(true);
+
+    // Once the sync finishes, the connection steps go, and advancing does not ask to connect the project again
+    env.syncTargetProject();
+    expect(env.component.isConnecting).toBe(false);
+    expect(env.component.needsConnection).toBe(false);
+    env.isStepVisible(1);
+    env.clickNextButton(1);
+    env.isStepVisible(4);
+    verify(mockProjectService.onlineCreate(anything())).once();
+    env.component.close();
+  }));
+
   it('applies drafts to projects that are already connected which do not have the books', fakeAsync(() => {
     // Setup test environment
     const env = new TestEnvironment();
@@ -775,6 +809,14 @@ class TestEnvironment {
   clickOverwriteCheckRetry(): void {
     this.fixture.nativeElement.querySelector('.overwrite-check-retry').click();
     this.wait();
+  }
+
+  get projectSelect(): ProjectSelectComponent {
+    return this.fixture.debugElement.query(By.css('app-project-select')).componentInstance;
+  }
+
+  get syncProgress(): HTMLElement | null {
+    return this.fixture.nativeElement.querySelector('app-sync-progress');
   }
 
   selectStep(index: number): void {
