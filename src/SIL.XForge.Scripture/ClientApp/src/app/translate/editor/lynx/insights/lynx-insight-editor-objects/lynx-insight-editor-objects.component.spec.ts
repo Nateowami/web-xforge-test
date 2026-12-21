@@ -3,7 +3,7 @@ import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core
 import { Delta } from 'quill';
 import { LynxInsightFilter, LynxInsightType } from 'realtime-server/lib/esm/scriptureforge/models/lynx-insight';
 import { BehaviorSubject, Subject } from 'rxjs';
-import { anything, instance, mock, resetCalls, verify, when } from 'ts-mockito';
+import { anything, deepEqual, instance, mock, resetCalls, verify, when } from 'ts-mockito';
 import { configureTestingModule } from 'xforge-common/test-utils';
 import { TextDocId } from '../../../../../core/models/text-doc';
 import { provideCustomIcons } from '../../../../../shared/custom-icons';
@@ -166,6 +166,32 @@ describe('LynxInsightEditorObjectsComponent', () => {
       verify(mockInsightRenderService.renderActionOverlay(anything(), anything(), anything(), anything())).once();
     }));
 
+    it('should show the linked insight once the chapter insights are rendered', fakeAsync(() => {
+      const env = new TestEnvironment();
+      const linkedInsight = env.createTestInsight({ id: 'linked-insight' });
+      when(mockInsightStateService.getInsight(linkedInsight.id)).thenReturn(linkedInsight);
+      when(mockInsightStateService.showLinkedInsight(anything())).thenCall(() =>
+        env.setDisplayState({ activeInsightIds: [linkedInsight.id], actionOverlayActive: true })
+      );
+      const renderPromise = new Promise<void>(resolve => setTimeout(() => resolve(), 100));
+      when(mockInsightRenderService.render(anything(), anything())).thenReturn(renderPromise);
+
+      env.setEditorReady(true);
+      env.setFilteredInsights([linkedInsight]);
+      tick(50);
+
+      // The overlay anchors to the insight's element, so the insight is not shown before it is rendered
+      verify(mockInsightStateService.showLinkedInsight(anything())).never();
+
+      tick(100);
+      flush();
+
+      verify(mockInsightStateService.showLinkedInsight(deepEqual([linkedInsight]))).once();
+      verify(
+        mockInsightRenderService.renderActionOverlay(deepEqual([linkedInsight]), anything(), anything(), true)
+      ).once();
+    }));
+
     it('should render cursor active state when cursor active insight IDs change', fakeAsync(() => {
       const env = new TestEnvironment();
       const testInsight = env.createTestInsight();
@@ -238,25 +264,6 @@ describe('LynxInsightEditorObjectsComponent', () => {
       env.triggerSelectionChange(selection);
 
       // Should not call updateDisplayState when overlay is open
-      verify(mockInsightStateService.updateDisplayState(anything())).never();
-    }));
-
-    it('should not replace an insight whose overlay is about to open', fakeAsync(() => {
-      const env = new TestEnvironment();
-      env.setEditorReady(true);
-      env.setFilteredInsights([env.createTestInsight({ range: { index: 5, length: 10 } })]);
-      tick();
-      flush();
-      // The cursor stays in the editor when an insight in another chapter is selected in the insights panel
-      env.triggerSelectionChange({ index: 30, length: 0 });
-      tick();
-      resetCalls(mockInsightStateService);
-
-      // The chapter changes to the selected insight, which the overlay has not been opened for yet
-      when(mockInsightStateService.isActionOverlayActive()).thenReturn(true);
-      env.setFilteredInsights([env.createTestInsight({ id: 'linked-insight', range: { index: 40, length: 5 } })]);
-      tick();
-
       verify(mockInsightStateService.updateDisplayState(anything())).never();
     }));
 

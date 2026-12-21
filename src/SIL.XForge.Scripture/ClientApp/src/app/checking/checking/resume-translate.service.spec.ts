@@ -140,14 +140,59 @@ describe('ResumeTranslateService', () => {
   }));
 
   it('should update user config when currentParams$ changes', fakeAsync(async () => {
+    const { opsSets } = navigateToChapterWithUserConfig({ selectedBookNum: 41, selectedChapterNum: 23 });
+
+    expect(opsSets.length).toEqual(3);
+    expect(opsSets[0].path).toContain('puc.selectedTask');
+    expect(opsSets[0].value).toEqual('translate');
+    expect(opsSets[1].path).toContain('puc.selectedBookNum');
+    expect(opsSets[1].value).toEqual(41);
+    expect(opsSets[2].path).toContain('puc.selectedChapterNum');
+    expect(opsSets[2].value).toEqual(23);
+  }));
+
+  it('should keep the selected segment when the chapter does not change', fakeAsync(async () => {
+    const { opsUnsets } = navigateToChapterWithUserConfig({
+      selectedBookNum: 41,
+      selectedChapterNum: 23,
+      selectedSegment: 'verse_23_3'
+    });
+
+    expect(opsUnsets).toEqual([]);
+  }));
+
+  it('should forget the selected segment when the chapter changes', fakeAsync(async () => {
+    // A segment ref names no book, so verse_23_3 selected in Matthew 23 would otherwise be selected in Mark 23
+    const { opsUnsets } = navigateToChapterWithUserConfig({
+      selectedBookNum: 40,
+      selectedChapterNum: 23,
+      selectedSegment: 'verse_23_3',
+      selectedSegmentChecksum: 12345
+    });
+
+    expect(opsUnsets.length).toEqual(2);
+    expect(opsUnsets[0]).toContain('puc.selectedSegment');
+    expect(opsUnsets[1]).toContain('puc.selectedSegmentChecksum');
+  }));
+
+  /** Navigates to Mark 23 while the user config holds the given selection. */
+  function navigateToChapterWithUserConfig(data: Partial<SFProjectUserConfig>): {
+    opsSets: { path: string; value: any }[];
+    opsUnsets: string[];
+  } {
     const userConfigDoc = mock(SFProjectUserConfigDoc);
     const opsSets: { path: string; value: any }[] = [];
+    const opsUnsets: string[] = [];
+    when(userConfigDoc.data).thenReturn(data as SFProjectUserConfig);
     when(userConfigDoc.submitJson0Op(anything())).thenCall((fn: (op: Json0OpBuilder<SFProjectUserConfig>) => void) => {
       fn({
         set: (path: any, value: any) => {
           opsSets.push({ path: path.toString(), value });
+        },
+        unset: (path: any) => {
+          opsUnsets.push(path.toString());
         }
-      } as Json0OpBuilder<SFProjectUserConfig>);
+      } as unknown as Json0OpBuilder<SFProjectUserConfig>);
     });
 
     service['projectUserConfigDoc$'].next(instance(userConfigDoc));
@@ -161,12 +206,6 @@ describe('ResumeTranslateService', () => {
     routerEvents$.next(new NavigationEnd(-1, '', '')); // Trigger route change
 
     verify(userConfigDoc.submitJson0Op(anything())).once();
-    expect(opsSets.length).toEqual(3);
-    expect(opsSets[0].path).toContain('puc.selectedTask');
-    expect(opsSets[0].value).toEqual('translate');
-    expect(opsSets[1].path).toContain('puc.selectedBookNum');
-    expect(opsSets[1].value).toEqual(41);
-    expect(opsSets[2].path).toContain('puc.selectedChapterNum');
-    expect(opsSets[2].value).toEqual(23);
-  }));
+    return { opsSets, opsUnsets };
+  }
 });
