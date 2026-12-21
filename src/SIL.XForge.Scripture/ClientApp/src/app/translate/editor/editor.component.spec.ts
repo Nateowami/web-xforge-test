@@ -4095,12 +4095,13 @@ describe('EditorComponent', () => {
         when(mockedDraftGenerationService.getLastCompletedBuild(anything())).thenReturn(
           of({ additionalInfo: { dateFinished: latestDraft } } as BuildDto)
         );
-        when(mockedDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), anything())).thenReturn(
+        when(mockedDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), 1)).thenReturn(
           of([
             { source: 'Draft', timestamp: latestDraft },
             { source: 'Draft', timestamp: olderDraft }
           ])
         );
+        when(mockedDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), 2)).thenReturn(of([]));
         when(
           mockedDraftGenerationService.getGeneratedDraftBookDeltaOperations(
             anything(),
@@ -4128,6 +4129,13 @@ describe('EditorComponent', () => {
         draftComponent.onSelectionChanged({ value: { source: 'Draft', timestamp: latestDraft } } as MatSelectChange);
         env.wait();
         expect(draftTab?.tooltip).toBe(`Draft - ${editorHistoryService.formatTimestamp(latestDraft, true)}`);
+
+        // The draft tab stays open on a chapter without drafts, so its tooltip must not keep the previous chapter's date
+        env.routeWithParams({ projectId: 'project01', bookId: 'LUK', chapter: '2' });
+        env.wait();
+        env.wait();
+        expect(env.component.tabState.getFirstTabOfTypeIndex('draft')).toBeDefined();
+        expect(draftTab?.tooltip).toBe('Draft');
 
         env.dispose();
       }));
