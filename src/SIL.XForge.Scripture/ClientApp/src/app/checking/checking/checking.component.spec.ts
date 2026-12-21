@@ -282,15 +282,21 @@ describe('CheckingComponent', () => {
         op.set<number>(puc => puc.selectedChapterNum!, 1);
       });
 
+      // Leave only the JHN 2 question, so that skipping the MAT question is distinguishable from falling back to the
+      // first chapter of the first remaining book (JHN 1)
+      for (let questionNumber = 1; questionNumber <= 14; questionNumber++) {
+        env.getQuestionDoc(`q${questionNumber}Id`).submitJson0Op(op => op.set(q => q.isArchived, true));
+      }
+
       // Remove MAT but leave its question active, as sync archives a deleted book's questions after removing the book.
-      // The MAT question sorts before the JHN questions, so it must be skipped.
+      // The MAT question sorts before the JHN question, so it must be skipped.
       env.component.projectDoc!.submitJson0Op(op => op.remove(p => p.texts, 1), false);
       tick();
       expect(env.component.books).toEqual([43]);
       expect(env.getQuestionDoc('q16Id').data!.isArchived).toBe(false);
       expect(env.router.url).toEqual('/projects/project01/checking/MAT?scope=chapter');
       env.setBookRoute('MAT');
-      expect(env.router.url).toEqual('/projects/project01/checking/JHN/1?scope=chapter');
+      expect(env.router.url).toEqual('/projects/project01/checking/JHN/2?scope=chapter');
     }));
 
     describe('Prev/Next question buttons', () => {
