@@ -54,9 +54,10 @@ export interface QuestionDialogSaveRequest {
 
 export interface QuestionDialogComponentData extends QuestionDialogData {
   /**
-   * Saves the question. The dialog stays open, showing that it is saving, until this resolves. It closes with the saved
-   * question. If this resolves to 'close', the question can't be saved (the user may no longer edit questions), and the
-   * dialog closes without saving. If it resolves to undefined, the dialog stays open so the user can try again or cancel.
+   * Saves the question. The dialog stays open until this resolves. What it does next depends on the result:
+   * - the saved question: the dialog closes with it.
+   * - 'close': the user isn't permitted to save questions, so the dialog closes without saving.
+   * - undefined: saving failed, so the dialog stays open and the user can try again or cancel.
    */
   saveQuestion: (request: QuestionDialogSaveRequest) => Promise<QuestionDoc | 'close' | undefined>;
 }
@@ -103,8 +104,8 @@ export class QuestionDialogComponent implements OnInit {
   );
   _selection?: VerseRef;
   /**
-   * While saving, the inputs are made read-only rather than disabling the form controls. A disabled control is not
-   * valid, which would unload the scripture text and clear the selected verses.
+   * Whether the question is being saved. Meanwhile, the inputs are read-only rather than their form controls being
+   * disabled, because a disabled control is not valid, which would unload the scripture text and clear the selection.
    */
   isSaving: boolean = false;
 

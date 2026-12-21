@@ -163,7 +163,6 @@ describe('QuestionDialogService', () => {
     // Resolving to undefined keeps the dialog open
     expect(await env.save(result)).toBeUndefined();
     expect(questionDoc.data!.text).toBe('question to be edited');
-    // The user then cancels the dialog
     env.closeDialog('close');
     expect(await questionDialogPromise).toBe(questionDoc);
   });
