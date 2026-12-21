@@ -97,6 +97,9 @@ public class ParatextSyncRunner : IParatextSyncRunner
     private Dictionary<string, string> _userIdsToDisplayNames;
     private IReadOnlyList<ParatextProjectUser> _paratextUsers = [];
 
+    /// <summary>Whether this sync added the checking note tag, so that it was not in Paratext before.</summary>
+    private bool _checkingNoteTagAdded;
+
     public ParatextSyncRunner(
         IRepository<UserSecret> userSecrets,
         IUserService userService,
@@ -271,6 +274,22 @@ public class ParatextSyncRunner : IParatextSyncRunner
                     _syncMetrics
                 );
                 Log($"RunAsync: ParatextData SendReceive finished without throwing.");
+
+                if (
+                    !token.IsCancellationRequested
+                    && await RestoreCheckingNoteTagAsync(targetParatextId, questionDocsByBook)
+                )
+                {
+                    Log($"RunAsync: Going to do ParatextData SendReceive again to share the restored note tag.");
+                    paratextProject = await _paratextService.SendReceiveAsync(
+                        _userSecret,
+                        targetParatextId,
+                        progress,
+                        token,
+                        _syncMetrics
+                    );
+                    Log($"RunAsync: Second ParatextData SendReceive finished without throwing.");
+                }
             }
             finally
             {
@@ -1715,15 +1734,15 @@ public class ParatextSyncRunner : IParatextSyncRunner
     /// Finds or creates the checking note tag in Paratext, if there are answers to export.
     /// </summary>
     /// <remarks>
-    /// This runs on every sync, not just the first, because the tag can be lost after it is created. If a Paratext user
-    /// adds a tag with the same ID before the send/receive that first sends SF's tag, the Paratext tag replaces it.
-    /// The next sync then finds no checking tag, creates it again, and stores its new ID.
+    /// This runs on every sync, not just the first, because the stored ID may be out of date. In projects synced before
+    /// <see cref="RestoreCheckingNoteTagAsync"/> existed, it can be the ID of a Paratext tag that replaced SF's tag.
     /// </remarks>
     private async Task UpdateCheckingNoteTag(
         string targetParatextId,
         IReadOnlyCollection<IDocument<Question>> questionDocs
     )
     {
+        _checkingNoteTagAdded = false;
         string answerExportMethod = _projectDoc.Data.CheckingConfig.AnswerExportMethod;
         if (!CheckingEnabled || answerExportMethod == CheckingAnswerExport.None)
             return;
@@ -1739,17 +1758,75 @@ public class ParatextSyncRunner : IParatextSyncRunner
         if (!hasExportableAnswers)
             return;
 
+        _checkingNoteTagAdded =
+            _paratextService.FindCommentTagId(_userSecret, targetParatextId, CheckingNoteTag) == null;
         int noteTagId = _paratextService.UpdateCommentTag(_userSecret, targetParatextId, CheckingNoteTag);
         if (noteTagId != _projectDoc.Data.CheckingConfig.NoteTagId)
             await _projectDoc.SubmitJson0OpAsync(op => op.Set(p => p.CheckingConfig.NoteTagId, noteTagId));
     }
 
     /// <summary>
-    /// Corrects the stored checking note tag ID, if a Paratext tag replaced the checking note tag during send/receive.
+    /// Adds the checking note tag again and re-tags the exported answers, if send/receive replaced the tag that this
+    /// sync added.
+    /// </summary>
+    /// <returns><c>true</c> if there are changes that need another send/receive; otherwise, <c>false</c>.</returns>
+    /// <remarks>
+    /// A new tag gets the next free ID in the local repository. If a Paratext user has added a tag since the last sync,
+    /// it has the same ID, and the merge keeps the Paratext tag. The merge also keeps the highest last used ID, so a tag
+    /// added after it gets an ID that is not in use.
+    /// </remarks>
+    private async Task<bool> RestoreCheckingNoteTagAsync(
+        string targetParatextId,
+        IReadOnlyDictionary<int, IReadOnlyList<IDocument<Question>>> questionDocsByBook
+    )
+    {
+        // A tag that was already shared can have been renamed in Paratext, so a different name does not mean it was lost
+        if (!_checkingNoteTagAdded)
+            return false;
+
+        // This also clears the cached tags, which are from before the send/receive
+        ParatextSettings? settings = _paratextService.GetParatextSettings(_userSecret, targetParatextId);
+        if (settings == null)
+            return false;
+
+        // Compare names, because FindCommentTagId would also accept a Paratext tag that only has the same icon
+        List<NoteTag> checkingNoteTags =
+        [
+            .. settings.NoteTags.Where(t =>
+                string.Equals(t.Name, NoteTag.checkingTagName, StringComparison.OrdinalIgnoreCase)
+            ),
+        ];
+        int? oldNoteTagId = _projectDoc.Data.CheckingConfig.NoteTagId;
+        if (checkingNoteTags.Any(t => t.TagId == oldNoteTagId))
+            return false;
+
+        int noteTagId =
+            checkingNoteTags.FirstOrDefault()?.TagId
+            ?? _paratextService.AddCommentTag(_userSecret, targetParatextId, CheckingNoteTag);
+        Log($"A Paratext note tag replaced checking note tag {oldNoteTagId}. Using note tag {noteTagId} instead.");
+        await _projectDoc.SubmitJson0OpAsync(op => op.Set(p => p.CheckingConfig.NoteTagId, noteTagId));
+
+        foreach (TextInfo text in _projectDoc.Data.Texts)
+        {
+            if (
+                questionDocsByBook.TryGetValue(text.BookNum, out IReadOnlyList<IDocument<Question>>? questionDocs)
+                && questionDocs.Count > 0
+            )
+            {
+                await UpdateParatextNotesAsync(text, questionDocs);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Corrects the stored checking note tag ID, if it is not the ID of the checking note tag after send/receive.
     /// </summary>
     /// <remarks>
-    /// If the project no longer has a checking note tag, the ID is unset. <see cref="UpdateCheckingNoteTag"/> creates the
-    /// tag again on the next sync with answers to export.
+    /// <see cref="RestoreCheckingNoteTagAsync"/> has already handled a tag that was lost when this sync added it. If the
+    /// project still has no checking note tag, the ID is unset. <see cref="UpdateCheckingNoteTag"/> creates the tag again on
+    /// the next sync with answers to export.
     /// </remarks>
     private void CorrectCheckingNoteTagId(Json0OpBuilder<SFProject> op)
     {
