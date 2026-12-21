@@ -359,7 +359,7 @@
       }
 
       @if (importError != null && importError.length > 0) {
-        <app-notice type="error">{{ importError }}</app-notice>
+        <app-notice type="error" data-test-id="import-error">{{ importError }}</app-notice>
         <div class="button-strip">
           <button
             matButton="outlined"
