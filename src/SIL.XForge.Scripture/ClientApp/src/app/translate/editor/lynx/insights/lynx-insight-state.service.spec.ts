@@ -287,7 +287,7 @@ describe('LynxInsightStateService', () => {
       changeChapterOnNextNavigation(router);
       service.updateDisplayState({ activeInsightIds: ['test-2'], promptActive: true });
 
-      void router.navigate([], { state: service.getInsightLinkState('test-3') });
+      void router.navigate([], { state: service.getInsightLinkState(testInsights[2]) });
       tick();
       // The overlay anchors to the rendered insight, so nothing is shown before then
       expect(getDisplayState()).toEqual(clearedState);
@@ -306,10 +306,26 @@ describe('LynxInsightStateService', () => {
       expect(getDisplayState()).toEqual(clearedState);
     }));
 
+    it('should show the linked insight when its chapter becomes active after the navigation', fakeAsync(() => {
+      const router: Router = TestBed.inject(Router);
+      void router.navigate([], { state: service.getInsightLinkState(testInsights[2]) });
+      tick();
+
+      // The editor may render the insights of the chapter the link was followed from first
+      service.showLinkedInsight([testInsights[0]]);
+      expect(getDisplayState()).toEqual(clearedState);
+
+      // ActivatedBookChapterService may emit the chapter late, e.g. once the project doc has loaded
+      activatedBookChapter.next({ bookId: 'MAT', chapter: 2 });
+      service.showLinkedInsight([testInsights[2]]);
+      expect(getDisplayState()?.activeInsightIds).toEqual(['test-3']);
+    }));
+
     it('should not show a linked insight that is not among the chapter insights', fakeAsync(() => {
       const router: Router = TestBed.inject(Router);
       changeChapterOnNextNavigation(router);
-      void router.navigate([], { state: service.getInsightLinkState('removed-insight') });
+      const removedInsight: LynxInsight = createMockInsight('info', 'removed-insight', 40, 2);
+      void router.navigate([], { state: service.getInsightLinkState(removedInsight) });
       tick();
 
       service.showLinkedInsight([testInsights[2]]);
@@ -317,13 +333,14 @@ describe('LynxInsightStateService', () => {
       expect(getDisplayState()).toEqual(clearedState);
     }));
 
-    it('should forget a linked insight when the chapter changes again before it is shown', fakeAsync(() => {
+    it('should forget a linked insight when another navigation starts before it is shown', fakeAsync(() => {
       const router: Router = TestBed.inject(Router);
-      changeChapterOnNextNavigation(router);
-      void router.navigate([], { state: service.getInsightLinkState('test-3') });
+      void router.navigate([], { state: service.getInsightLinkState(testInsights[2]) });
+      tick();
+      void router.navigateByUrl('/?chapter=3');
       tick();
 
-      activatedBookChapter.next({ bookId: 'MAT', chapter: 3 });
+      activatedBookChapter.next({ bookId: 'MAT', chapter: 2 });
       service.showLinkedInsight([testInsights[2]]);
 
       expect(getDisplayState()).toEqual(clearedState);
@@ -334,7 +351,7 @@ describe('LynxInsightStateService', () => {
       // The app does this on bootstrap, so that the router follows the browser's back and forward
       router.setUpLocationChangeListener();
       changeChapterOnNextNavigation(router);
-      void router.navigate([], { state: service.getInsightLinkState('test-3') });
+      void router.navigate([], { state: service.getInsightLinkState(testInsights[2]) });
       tick();
       service.showLinkedInsight([testInsights[2]]);
       changeChapterOnNextNavigation(router, 3);
