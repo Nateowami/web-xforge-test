@@ -18,7 +18,7 @@ import { TestRealtimeService } from 'xforge-common/test-realtime.service';
 import { configureTestingModule, getTestTranslocoModule } from 'xforge-common/test-utils';
 import { SFProjectProfileDoc } from '../../../../core/models/sf-project-profile-doc';
 import { SF_TYPE_REGISTRY } from '../../../../core/models/sf-type-registry';
-import { ParatextService } from '../../../../core/paratext.service';
+import { ParatextService, Revision } from '../../../../core/paratext.service';
 import { ProjectNotificationService } from '../../../../core/project-notification.service';
 import { SFProjectService } from '../../../../core/sf-project.service';
 import { TextDocService } from '../../../../core/text-doc.service';
@@ -175,6 +175,27 @@ describe('HistoryChooserComponent', () => {
     env.component.ngOnChanges({ chapter: { currentValue: 2 } as SimpleChange });
     env.wait();
     expect(env.component.selectedRevision?.timestamp).toBe('latest');
+  }));
+
+  it('should not select the remembered revision in a chapter loaded while the first load is pending', fakeAsync(() => {
+    const env = new TestEnvironment();
+    let resolveChapter1: (revisions: Revision[]) => void = () => {};
+    when(mockedParatextService.getRevisions('project01', 'MAT', 1)).thenReturn(
+      new Promise<Revision[]>(resolve => (resolveChapter1 = resolve))
+    );
+    env.setRevisions(['latest', 'older'], 2);
+    env.component.revisionState = { revisionTimestamp: 'older' };
+    env.triggerNgOnChanges();
+    env.wait();
+
+    // The chapter changes before chapter 1's revisions arrive
+    env.component.chapter = 2;
+    env.component.ngOnChanges({ chapter: { currentValue: 2 } as SimpleChange });
+    env.wait();
+    expect(env.component.selectedRevision?.timestamp).toBe('latest');
+
+    resolveChapter1([]);
+    env.wait();
   }));
 
   it('should remember the revision the user selects', fakeAsync(() => {
