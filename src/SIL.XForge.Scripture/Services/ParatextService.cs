@@ -1588,6 +1588,19 @@ public class ParatextService : DisposableBase, IParatextService
         return tagId == CommentTag.toDoTagId ? null : tagId;
     }
 
+    /// <summary>
+    /// Adds a new comment tag, even if Paratext would match the tag to an existing one that has the same icon.
+    /// </summary>
+    /// <returns> The id of the tag that was added. </returns>
+    public int AddCommentTag(UserSecret userSecret, string paratextId, NoteTag noteTag)
+    {
+        CommentTags commentTags = GetCommentTags(userSecret, paratextId);
+        var newCommentTag = new CommentTag(noteTag.Name, noteTag.Icon);
+        // This sets the id of the new tag
+        commentTags.AddOrUpdate(newCommentTag);
+        return newCommentTag.Id;
+    }
+
     /// <summary> Adds the comment tag to the list of comment tags if that tag does not already exist. </summary>
     /// <returns> The id of the tag that was added. </returns>
     public int UpdateCommentTag(UserSecret userSecret, string paratextId, NoteTag noteTag)
@@ -1598,13 +1611,7 @@ public class ParatextService : DisposableBase, IParatextService
             throw new ArgumentException("Cannot update an existing comment tag via Scripture Forge");
         }
         // Check that the tag does not already exist
-        int? existingTagId = FindCommentTagId(userSecret, paratextId, noteTag);
-        if (existingTagId != null)
-            return existingTagId.Value;
-        CommentTags commentTags = GetCommentTags(userSecret, paratextId);
-        var newCommentTag = new CommentTag(noteTag.Name, noteTag.Icon);
-        commentTags.AddOrUpdate(newCommentTag);
-        return commentTags.FindMatchingTag(newCommentTag);
+        return FindCommentTagId(userSecret, paratextId, noteTag) ?? AddCommentTag(userSecret, paratextId, noteTag);
     }
 
     /// <summary>
