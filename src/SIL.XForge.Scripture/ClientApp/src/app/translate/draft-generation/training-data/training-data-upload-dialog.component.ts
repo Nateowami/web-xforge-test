@@ -99,7 +99,7 @@ export class TrainingDataUploadDialogComponent implements AfterViewInit {
   }
 
   ngAfterViewInit(): void {
-    // Prevent the default drop handling, as the browser will open the file if the file input is disabled
+    // Without preventDefault, the browser may open a file that is dropped while the file input is disabled
     this.dropzone?.nativeElement.addEventListener('dragover', (e: DragEvent) => {
       e.preventDefault();
       this.dropzone?.nativeElement.classList.add('dragover');
@@ -118,7 +118,7 @@ export class TrainingDataUploadDialogComponent implements AfterViewInit {
   }
 
   async save(): Promise<void> {
-    // We cannot save a file if it has not been uploaded, or save it twice
+    // Do nothing if no file has been selected, or if a save is already in progress
     if (!this.hasBeenUploaded || this.isUploading) {
       return;
     }
