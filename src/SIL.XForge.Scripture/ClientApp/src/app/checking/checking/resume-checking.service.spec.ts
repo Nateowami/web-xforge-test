@@ -188,12 +188,17 @@ describe('ResumeCheckingService', () => {
       } as Json0OpBuilder<SFProjectUserConfig>);
     });
 
+    when(userConfigDoc.id).thenReturn('project01:user01');
     service['projectUserConfigDoc$'].next(instance(userConfigDoc));
 
     when(mockRouter.url).thenReturn('/projects/project01/checking');
     when(mockRouter.routerState).thenReturn({
       snapshot: {
-        root: { firstChild: { params: { bookId: 'MRK', chapter: '23' } as Params } as ActivatedRouteSnapshot }
+        root: {
+          firstChild: {
+            params: { projectId: 'project01', bookId: 'MRK', chapter: '23' } as Params
+          } as ActivatedRouteSnapshot
+        }
       }
     } as any);
     routerEvents$.next(new NavigationEnd(-1, '', '')); // Trigger route change
