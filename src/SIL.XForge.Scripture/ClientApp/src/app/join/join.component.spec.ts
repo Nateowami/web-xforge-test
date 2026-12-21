@@ -72,6 +72,7 @@ describe('JoinComponent', () => {
 
     verify(mockedSFProjectService.onlineJoinWithShareKey(anything())).once();
     verify(mockedDialogService.message(anything())).never();
+    verify(mockedDialogService.openMessage(anything())).never();
     verify(mockedRouter.navigateByUrl('/projects/project01', anything())).once();
     verify(mockedRouter.navigateByUrl('/projects', anything())).never();
     expect().nothing();
@@ -135,6 +136,7 @@ describe('JoinComponent', () => {
     tick();
 
     verify(mockedDialogService.message('join.please_connect_to_use_link')).never();
+    verify(mockedDialogService.openMessage(anything())).never();
     verify(mockedDialogService.message('join.project_link_is_invalid')).once();
     verify(mockedRouter.navigateByUrl('/projects', anything())).once();
     expect().nothing();
@@ -154,6 +156,7 @@ describe('JoinComponent', () => {
     tick();
 
     verify(mockedDialogService.message('join.please_connect_to_use_link')).never();
+    verify(mockedDialogService.openMessage(anything())).never();
     verify(mockedDialogService.message('join.project_link_is_invalid')).once();
     expect().nothing();
   }));
