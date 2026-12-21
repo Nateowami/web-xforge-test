@@ -37,7 +37,8 @@ import {
   DraftApplyJobStatus,
   DraftApplyState,
   DraftApplyStatus,
-  DraftImportWizardComponent
+  DraftImportWizardComponent,
+  DRAFT_APPLY_STATUS_POLL_INTERVAL_MS
 } from './draft-import-wizard.component';
 
 const mockMatDialogRef = mock(MatDialogRef<DraftImportWizardComponent, boolean>);
@@ -249,26 +250,48 @@ describe('DraftImportWizardComponent', () => {
     verify(mockMatDialogRef.close(true)).once();
   }));
 
-  it('does not wait for import progress when SignalR cannot connect', fakeAsync(() => {
+  it('asks the server how the import is going when SignalR cannot connect', fakeAsync(() => {
     configureDraft('GEN30-32', false);
 
     const env = new TestEnvironment();
     // No SignalR notifications will arrive for the import
     when(mockDraftNotificationService.whenListening(anything())).thenResolve(false);
+    when(
+      mockProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
+    ).thenResolve('job01');
+    when(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).thenResolve({
+      finished: false,
+      applied: [],
+      failures: []
+    });
     env.wait();
 
     env.selectProject('paratext04');
     env.clickNextButton(1);
-
     verify(
       mockProjectService.onlineApplyPreTranslationToProject('project01', 'GEN30-32', anything(), anything())
     ).once();
-    expect(env.component.isImporting).toBe(false);
-    expect(env.component.importComplete).toBe(false);
-    expect(env.fixture.nativeElement.querySelector('[data-test-id="import-without-progress"]')).not.toBeNull();
+    expect(env.component.isImporting).toBe(true);
 
-    env.clickNextButton(6, 'done');
-    verify(mockMatDialogRef.close(false)).once();
+    tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
+    verify(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).once();
+    expect(env.component.isImporting).toBe(true);
+
+    when(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).thenResolve({
+      finished: true,
+      state: { bookNum: 0, chapterNum: 0, totalChapters: 0, status: DraftApplyStatus.Successful },
+      applied: ['GEN 30', 'GEN 31', 'GEN 32'],
+      failures: []
+    });
+    tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
+    env.wait();
+    verify(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).twice();
+    expect(env.component.isImporting).toBe(false);
+    expect(env.component.importComplete).toBe(true);
+
+    // Polling stops once the import has finished
+    tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
+    verify(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).twice();
   }));
 
   it('scopes the overwrite confirmation to the drafted chapters', fakeAsync(() => {
