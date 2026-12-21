@@ -543,7 +543,6 @@ describe('NoteDialogComponent', () => {
     env.enterNoteContent('a reply to a note that is being deleted');
     env.simulateRemoteChange('dataid01', op => op.set(nt => nt.notes[0].deleted, true));
     expect(env.dialogResult).toEqual({ deleted: true });
-    // The reply is discarded, so the user is told why the dialog closed
     verify(mockedDialogService.message('note_dialog.note_deleted_by_another_user')).once();
   }));
 
@@ -580,7 +579,6 @@ describe('NoteDialogComponent', () => {
     env.clickEditNote();
     env.enterNoteContent('an edit to a note that is being deleted');
     env.simulateRemoteChange('dataid01', op => op.set(nt => nt.notes[4].deleted, true));
-    // Saving would have written the edit onto the deleted note
     expect(env.dialogResult).toEqual({ deleted: true });
     verify(mockedDialogService.message('note_dialog.comment_deleted_by_another_user')).once();
   }));
@@ -592,7 +590,7 @@ describe('NoteDialogComponent', () => {
     env.enterNoteContent('an edit to a note that is no longer the last one');
     const reply: Note = { ...noteThread.notes[4], dataId: 'note06', content: 'reply', ownerRef: 'user02' };
     env.simulateRemoteChange('dataid01', op => op.add(nt => nt.notes, reply));
-    // Only the last note can be edited
+    // Closing without a result means the edit is not saved
     expect(env.dialogResult).toBeUndefined();
     expect(env.dialogClosed).toBe(true);
     verify(mockedDialogService.message('note_dialog.reply_added_while_editing')).once();
