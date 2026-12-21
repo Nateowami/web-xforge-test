@@ -4,7 +4,7 @@ import { ComponentFixture, discardPeriodicTasks, fakeAsync, flush, TestBed, tick
 import { MatDialogRef } from '@angular/material/dialog';
 import { MatExpansionPanel } from '@angular/material/expansion';
 import { By } from '@angular/platform-browser';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Params } from '@angular/router';
 import { ngfModule } from 'angular-file';
 import { saveAs } from 'file-saver';
 import { Operation } from 'realtime-server/lib/esm/common/models/project-rights';
@@ -27,7 +27,7 @@ import {
 import { createTestProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config-test-data';
 import { TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { VerseRefData } from 'realtime-server/lib/esm/scriptureforge/models/verse-ref-data';
-import { defer, of } from 'rxjs';
+import { BehaviorSubject, defer, of } from 'rxjs';
 import { anything, deepEqual, instance, mock, resetCalls, verify, when } from 'ts-mockito';
 import { ActivatedProjectUserConfigService } from 'xforge-common/activated-project-user-config.service';
 import { AuthService } from 'xforge-common/auth.service';
@@ -746,16 +746,41 @@ describe('CheckingOverviewComponent', () => {
       when(mockedDialogService.openMatDialog(UserFeedbackDialogComponent, anything())).thenReturn({
         afterClosed: () => of(feedback)
       } as MatDialogRef<UserFeedbackDialogComponent, UserFeedbackDialogResult>);
-      when(mockedProjectService.onlineAddUserFeedback(anything(), anything())).thenResolve();
+      // The backend records the submission with its own clock, which may be behind the user's
+      const serverDate: string = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+      when(mockedProjectService.onlineAddUserFeedback(anything(), anything())).thenCall(async () => {
+        await env.adminProjectUserConfigDoc.submitJson0Op(
+          op => op.set(puc => puc.checkingFeedbackSubmissionDate, serverDate),
+          false
+        );
+      });
       env.waitForQuestions();
+      expect(env.feedbackNotice).not.toBeNull();
 
       env.clickElement(env.feedbackNoticeSendFeedbackLink);
 
       verify(
         mockedProjectService.onlineAddUserFeedback(feedback.sfProjectId, deepEqual(feedback.feedbackParams))
       ).once();
-      expect(env.adminProjectUserConfigDoc.data?.checkingFeedbackSubmissionDate).toBeDefined();
       expect(env.feedbackNotice).toBeNull();
+    }));
+
+    it('hides the notice while another project loads', fakeAsync(() => {
+      const env = new TestEnvironment();
+      const params$ = new BehaviorSubject<Params>({ projectId: 'project01' });
+      when(mockedActivatedRoute.params).thenReturn(params$);
+      when(mockedProjectService.onlineShouldShowCheckingFeedbackNotice('project01')).thenResolve(true);
+      env.waitForQuestions();
+      expect(env.feedbackNotice).not.toBeNull();
+
+      // The other project never finishes loading
+      when(mockedProjectService.getProfile('project02')).thenReturn(new Promise<SFProjectProfileDoc>(() => {}));
+      params$.next({ projectId: 'project02' });
+      env.fixture.detectChanges();
+      tick();
+
+      expect(env.feedbackNotice).toBeNull();
+      discardPeriodicTasks();
     }));
 
     it('still shows the notice if the user dismissed it before the backend allowed it again', fakeAsync(() => {
