@@ -80,8 +80,8 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
       const projectUserConfig = projectUserConfigDoc.data;
       const project = projectDoc.data;
 
-      // Offline, these docs only load once the app is back online. By then the user may have moved on to another page
-      // of the project, which a late redirect to the default task would yank them away from.
+      // The docs can be slow to load (when offline, not until the app is back online). If the user has left this page
+      // in the meantime, don't redirect them away from the page they went to.
       if (this.destroyRef.destroyed || project == null || projectUserConfig == null) {
         return;
       }
