@@ -50,9 +50,8 @@ export class QuestionDialogService {
   }
 
   /**
-   * Saves the question, uploading any audio first. Called by the dialog, which stays open until this finishes. Returns
-   * 'close' if the user may not create and edit questions, since trying again can't help. Returns undefined, leaving
-   * the dialog open, if the audio could not be uploaded.
+   * Creates or updates the question, including its audio. See QuestionDialogComponentData.saveQuestion for what the
+   * return value means to the dialog.
    */
   private async saveQuestion(
     config: QuestionDialogData,
@@ -76,7 +75,7 @@ export class QuestionDialogService {
         request.audio.fileName
       );
       if (urlResult == null) {
-        // The audio could not be uploaded or stored. FileService tells the user why, and the dialog stays open.
+        // The audio could not be uploaded or stored. FileService has already told the user why.
         return undefined;
       }
       audioUrl = urlResult;
