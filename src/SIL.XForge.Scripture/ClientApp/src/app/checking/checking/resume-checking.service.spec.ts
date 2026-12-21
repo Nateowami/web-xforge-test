@@ -204,13 +204,15 @@ describe('ResumeCheckingService', () => {
     routerEvents$.next(new NavigationEnd(-1, '', '')); // Trigger route change
 
     verify(userConfigDoc.submitJson0Op(anything())).once();
-    expect(opsSets.length).toEqual(3);
+    expect(opsSets.length).toEqual(4);
     expect(opsSets[0].path).toContain('puc.selectedTask');
     expect(opsSets[0].value).toEqual('checking');
     expect(opsSets[1].path).toContain('puc.selectedBookNum');
     expect(opsSets[1].value).toEqual(41);
     expect(opsSets[2].path).toContain('puc.selectedChapterNum');
     expect(opsSets[2].value).toEqual(23);
+    expect(opsSets[3].path).toContain('puc.selectedSegment');
+    expect(opsSets[3].value).toEqual('');
   }));
 
   it('should not query every question in the project', fakeAsync(async () => {
