@@ -927,6 +927,7 @@ public partial class MachineApiService(
         await EnsureProjectPermissionAsync(curUserId, sfProjectId, isServalAdmin: false, cancellationToken);
 
         // If we have pre-translation job information
+        bool draftQueuedInSF = false;
         if (
             (await projectSecrets.TryGetAsync(sfProjectId, cancellationToken)).TryResult(
                 out SFProjectSecret? projectSecret
@@ -937,6 +938,8 @@ public partial class MachineApiService(
             )
         )
         {
+            draftQueuedInSF = true;
+
             // Associate this cancellation with the queued draft generation request. This is done before cancelling, so
             // that the event metric records the request even when Serval has no build to cancel and an exception is thrown.
             Activity.Current?.SetTag(
@@ -980,10 +983,20 @@ public partial class MachineApiService(
         try
         {
             // Cancel the build on Serval
-            TranslationBuild translationBuild = await translationEnginesClient.CancelBuildAsync(
-                translationEngineId,
-                cancellationToken
-            );
+            TranslationBuild translationBuild;
+            try
+            {
+                translationBuild = await translationEnginesClient.CancelBuildAsync(
+                    translationEngineId,
+                    cancellationToken
+                );
+            }
+            catch (Exception) when (!draftQueuedInSF)
+            {
+                // Serval did not say which build this was for, so work it out from the event metrics
+                await TagUnfinishedDraftGenerationRequestAsync(sfProjectId);
+                throw;
+            }
 
             string buildId = translationBuild.Id;
             string? draftGenerationRequestId = await GetDraftGenerationRequestIdForBuildAsync(sfProjectId, buildId);
@@ -1937,7 +1950,12 @@ public partial class MachineApiService(
                         requestId
                     );
 
-                    bool cancelledBeforeServal = sfUserCancelled != null && !hasBuildProject;
+                    // A job that is cancelled while it is preparing the build still records a BuildProjectAsync event,
+                    // but only a build that was started on Serval has a result (the Serval build id).
+                    bool startedOnServal = groupEvents.Any(e =>
+                        e.EventType == nameof(MachineProjectService.BuildProjectAsync) && e.Result is not null
+                    );
+                    bool cancelledBeforeServal = sfUserCancelled != null && !startedOnServal;
                     DraftGenerationBuildStatus status =
                         cancelledBeforeServal ? DraftGenerationBuildStatus.Canceled
                         : hasBuildProject ? DraftGenerationBuildStatus.SubmittedToServal
@@ -4436,6 +4454,49 @@ public partial class MachineApiService(
         );
         EventMetric? buildEvent = buildProjectEvents.Results.FirstOrDefault(e => e.Result?.ToString() == servalBuildId);
         return buildEvent != null ? GetRequestIdFromEvent(buildEvent) : null;
+    }
+
+    /// <summary>
+    /// Tags the current activity with the draft generation request of the last build that was started on Serval,
+    /// unless SF has already recorded that build as finished.
+    /// </summary>
+    /// <remarks>
+    /// This is called while another exception is being handled, and the tag is only used for diagnostics,
+    /// so failures are logged rather than thrown.
+    /// </remarks>
+    private async Task TagUnfinishedDraftGenerationRequestAsync(string sfProjectId)
+    {
+        try
+        {
+            const int lookupTimeframeDays = 14;
+            QueryResults<EventMetric> eventMetrics = await eventMetricService.GetEventMetricsAsync(
+                projectId: sfProjectId,
+                scopes: [EventScope.Drafting],
+                eventTypes: [nameof(MachineProjectService.BuildProjectAsync), nameof(BuildCompletedAsync)],
+                fromDate: DateTime.UtcNow.AddDays(-lookupTimeframeDays)
+            );
+
+            // The results are ordered newest first. An event without a result did not start a build on Serval.
+            EventMetric? buildEvent = eventMetrics.Results.FirstOrDefault(e =>
+                e.EventType == nameof(MachineProjectService.BuildProjectAsync) && e.Result is not null
+            );
+            string? draftGenerationRequestId = buildEvent is not null ? GetRequestIdFromEvent(buildEvent) : null;
+            bool buildFinished = eventMetrics.Results.Any(e =>
+                e.EventType == nameof(BuildCompletedAsync) && GetRequestIdFromEvent(e) == draftGenerationRequestId
+            );
+            if (!string.IsNullOrEmpty(draftGenerationRequestId) && !buildFinished)
+            {
+                Activity.Current?.SetTag(MachineProjectService.DraftGenerationRequestIdKey, draftGenerationRequestId);
+            }
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(
+                e,
+                "The draft generation request could not be retrieved for project {projectId}.",
+                sfProjectId.Sanitize()
+            );
+        }
     }
 
     private async Task<string> GetTranslationIdAsync(string sfProjectId)
