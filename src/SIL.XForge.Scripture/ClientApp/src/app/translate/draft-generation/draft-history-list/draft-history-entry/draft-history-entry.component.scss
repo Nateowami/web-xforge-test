@@ -11,6 +11,7 @@ mat-panel-title {
 }
 
 mat-panel-description {
+  /* Override the zero flex-basis from Material, which would make the status wrap even when there is room for it */
   flex: 0 1 auto;
 }
 
