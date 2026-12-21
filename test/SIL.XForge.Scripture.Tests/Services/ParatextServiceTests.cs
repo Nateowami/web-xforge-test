@@ -4104,6 +4104,38 @@ public class ParatextServiceTests
     }
 
     [Test]
+    public void AddCommentTag_AddsTagWhenAnotherTagHasTheSameIcon()
+    {
+        var env = new TestEnvironment();
+        var associatedPtUser = new SFParatextUser(env.Username01);
+        string paratextId = env.SetupProject(env.Project01, associatedPtUser);
+        UserSecret userSecret = TestEnvironment.MakeUserSecret(env.User01, env.Username01, env.ParatextUserId01);
+        const int paratextTagId = 5;
+        env.SetupCommentTags(
+            env.ProjectScrText,
+            new NoteTag
+            {
+                TagId = paratextTagId,
+                Icon = NoteTag.checkingTagIcon,
+                Name = "Paratext tag",
+            }
+        );
+        var checkingTag = new NoteTag
+        {
+            TagId = NoteTag.notSetId,
+            Icon = NoteTag.checkingTagIcon,
+            Name = NoteTag.checkingTagName,
+        };
+        Assert.That(env.Service.FindCommentTagId(userSecret, paratextId, checkingTag), Is.EqualTo(paratextTagId));
+
+        int tagId = env.Service.AddCommentTag(userSecret, paratextId, checkingTag);
+
+        Assert.That(tagId, Is.EqualTo(env.TagCount + 1));
+        // Later syncs find the new tag, because a tag with the same name is matched before one with the same icon
+        Assert.That(env.Service.FindCommentTagId(userSecret, paratextId, checkingTag), Is.EqualTo(tagId));
+    }
+
+    [Test]
     public async Task SendReceiveAsync_BadArguments()
     {
         var env = new TestEnvironment();
