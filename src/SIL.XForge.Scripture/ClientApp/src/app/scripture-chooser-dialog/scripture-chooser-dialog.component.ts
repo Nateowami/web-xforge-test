@@ -6,7 +6,20 @@ import { MatIcon } from '@angular/material/icon';
 import { MatProgressBar } from '@angular/material/progress-bar';
 import { TranslocoModule } from '@ngneat/transloco';
 import { Canon, VerseRef } from '@sillsdev/scripture';
-import { catchError, from, map, Observable, of, startWith, Subject, switchMap, timeout } from 'rxjs';
+import {
+  catchError,
+  from,
+  map,
+  merge,
+  Observable,
+  of,
+  share,
+  startWith,
+  Subject,
+  switchMap,
+  takeUntil,
+  timer
+} from 'rxjs';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { I18nService } from 'xforge-common/i18n.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
@@ -69,8 +82,8 @@ export class ScriptureChooserDialogComponent implements OnInit {
   /** User's selection */
   selection: { book?: string; chapter?: string; verse?: string } = {};
 
-  /** How long to wait for the chapter text before offering every verse. Offline, a chapter that is not stored on the
-   *  device never loads. */
+  /** How long to wait for the chapter text before offering every verse while it keeps loading. Offline, a chapter that
+   *  is not stored on the device never loads. */
   private static readonly textLoadTimeoutMs: number = 1500;
 
   /** Chapter (and first verse) whose verses the verse or end verse pane offers. */
@@ -91,7 +104,10 @@ export class ScriptureChooserDialogComponent implements OnInit {
           const verses: number[] = this.versesOf(pane.bookId, pane.chapter, pane.startingWithVerse) ?? [];
           return this.verseNumbersInText$(pane.bookId, +pane.chapter).pipe(
             map(inText => ({
-              verses: inText == null ? verses : verses.filter(verse => inText.has(verse)),
+              // The end verse pane keeps its start verse, so a range can end where it starts even if a typed start
+              // verse has no verse marker
+              verses:
+                inText == null ? verses : verses.filter(verse => verse === pane.startingWithVerse || inText.has(verse)),
               loading: false
             })),
             // Offer no verses until the text has loaded, rather than offer verses that may be about to disappear
@@ -262,24 +278,31 @@ export class ScriptureChooserDialogComponent implements OnInit {
     return verses;
   }
 
-  /** Verse numbers that have a verse marker in the chapter text. Undefined if the text gives nothing to go by: no
-   *  project was given, the text did not load in time or failed to load, or it has no verse markers. */
+  /** Verse numbers that have a verse marker in the chapter text. Emits undefined if the text gives nothing to go by:
+   *  no project was given, it failed to load, or it has no verse markers. Also emits undefined if the text has not
+   *  loaded in time, followed by the verse numbers if it loads later. */
   private verseNumbersInText$(bookId: string, chapterNum: number): Observable<Set<number> | undefined> {
     if (this.data.projectId == null) {
       return of(undefined);
     }
     const textDocId = new TextDocId(this.data.projectId, Canon.bookIdToNumber(bookId), chapterNum);
-    return from(this.projectService.getText(textDocId)).pipe(
+    const inText$: Observable<Set<number> | undefined> = from(this.projectService.getText(textDocId)).pipe(
       map(textDoc => textDoc.getVerseNumbers()),
       map(verseNumbers => (verseNumbers.size > 0 ? verseNumbers : undefined)),
-      timeout({ first: ScriptureChooserDialogComponent.textLoadTimeoutMs, with: () => of(undefined) }),
       catchError(error => {
         this.errorReportingService.silentError(
           'Error while loading the chapter text to list its verses',
           ErrorReportingService.normalizeError(error)
         );
         return of(undefined);
-      })
+      }),
+      share()
     );
+    // Unlike a timeout, which would stop listening, a slow text still filters the verses once it arrives
+    const fallbackIfSlow$: Observable<undefined> = timer(ScriptureChooserDialogComponent.textLoadTimeoutMs).pipe(
+      map(() => undefined),
+      takeUntil(inText$)
+    );
+    return merge(fallbackIfSlow$, inText$);
   }
 }
