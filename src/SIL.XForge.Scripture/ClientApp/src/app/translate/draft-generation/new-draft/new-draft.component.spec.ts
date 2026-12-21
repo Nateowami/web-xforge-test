@@ -1,4 +1,4 @@
-import { DestroyRef, ErrorHandler } from '@angular/core';
+import { ErrorHandler } from '@angular/core';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Canon } from '@sillsdev/scripture';
@@ -13,6 +13,7 @@ import { DialogService } from 'xforge-common/dialog.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { createTestFeatureFlag, FeatureFlagService } from 'xforge-common/feature-flags/feature-flag.service';
 import { I18nService } from 'xforge-common/i18n.service';
+import { TestDestroyRef } from 'xforge-common/test-destroy-ref';
 import { provideTestOnlineStatus } from 'xforge-common/test-online-status-providers';
 import { TestOnlineStatusService } from 'xforge-common/test-online-status.service';
 import { UserService } from 'xforge-common/user.service';
@@ -1354,26 +1355,10 @@ function makeParatextProject(
   };
 }
 
-/** A DestroyRef that a test can destroy, to simulate the user leaving the wizard. */
-class FakeDestroyRef implements DestroyRef {
-  destroyed = false;
-  private readonly callbacks = new Set<() => void>();
-
-  onDestroy(callback: () => void): () => void {
-    this.callbacks.add(callback);
-    return () => this.callbacks.delete(callback);
-  }
-
-  destroy(): void {
-    this.destroyed = true;
-    for (const callback of this.callbacks) callback();
-  }
-}
-
 class TestEnvironment {
   component: NewDraftComponent;
   readonly onlineStatusService = TestBed.inject(TestOnlineStatusService);
-  readonly destroyRef = new FakeDestroyRef();
+  readonly destroyRef = new TestDestroyRef();
 
   /** Mutable sync-state profile docs (target + sources) the sync watcher subscribes to, keyed by project id. */
   private readonly syncDocs = new Map<string, { data: { sync: { queuedCount: number } }; changes$: Subject<void> }>();
