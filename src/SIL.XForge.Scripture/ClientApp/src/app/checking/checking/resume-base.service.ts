@@ -68,10 +68,11 @@ export abstract class ResumeBaseService {
       this.projectUserConfigDoc = await this.projectService.getUserConfig(projectId, this.userService.currentUserId);
       this.projectUserConfigDoc$.next(this.projectUserConfigDoc);
 
-      // On a page load or project change, the route is known before the config doc, so record it now. A route without a
-      // chapter is left alone, since the page is choosing its chapter from the location already in the config.
+      // On a page load or project change, the route is known before the config doc, so record it now. A Community
+      // Checking route without a chapter is left alone, since the page is choosing its chapter from the location
+      // already in the config.
       const params: Params | undefined = this.router.routerState.snapshot.root.firstChild?.params;
-      if (params?.['chapter'] != null) {
+      if (params != null && (params['chapter'] != null || this.router.url.includes('translate'))) {
         await this.recordLocation(params);
       }
     }
@@ -100,12 +101,20 @@ export abstract class ResumeBaseService {
         // Without a chapter in the route, the editor opens the last chapter viewed in the book
         chapterNum ??= configDoc.lastChapterNum(routeBookNum);
       }
+      const newChapterNum: number = chapterNum ?? 1;
+      const isNewLocation: boolean =
+        configDoc.data?.selectedBookNum !== routeBookNum || configDoc.data?.selectedChapterNum !== newChapterNum;
       await configDoc.submitJson0Op(op => {
         if (selectedTask != null) {
           op.set<string>(puc => puc.selectedTask!, selectedTask);
         }
         op.set(puc => puc.selectedBookNum!, routeBookNum);
-        op.set(puc => puc.selectedChapterNum!, chapterNum ?? 1);
+        op.set(puc => puc.selectedChapterNum!, newChapterNum);
+        if (isNewLocation) {
+          // The segment belongs to the previous location, and the editor would select it in this one. Leave the checksum,
+          // since clearing it makes the editor in the user's other sessions reload and change chapter.
+          op.set<string>(puc => puc.selectedSegment, '');
+        }
         if (selectedTask === 'translate' && chapterNum != null) {
           if (configDoc.data?.lastChapterNumByBook == null) {
             op.set(puc => puc.lastChapterNumByBook!, { [routeBookNum]: chapterNum });
