@@ -57,7 +57,7 @@
           }
         }
 
-        @if (triedToAdvanceTooSoon && !readyToAdvanceFromProjectSelection) {
+        @if (triedToAdvanceTooSoon && canEditProject && !readyToAdvanceFromProjectSelection) {
           <app-notice type="error" icon="error">{{
             !projectSelectionForm.valid ? t("select_project_description") : t("waiting_for_project_to_load")
           }}</app-notice>
