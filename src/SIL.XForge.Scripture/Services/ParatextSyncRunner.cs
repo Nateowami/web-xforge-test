@@ -1702,6 +1702,15 @@ public class ParatextSyncRunner : IParatextSyncRunner
         }
     }
 
+    /// <summary>The checking note tag as SF defines it, without the ID it has in a Paratext project.</summary>
+    private static NoteTag CheckingNoteTag =>
+        new NoteTag
+        {
+            TagId = NoteTag.notSetId,
+            Icon = NoteTag.checkingTagIcon,
+            Name = NoteTag.checkingTagName,
+        };
+
     /// <summary>
     /// Finds or creates the checking note tag in Paratext, if there are answers to export.
     /// </summary>
@@ -1730,28 +1739,33 @@ public class ParatextSyncRunner : IParatextSyncRunner
         if (!hasExportableAnswers)
             return;
 
-        var checkingNoteTag = new NoteTag
-        {
-            TagId = NoteTag.notSetId,
-            Icon = NoteTag.checkingTagIcon,
-            Name = NoteTag.checkingTagName,
-        };
-        int noteTagId = _paratextService.UpdateCommentTag(_userSecret, targetParatextId, checkingNoteTag);
+        int noteTagId = _paratextService.UpdateCommentTag(_userSecret, targetParatextId, CheckingNoteTag);
         if (noteTagId != _projectDoc.Data.CheckingConfig.NoteTagId)
             await _projectDoc.SubmitJson0OpAsync(op => op.Set(p => p.CheckingConfig.NoteTagId, noteTagId));
     }
 
     /// <summary>
-    /// Finds the ID of the checking note tag in a project's note tags, the way <see cref="IParatextService.UpdateCommentTag"/>
-    /// does: by name, ignoring case, and then by icon.
+    /// Corrects the stored checking note tag ID, if a Paratext tag replaced the checking note tag during send/receive.
     /// </summary>
-    /// <returns>The tag ID, or <c>null</c> if the project has no checking note tag.</returns>
-    private static int? FindCheckingNoteTagId(IEnumerable<NoteTag> noteTags) =>
-        (
-            noteTags.FirstOrDefault(t =>
-                string.Equals(t.Name, NoteTag.checkingTagName, StringComparison.OrdinalIgnoreCase)
-            ) ?? noteTags.FirstOrDefault(t => t.Icon == NoteTag.checkingTagIcon)
-        )?.TagId;
+    /// <remarks>
+    /// If the project no longer has a checking note tag, the ID is unset. <see cref="UpdateCheckingNoteTag"/> creates the
+    /// tag again on the next sync with answers to export.
+    /// </remarks>
+    private void CorrectCheckingNoteTagId(Json0OpBuilder<SFProject> op)
+    {
+        int? storedNoteTagId = _projectDoc.Data.CheckingConfig.NoteTagId;
+        if (storedNoteTagId == null)
+            return;
+        int? noteTagId = _paratextService.FindCommentTagId(_userSecret, _projectDoc.Data.ParatextId, CheckingNoteTag);
+        if (noteTagId == storedNoteTagId)
+            return;
+
+        Log($"Checking note tag ID changed from {storedNoteTagId} to {noteTagId?.ToString() ?? "unset"}.");
+        if (noteTagId == null)
+            op.Unset(p => p.CheckingConfig.NoteTagId);
+        else
+            op.Set(p => p.CheckingConfig.NoteTagId, noteTagId);
+    }
 
     /// <summary>
     /// Archives all real-time question docs in the database for a book.
@@ -1941,23 +1955,8 @@ public class ParatextSyncRunner : IParatextSyncRunner
                 op.Set(pd => pd.DefaultFont, settings.DefaultFont);
                 op.Set(pd => pd.DefaultFontSize, settings.DefaultFontSize);
                 if (settings.NoteTags != null)
-                {
                     op.Set(pd => pd.NoteTags, settings.NoteTags, _noteTagListEqualityComparer);
-                    int? storedCheckingNoteTagId = _projectDoc.Data.CheckingConfig.NoteTagId;
-                    int? checkingNoteTagId = FindCheckingNoteTagId(settings.NoteTags);
-                    if (storedCheckingNoteTagId != null && storedCheckingNoteTagId != checkingNoteTagId)
-                    {
-                        // A Paratext tag replaced the checking tag during send/receive. Stop pointing at that tag.
-                        // The next sync with answers to export creates the checking tag again and re-tags them.
-                        Log(
-                            $"CompleteSync: Note tag {storedCheckingNoteTagId} is not the checking note tag after send/receive. Checking note tag is now {checkingNoteTagId?.ToString() ?? "unset"}."
-                        );
-                        if (checkingNoteTagId == null)
-                            op.Unset(pd => pd.CheckingConfig.NoteTagId);
-                        else
-                            op.Set(pd => pd.CheckingConfig.NoteTagId, checkingNoteTagId);
-                    }
-                }
+                CorrectCheckingNoteTagId(op);
                 if (settings.LanguageRegion != null)
                     op.Set(pd => pd.WritingSystem.Region, settings.LanguageRegion);
                 if (settings.LanguageScript != null)
