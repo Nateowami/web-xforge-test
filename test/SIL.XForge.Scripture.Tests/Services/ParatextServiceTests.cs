@@ -5947,57 +5947,78 @@ public class ParatextServiceTests
         Assert.AreEqual(created, revisions[0].Timestamp);
     }
 
-    [TestCase(true, ExpectedResult = 1)]
-    [TestCase(false, ExpectedResult = 2)]
-    public async Task<int> GetRevisionHistoryAsync_ChapterCreatedBySyncThenChangedInParatext(bool createdWithCommitText)
+    [Test]
+    public async Task GetRevisionHistoryAsync_ChapterCreatedBySyncFromMisdatedCommit()
     {
+        // The Paratext user's clock is ahead, so the commit the chapter was created from is dated after the sync, but
+        // the commit before the creation has the same text
         var env = new TestEnvironment();
-        UserSecret userSecret = TestEnvironment.MakeUserSecret(env.User01, env.Username01, env.ParatextUserId01);
-        var associatedPtUser = new SFParatextUser(env.Username01);
-        env.SetupProject(env.Project01, associatedPtUser);
-        SFProject project = env.NewSFProject();
-        project.UserRoles = new Dictionary<string, string> { { env.User01, SFProjectRole.PTObserver } };
-        env.AddProjectRepository(project);
-
-        // A commit dated shortly after the sync changes the chapter (MockHgRunner changes the last verse of Ruth 1 in
-        // every revision). This is either a later edit in Paratext, or, if the Paratext user's clock is ahead, the
-        // commit the chapter was created from. Only the text of the commit before the creation tells them apart.
-        DateTime created = new DateTime(2024, 11, 12, 22, 50, 0, DateTimeKind.Utc);
-        env.ProjectHg.Log.Insert(
-            0,
-            new HgRevision
-            {
-                Id = "3",
-                CommitTimeStampString = new DateTimeOffset(created.AddMinutes(10)).ToString("yyyy-MM-ddTHH:mm:sszzz"),
-                Filenames = "08RUT.SFM",
-                ParentsString = "2",
-                UserEscaped = "pt_username",
-            }
-        );
+        SFProject project = env.SetupProjectWithCommitAfterCreation(out UserSecret userSecret, out DateTime created);
         env.AddCreatedBySyncTextDataOp(project.Id, "RUT", 1, created, Delta.New().Insert("Created by sync"));
-        env.SetParatextChapterText(
-            1,
-            Delta.New().Insert(createdWithCommitText ? "Created by sync" : "Before the misdated commit")
-        );
-        env.ProjectHgRunner.SetStandardOutput(env.RuthBookUsfm, true);
+        env.SetParatextChapterText(1, Delta.New().Insert("Created by sync"));
 
         // SUT
-        List<DocumentRevision> revisions = [];
-        await foreach (
-            DocumentRevision revision in env.Service.GetRevisionHistoryAsync(userSecret, project.Id, "RUT", 1)
-        )
-        {
-            revisions.Add(revision);
-        }
+        List<DocumentRevision> revisions = await env.GetRevisionHistoryAsync(userSecret, project.Id, "RUT", 1);
 
-        // The commit before the creation is always returned. The creation is only returned if its text is different.
-        Assert.AreEqual(new DateTime(2024, 11, 12, 22, 43, 1, DateTimeKind.Utc), revisions.Last().Timestamp);
-        if (revisions.Count == 2)
-        {
-            Assert.AreEqual(created, revisions[0].Timestamp);
-        }
+        // Only the commit before the creation is returned
+        Assert.AreEqual(1, revisions.Count);
+        Assert.AreEqual(OpSource.Paratext, revisions[0].Source);
+        Assert.AreEqual(new DateTime(2024, 11, 12, 22, 43, 1, DateTimeKind.Utc), revisions[0].Timestamp);
+    }
 
-        return revisions.Count;
+    [Test]
+    public async Task GetRevisionHistoryAsync_ChapterCreatedBySyncFromMisdatedCommitWithDifferentText()
+    {
+        // The Paratext user's clock is ahead, so the commit the chapter was created from is dated after the sync, and
+        // the commit before the creation has different text
+        var env = new TestEnvironment();
+        SFProject project = env.SetupProjectWithCommitAfterCreation(out UserSecret userSecret, out DateTime created);
+        env.AddCreatedBySyncTextDataOp(project.Id, "RUT", 1, created, Delta.New().Insert("Created by sync"));
+        env.SetParatextChapterText(1, Delta.New().Insert("Before the misdated commit"));
+
+        // SUT
+        List<DocumentRevision> revisions = await env.GetRevisionHistoryAsync(userSecret, project.Id, "RUT", 1);
+
+        // The creation and the commit before it are both returned
+        Assert.AreEqual(2, revisions.Count);
+        Assert.AreEqual(OpSource.Paratext, revisions[0].Source);
+        Assert.AreEqual(created, revisions[0].Timestamp);
+        Assert.AreEqual(new DateTime(2024, 11, 12, 22, 43, 1, DateTimeKind.Utc), revisions[1].Timestamp);
+    }
+
+    [Test]
+    public async Task GetRevisionHistoryAsync_ChapterCreatedBySyncMissingFromCommitBeforeIt()
+    {
+        // A Paratext user with a clock that is ahead adds chapter 1, so the commit before the creation has no chapter 1
+        var env = new TestEnvironment();
+        SFProject project = env.SetupProjectWithCommitAfterCreation(out UserSecret userSecret, out DateTime created);
+        env.AddCreatedBySyncTextDataOp(project.Id, "RUT", 1, created);
+        env.MockDeltaUsxMapper.ToChapterDeltas(Arg.Any<XDocument>()).Returns([]);
+
+        // SUT
+        List<DocumentRevision> revisions = await env.GetRevisionHistoryAsync(userSecret, project.Id, "RUT", 1);
+
+        // The creation and the commit before it are both returned
+        Assert.AreEqual(2, revisions.Count);
+        Assert.AreEqual(created, revisions[0].Timestamp);
+        Assert.AreEqual(new DateTime(2024, 11, 12, 22, 43, 1, DateTimeKind.Utc), revisions[1].Timestamp);
+    }
+
+    [Test]
+    public async Task GetRevisionHistoryAsync_ChapterCreatedBySyncCommitBeforeItCannotBeRead()
+    {
+        var env = new TestEnvironment();
+        SFProject project = env.SetupProjectWithCommitAfterCreation(out UserSecret userSecret, out DateTime created);
+        env.AddCreatedBySyncTextDataOp(project.Id, "RUT", 1, created);
+        env.MockDeltaUsxMapper.ToChapterDeltas(Arg.Any<XDocument>()).Throws(new InvalidOperationException());
+
+        // SUT
+        List<DocumentRevision> revisions = await env.GetRevisionHistoryAsync(userSecret, project.Id, "RUT", 1);
+
+        // The history is still returned, including the creation
+        Assert.AreEqual(2, revisions.Count);
+        Assert.AreEqual(created, revisions[0].Timestamp);
+        Assert.AreEqual(new DateTime(2024, 11, 12, 22, 43, 1, DateTimeKind.Utc), revisions[1].Timestamp);
     }
 
     [Test]
@@ -7707,6 +7728,57 @@ public class ParatextServiceTests
             string id = TextData.GetTextDocId(projectId, book, chapter);
             RealtimeService.AddRepository("texts", OTType.RichText, new MemoryRepository<TextData>());
             RealtimeService.GetRepository<TextData>().SetOps(id, ops);
+        }
+
+        /// <summary>
+        /// Sets up a project with a Paratext commit to Ruth dated 10 minutes after a sync created a chapter. If the
+        /// Paratext user's clock is ahead, this is the commit the chapter was created from, but the history lists the
+        /// commit before it instead (MockHgRunner changes the last verse of Ruth 1 in every revision).
+        /// </summary>
+        public SFProject SetupProjectWithCommitAfterCreation(out UserSecret userSecret, out DateTime created)
+        {
+            userSecret = MakeUserSecret(User01, Username01, ParatextUserId01);
+            SetupProject(Project01, new SFParatextUser(Username01));
+            SFProject project = NewSFProject();
+            project.UserRoles = new Dictionary<string, string> { { User01, SFProjectRole.PTObserver } };
+            AddProjectRepository(project);
+            created = new DateTime(2024, 11, 12, 22, 50, 0, DateTimeKind.Utc);
+            ProjectHg.Log.Insert(
+                0,
+                new HgRevision
+                {
+                    Id = "3",
+                    CommitTimeStampString = new DateTimeOffset(created.AddMinutes(10)).ToString(
+                        "yyyy-MM-ddTHH:mm:sszzz"
+                    ),
+                    Filenames = "08RUT.SFM",
+                    ParentsString = "2",
+                    UserEscaped = "pt_username",
+                }
+            );
+            ProjectHgRunner.SetStandardOutput(RuthBookUsfm, true);
+            return project;
+        }
+
+        /// <summary>
+        /// Gets the whole revision history of a chapter.
+        /// </summary>
+        public async Task<List<DocumentRevision>> GetRevisionHistoryAsync(
+            UserSecret userSecret,
+            string projectId,
+            string book,
+            int chapter
+        )
+        {
+            List<DocumentRevision> revisions = [];
+            await foreach (
+                DocumentRevision revision in Service.GetRevisionHistoryAsync(userSecret, projectId, book, chapter)
+            )
+            {
+                revisions.Add(revision);
+            }
+
+            return revisions;
         }
 
         /// <summary>
