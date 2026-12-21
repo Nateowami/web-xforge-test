@@ -288,6 +288,20 @@ describe('LynxInsightsPanelComponent', () => {
       verify(mockLynxInsightStateService.updateDisplayState(anything())).never();
     }));
 
+    it('should navigate to an insight when the editor shows no chapter', fakeAsync(() => {
+      const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
+      // The route's chapter does not exist in the project
+      env.activatedBookChapter$.next({ bookId: 'MAT', chapter: undefined });
+      tick();
+
+      env.component.onLeafNodeClick(createTestNode('Test insight', 'warning', testInsight1));
+      tick();
+
+      // Showing it without navigating would apply its range to text that is not of its chapter
+      verify(mockRouter.navigate(deepEqual(['/projects', 'project1', 'translate', 'MAT', 1]), anything())).once();
+      verify(mockLynxInsightStateService.updateDisplayState(anything())).never();
+    }));
+
     it('should show an insight in the current chapter without navigating', fakeAsync(() => {
       const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
 
