@@ -122,7 +122,7 @@ describe('cache service', () => {
     }));
 
     it('skips a text the user can no longer read and caches the rest', fakeAsync(async () => {
-      // Such as when a sync just took away the user's access to a book, but the local project doc does not show it yet
+      // This can happen when a sync removes the user's access to a book and the local project doc is not yet updated
       const env = new TestEnvironment();
       let textsGotten = 0;
       when(mockedProjectService.getText(anything())).thenCall(() => {
