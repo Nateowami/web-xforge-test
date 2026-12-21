@@ -145,13 +145,11 @@ public class LazyScrTextCollection : IScrTextCollection
     /// </summary>
     /// <param name="projectId">The Paratext project identifier.</param>
     /// <param name="settings">The project's settings.</param>
-    /// <returns>
-    /// The root of the chain of base projects for a derived translation (e.g. a back translation of a daughter
-    /// translation), stopping at the first base project that is not present, otherwise the project itself.
-    /// </returns>
+    /// <returns>The versification owner, which is the project itself if it is not a derived translation.</returns>
     /// <remarks>
-    /// Paratext uses the base project's versification for a derived translation, and the base project may itself be
-    /// a derived translation.
+    /// Paratext uses the base project's versification for a derived translation. The base project may itself be a
+    /// derived translation (e.g. a back translation of a daughter translation), so base projects are followed until
+    /// one is not derived, or its own base project is not present or was already visited.
     /// </remarks>
     private SFVersificationTable.VersificationOwner GetVersificationOwner(string projectId, ProjectSettings settings)
     {
