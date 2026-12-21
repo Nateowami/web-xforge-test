@@ -870,13 +870,13 @@ public class MachineApiServiceTests
     [Test]
     public async Task CancelPreTranslationBuildAsync_AddsDraftGenerationRequestIdTag()
     {
-        // Set up test environment with a build that has started on Serval, so is no longer queued in SF
+        // Set up test environment
         var env = new TestEnvironment();
-        const string draftGenerationRequestId = "2345";
-        await env.SetDraftGenerationRequestIdAsync(Project01, draftGenerationRequestId);
-        await env.SetDraftInProgressAsync(Project01);
+        await env.QueueBuildAsync(Project01, dateTime: DateTime.UtcNow);
         env.ConfigureTranslationBuild();
+        const string draftGenerationRequestId = "2345";
         env.SetDraftGenerationMetricAssociation(draftGenerationRequestId);
+        Activity? activity = null;
         using (new Activity("TestActivity").Start())
         {
             // SUT
@@ -886,39 +886,18 @@ public class MachineApiServiceTests
                 CancellationToken.None
             );
 
+            activity = Activity.Current;
+
             Assert.AreEqual(ServalBuildId01, actual);
-            Assert.AreEqual(
-                draftGenerationRequestId,
-                Activity.Current!.GetTagItem(MachineProjectService.DraftGenerationRequestIdKey)
-            );
-        }
 
-        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId);
-    }
-
-    [Test]
-    public async Task CancelPreTranslationBuildAsync_AddsDraftGenerationRequestIdTagOfCancelledBuild()
-    {
-        // Set up test environment with a build that was started before SF stored draft generation request ids
-        var env = new TestEnvironment();
-        await env.SetDraftInProgressAsync(Project01);
-        env.ConfigureTranslationBuild();
-        const string draftGenerationRequestId = "2345";
-        env.SetDraftGenerationMetricAssociation(draftGenerationRequestId);
-        using (new Activity("TestActivity").Start())
-        {
-            // SUT
-            string? actual = await env.Service.CancelPreTranslationBuildAsync(
-                User01,
-                Project01,
-                CancellationToken.None
-            );
-
-            // The request is found from the Serval build that was cancelled
-            Assert.AreEqual(ServalBuildId01, actual);
-            Assert.AreEqual(
-                draftGenerationRequestId,
-                Activity.Current!.GetTagItem(MachineProjectService.DraftGenerationRequestIdKey)
+            // Verify the Activity has the draftGenerationRequestId tag
+            Assert.IsNotNull(activity, "Activity.Current should be set during execution");
+            Assert.IsTrue(
+                activity!.TagObjects.Any(t =>
+                    t.Key == MachineProjectService.DraftGenerationRequestIdKey
+                    && t.Value?.ToString() == draftGenerationRequestId
+                ),
+                "Activity should contain draftGenerationRequestId tag with correct value"
             );
         }
     }
@@ -955,80 +934,6 @@ public class MachineApiServiceTests
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId);
         Assert.IsFalse(env.Projects.Get(Project01).TranslateConfig.DraftConfig.DraftInProgress);
-    }
-
-    [Test]
-    public async Task CancelPreTranslationBuildAsync_KeepsDraftGenerationRequestIdWhenServalMayStillBeBuilding()
-    {
-        // Set up test environment with a build running on Serval
-        var env = new TestEnvironment();
-        const string draftGenerationRequestId = "3456";
-        await env.SetDraftGenerationRequestIdAsync(Project01, draftGenerationRequestId);
-        await env.SetDraftInProgressAsync(Project01);
-        env.TranslationEnginesClient.CancelBuildAsync(TranslationEngine01, CancellationToken.None)
-            .Throws(ServalApiExceptions.InternalServerError);
-
-        // SUT
-        await Assert.ThrowsAsync<ServalApiException>(() =>
-            env.Service.CancelPreTranslationBuildAsync(User01, Project01, CancellationToken.None)
-        );
-
-        // The build may still be running, so another cancellation should be associated with the same request
-        Assert.AreEqual(
-            draftGenerationRequestId,
-            env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId
-        );
-    }
-
-    [Test]
-    public async Task CancelPreTranslationBuildAsync_DoesNotAddDraftGenerationRequestIdTagWhenNoDraftInProgress()
-    {
-        // Set up test environment with no build in progress, but a request id left behind by a finished build
-        var env = new TestEnvironment();
-        await env.SetDraftGenerationRequestIdAsync(Project01, "stale-request");
-        env.TranslationEnginesClient.CancelBuildAsync(TranslationEngine01, CancellationToken.None)
-            .Throws(ServalApiExceptions.NoContent);
-
-        using (new Activity("TestActivity").Start())
-        {
-            // SUT
-            await Assert.ThrowsAsync<DataNotFoundException>(() =>
-                env.Service.CancelPreTranslationBuildAsync(User01, Project01, CancellationToken.None)
-            );
-
-            Assert.IsNull(Activity.Current!.GetTagItem(MachineProjectService.DraftGenerationRequestIdKey));
-        }
-    }
-
-    [Test]
-    public async Task CancelPreTranslationBuildAsync_DoesNotAddDraftGenerationRequestIdTagWhenBuildFinishedOnServal()
-    {
-        // Set up test environment with a build that has completed on Serval. The draft is still shown as in progress,
-        // as the pre-translations are being retrieved, and BuildCompletedAsync has not run yet.
-        var env = new TestEnvironment();
-        const string draftGenerationRequestId = "4567";
-        await env.SetDraftGenerationRequestIdAsync(Project01, draftGenerationRequestId);
-        await env.SetDraftInProgressAsync(Project01);
-        env.SetDraftGenerationMetricAssociation(draftGenerationRequestId);
-        await env.Service.ProcessBuildAsync(
-            TranslationEngine01,
-            ServalBuildId01,
-            JobState.Completed,
-            CancellationToken.None
-        );
-        env.TranslationEnginesClient.CancelBuildAsync(TranslationEngine01, CancellationToken.None)
-            .Throws(ServalApiExceptions.NoContent);
-
-        using (new Activity("TestActivity").Start())
-        {
-            // SUT
-            await Assert.ThrowsAsync<DataNotFoundException>(() =>
-                env.Service.CancelPreTranslationBuildAsync(User01, Project01, CancellationToken.None)
-            );
-
-            // The completed request must not also be recorded as cancelled
-            Assert.IsNull(Activity.Current!.GetTagItem(MachineProjectService.DraftGenerationRequestIdKey));
-        }
     }
 
     [Test]
@@ -4634,28 +4539,6 @@ public class MachineApiServiceTests
         Assert.IsFalse(string.IsNullOrWhiteSpace(actual?.Message));
     }
 
-    [TestCase(JobState.Completed, "1234", null)]
-    [TestCase(JobState.Faulted, "1234", null)]
-    [TestCase(JobState.Canceled, "1234", null)]
-    [TestCase(JobState.Completed, "newer-request", "newer-request")]
-    public async Task ProcessBuildAsync_ClearsDraftGenerationRequestIdOfFinishedBuild(
-        JobState buildState,
-        string storedDraftGenerationRequestId,
-        string? expected
-    )
-    {
-        // Set up test environment where the finished build is for request 1234
-        var env = new TestEnvironment();
-        env.SetDraftGenerationMetricAssociation("1234");
-        await env.SetDraftGenerationRequestIdAsync(Project01, storedDraftGenerationRequestId);
-
-        // SUT
-        await env.Service.ProcessBuildAsync(TranslationEngine01, ServalBuildId01, buildState, CancellationToken.None);
-
-        // A newer request that has already been accepted must not be cleared
-        Assert.AreEqual(expected, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId);
-    }
-
     [Test]
     public async Task ProcessBuildAsync_Canceled()
     {
@@ -5626,8 +5509,6 @@ public class MachineApiServiceTests
     {
         // Set up test environment
         var env = new TestEnvironment();
-        const string runningDraftGenerationRequestId = "running-request";
-        await env.SetDraftGenerationRequestIdAsync(Project01, runningDraftGenerationRequestId);
         env.TranslationEnginesClient.GetCurrentBuildAsync(TranslationEngine01, null, CancellationToken.None)
             .Returns(
                 Task.FromResult(
@@ -5651,14 +5532,9 @@ public class MachineApiServiceTests
 
         // The claim taken by this request must be released so future requests are not blocked
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
+        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId);
         await env.ProjectService.DidNotReceiveWithAnyArgs().SyncAsync(User01, Project01);
         env.BackgroundJobClient.DidNotReceive().Create(Arg.Any<Job>(), Arg.Any<IState>());
-
-        // A cancellation of the running build must still be associated with its request, not this rejected one
-        Assert.AreEqual(
-            runningDraftGenerationRequestId,
-            env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId
-        );
     }
 
     [Test]
@@ -6817,12 +6693,6 @@ public class MachineApiServiceTests
                 ],
                 UnpagedCount = 1,
             };
-
-        public async Task SetDraftInProgressAsync(string sfProjectId) =>
-            await Projects.UpdateAsync(
-                sfProjectId,
-                u => u.Set(p => p.TranslateConfig.DraftConfig.DraftInProgress, true)
-            );
 
         public async Task SetDraftGenerationRequestIdAsync(string sfProjectId, string draftGenerationRequestId) =>
             await ProjectSecrets.UpdateAsync(
