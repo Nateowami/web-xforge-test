@@ -20,27 +20,12 @@ export class SFProjectUserConfigDoc extends ProjectDataDoc<SFProjectUserConfig> 
     });
   }
 
-  /** The chapter the user last viewed in the given book in the Translate editor, if any. */
+  /** The chapter the user last viewed in the given book in the Translate editor, if known. */
   lastChapterNum(bookNum: number): number | undefined {
-    return this.data?.lastChapterNumByBook?.[bookNum];
-  }
-
-  async setLastChapterNum(bookNum: number, chapterNum: number): Promise<void> {
-    if (this.data == null || this.lastChapterNum(bookNum) === chapterNum) {
-      return;
-    }
-
-    await this.submitJson0Op(op => {
-      if (this.data?.lastChapterNumByBook == null) {
-        // If two devices both create the map at once, json0 keeps only one of them and the other book's entry is lost.
-        // That costs at most one remembered chapter, so it is not worth a migration to create the map up front.
-        op.set(puc => puc.lastChapterNumByBook!, { [bookNum]: chapterNum });
-      } else {
-        // Once the map exists, set only this book's entry, so another device recording a different book is not
-        // overwritten. The key must be a string: ShareDB op validation only matches string path items against the
-        // schema's patternProperties.
-        op.pathSet(['lastChapterNumByBook', String(bookNum)], chapterNum);
-      }
-    });
+    // Fall back to the current location, for users who have not opened the book since chapters were remembered per book
+    return (
+      this.data?.lastChapterNumByBook?.[bookNum] ??
+      (this.data?.selectedBookNum === bookNum ? this.data.selectedChapterNum : undefined)
+    );
   }
 }
