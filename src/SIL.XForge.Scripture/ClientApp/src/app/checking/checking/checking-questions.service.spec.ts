@@ -346,6 +346,22 @@ describe('CheckingQuestionsService', () => {
       expect(question.docs.length).toBe(1);
     }));
 
+    it('should skip questions in books that are not supplied', fakeAsync(async () => {
+      // Matthew questions sort first, but only John is supplied
+      const question: RealtimeQuery<QuestionDoc> = await questionsService.queryAdjacentQuestion(
+        projectId,
+        { bookNum: 1, chapterNum: 1, verseNum: 0 },
+        'next',
+        QuestionFilter.None,
+        userId,
+        noopDestroyRef,
+        [43]
+      );
+      tick();
+      expect(question.docs.length).toBe(1);
+      expect(question.docs[0].data!.dataId).toEqual('question-j1-0');
+    }));
+
     it('should return empty array if there is no next question', fakeAsync(async () => {
       const question: RealtimeQuery<QuestionDoc> = await questionsService.queryAdjacentQuestion(
         projectId,
