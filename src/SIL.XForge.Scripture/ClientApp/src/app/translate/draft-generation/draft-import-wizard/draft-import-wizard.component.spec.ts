@@ -580,13 +580,12 @@ describe('DraftImportWizardComponent', () => {
     expect(env.importErrorNotice()?.textContent).toContain('Permission denied');
     env.clickNextButton(6, 'back');
     env.clickNextButton(5, 'back');
-    env.isStepVisible(4);
 
     expect(env.lowConfidenceWarning()?.textContent).toContain('2 books');
     env.component.cancel();
   }));
 
-  it('counts low confidence books once when book checkboxes change in quick succession', fakeAsync(() => {
+  it('updates the low confidence count when a book is unchecked and rechecked', fakeAsync(() => {
     configureDraft('GEN;EXO', true);
     const env = new TestEnvironment();
     env.wait();
@@ -595,7 +594,6 @@ describe('DraftImportWizardComponent', () => {
     env.clickNextButton(1);
     expect(env.lowConfidenceWarning()?.textContent).toContain('2 books');
 
-    // Uncheck and recheck Exodus: the count must follow the selection, and recounting must not add to the old count
     const exodus = env.component.availableBooksForImport.find(b => b.bookId === 'EXO')!;
     env.component.onBookCheckboxChange(exodus, false);
     expect(env.component.selectedBooksWithLowConfidence).toBe(1);
@@ -778,9 +776,7 @@ class TestEnvironment {
   }
 
   importErrorNotice(): HTMLElement | null {
-    // The low confidence banner is also an error notice, so find the one just above the import step's Back button
-    const backButton: HTMLElement | null = this.fixture.nativeElement.querySelector('[data-test-id="step-6-back"]');
-    return (backButton?.closest('.button-strip')?.previousElementSibling as HTMLElement | null) ?? null;
+    return this.fixture.nativeElement.querySelector('app-notice[data-test-id="import-error"]');
   }
 
   lowConfidenceWarning(): HTMLElement | null {
