@@ -1,3 +1,5 @@
+import { Location } from '@angular/common';
+import { provideLocationMocks } from '@angular/common/testing';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { ActivationEnd, provideRouter, Router } from '@angular/router';
 import { Json0OpBuilder } from 'realtime-server/lib/esm/common/utils/json0-op-builder';
@@ -78,6 +80,7 @@ describe('LynxInsightStateService', () => {
   configureTestingModule(() => ({
     providers: [
       provideRouter([{ path: '', children: [] }]),
+      provideLocationMocks(),
       LynxInsightStateService,
       { provide: LynxInsightFilterService, useMock: mockInsightFilterService },
       { provide: ActivatedBookChapterService, useMock: mockActivatedBookChapterService },
@@ -254,11 +257,19 @@ describe('LynxInsightStateService', () => {
 
   describe('chapter change', () => {
     // Like ActivatedBookChapterService, change the chapter while the router activates the next route
-    function changeChapterOnNextNavigation(router: Router): void {
+    function changeChapterOnNextNavigation(router: Router, chapter: number = 2): void {
       router.events
         .pipe(first(event => event instanceof ActivationEnd))
-        .subscribe(() => activatedBookChapter.next({ bookId: 'MAT', chapter: 2 }));
+        .subscribe(() => activatedBookChapter.next({ bookId: 'MAT', chapter }));
     }
+
+    function getDisplayState(): LynxInsightDisplayState | undefined {
+      let state: LynxInsightDisplayState | undefined;
+      service.displayState$.pipe(first()).subscribe(s => (state = s));
+      return state;
+    }
+
+    const clearedState: LynxInsightDisplayState = { activeInsightIds: [], cursorActiveInsightIds: [] };
 
     afterEach(() => activatedBookChapter.next({ bookId: 'MAT', chapter: 1 }));
 
@@ -268,60 +279,76 @@ describe('LynxInsightStateService', () => {
       activatedBookChapter.next({ bookId: 'MAT', chapter: 2 });
 
       const state = await firstValueFrom(service.displayState$);
-      expect(state).toEqual({ activeInsightIds: [], cursorActiveInsightIds: [] });
-      expect(service.isActionOverlayActive()).toBeFalse();
+      expect(state).toEqual(clearedState);
     });
 
-    it('should show the insight that the url links to, then remove the link', fakeAsync(() => {
+    it('should show the linked insight once the editor has rendered the chapter insights', fakeAsync(() => {
       const router: Router = TestBed.inject(Router);
       changeChapterOnNextNavigation(router);
       service.updateDisplayState({ activeInsightIds: ['test-2'], promptActive: true });
 
-      let navigated: boolean | undefined;
-      void router
-        .navigate([], { queryParams: { 'draft-active': true, ...service.getInsightLinkQueryParams('test-3') } })
-        .then(result => (navigated = result));
+      void router.navigate([], { state: service.getInsightLinkState('test-3') });
       tick();
+      // The overlay anchors to the rendered insight, so nothing is shown before then
+      expect(getDisplayState()).toEqual(clearedState);
 
-      expect(service.isActionOverlayActive()).toBeTrue();
-      let state: LynxInsightDisplayState | undefined;
-      service.displayState$.subscribe(s => (state = s));
-      expect(state).toEqual({
+      service.showLinkedInsight([testInsights[2]]);
+      expect(getDisplayState()).toEqual({
         activeInsightIds: ['test-3'],
         promptActive: false,
         actionOverlayActive: true,
         cursorActiveInsightIds: []
       });
-      // Removing the link must wait for the linked navigation to finish, or it would cancel it
-      expect(navigated).toBeTrue();
-      expect(router.url).toBe('/?draft-active=true');
+
+      // Rendering the chapter insights again (e.g. after an edit) does not reopen the overlay once it is closed
+      service.clearDisplayState();
+      service.showLinkedInsight([testInsights[2]]);
+      expect(getDisplayState()).toEqual(clearedState);
     }));
 
-    it('should not show an insight that no longer exists, but still remove the link', fakeAsync(() => {
+    it('should not show a linked insight that is not among the chapter insights', fakeAsync(() => {
       const router: Router = TestBed.inject(Router);
       changeChapterOnNextNavigation(router);
-
-      void router.navigate([], { queryParams: service.getInsightLinkQueryParams('removed-insight') });
+      void router.navigate([], { state: service.getInsightLinkState('removed-insight') });
       tick();
 
-      // The editor ignores the cursor while an overlay is pending, and this one would never open
-      expect(service.isActionOverlayActive()).toBeFalse();
-      expect(router.url).toBe('/');
+      service.showLinkedInsight([testInsights[2]]);
+
+      expect(getDisplayState()).toEqual(clearedState);
     }));
 
-    it('should not navigate when the url does not link to an insight', fakeAsync(() => {
+    it('should forget a linked insight when the chapter changes again before it is shown', fakeAsync(() => {
       const router: Router = TestBed.inject(Router);
       changeChapterOnNextNavigation(router);
-      void router.navigateByUrl('/?draft-active=true');
+      void router.navigate([], { state: service.getInsightLinkState('test-3') });
       tick();
-      const navigateSpy = spyOn(router, 'navigate').and.callThrough();
 
       activatedBookChapter.next({ bookId: 'MAT', chapter: 3 });
+      service.showLinkedInsight([testInsights[2]]);
+
+      expect(getDisplayState()).toEqual(clearedState);
+    }));
+
+    it('should not show the linked insight when going back to its chapter', fakeAsync(() => {
+      const router: Router = TestBed.inject(Router);
+      // The app does this on bootstrap, so that the router follows the browser's back and forward
+      router.setUpLocationChangeListener();
+      changeChapterOnNextNavigation(router);
+      void router.navigate([], { state: service.getInsightLinkState('test-3') });
+      tick();
+      service.showLinkedInsight([testInsights[2]]);
+      changeChapterOnNextNavigation(router, 3);
+      void router.navigateByUrl('/?chapter=3');
       tick();
 
-      expect(navigateSpy).not.toHaveBeenCalled();
-      expect(service.isActionOverlayActive()).toBeFalse();
-      expect(router.url).toBe('/?draft-active=true');
+      // The browser history keeps the navigation state, and restores it on back and forward
+      changeChapterOnNextNavigation(router);
+      TestBed.inject(Location).back();
+      tick();
+      service.showLinkedInsight([testInsights[2]]);
+
+      expect(router.url).toBe('/');
+      expect(getDisplayState()).toEqual(clearedState);
     }));
   });
 
