@@ -699,8 +699,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     this.viewModel.editor = editor;
     void this.bindQuill(); // not awaited
     editor.container.addEventListener('beforeinput', (ev: Event) => this.onBeforeinput(ev));
-    // Listen on the editor root rather than on each note element, so footnotes, cross-references, and end notes open
-    // even when the contents were set without binding a text doc (e.g. history and draft views), or were added later
+    // Listen on the editor root rather than on each usx-note element, since notes can be added at any time, and the
+    // history and draft tabs set the contents without binding a text doc
     fromEvent<MouseEvent>(this._editor.root, 'click')
       .pipe(quietTakeUntilDestroyed(this.destroyRef))
       .subscribe(event => this.onNoteClick(event));
@@ -1276,6 +1276,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     this.createLocalCursor();
   }
 
+  /** Opens a dialog showing the clicked footnote, cross-reference, or end note (not Paratext or SF note threads). */
   private onNoteClick(event: MouseEvent): void {
     const note: Element | null = event.target instanceof Element ? event.target.closest('usx-note') : null;
     if (note == null) return;
