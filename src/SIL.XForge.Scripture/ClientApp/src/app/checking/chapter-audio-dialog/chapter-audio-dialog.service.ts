@@ -16,7 +16,6 @@ export class ChapterAudioDialogService {
       width: '320px'
     };
     const dialogRef = this.dialogService.openMatDialog(ChapterAudioDialogComponent, dialogConfig);
-    // The dialog saves the chapter audio itself before closing
     await firstValueFrom(dialogRef.afterClosed());
   }
 }
