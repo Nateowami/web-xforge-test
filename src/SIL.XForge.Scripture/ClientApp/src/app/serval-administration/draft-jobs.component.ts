@@ -656,7 +656,8 @@ export class DraftJobsComponent extends DataLoadingComponent implements OnInit {
   ): boolean {
     if (finishEvent != null) return finishEvent.payload?.buildState === 'Canceled';
     const startedOnServal: boolean = buildEvent?.result != null;
-    return !startedOnServal || cancelEvent.exception == null;
+    // Serval returns the id of the build it cancelled. An aborted cancel request has neither a result nor an exception.
+    return !startedOnServal || cancelEvent.result != null;
   }
 
   private static getDraftGenerationRequestId(event: EventMetric): string | undefined {
