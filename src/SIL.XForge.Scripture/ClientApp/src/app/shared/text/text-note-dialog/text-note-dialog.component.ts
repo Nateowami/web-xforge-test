@@ -28,7 +28,7 @@ export interface NoteTextSegment {
 }
 
 const URL_REGEX = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
-// Whether a trimmed match still has more than the prefix
+// Rejects a match with nothing left after its prefix once trailing punctuation is trimmed, such as "https://."
 const URL_REGEX_ANCHORED = /^(?:https?:\/\/|www\.)[^\s<>"]+$/i;
 // Characters at the end of a match that are more likely to end the sentence than the address
 const TRAILING_PUNCTUATION = ".,;:!?'([]";
