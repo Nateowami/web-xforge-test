@@ -11,7 +11,8 @@ import {
   Inject,
   Input,
   OnDestroy,
-  Output
+  Output,
+  ViewChild
 } from '@angular/core';
 import { TranslocoService } from '@ngneat/transloco';
 import { Canon, VerseRef } from '@sillsdev/scripture';
@@ -121,6 +122,9 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   @Output() focused = new EventEmitter<boolean>(true);
   @Output() presenceChange = new EventEmitter<RemotePresences | undefined>(true);
   @Output() readonly editorCreated = new ReplaySubject<void>(1);
+  // The host element is display: inline unless its container makes it a block, and ResizeObserver never reports a size
+  // for an inline element, so whether the text is shown is observed on the block quill-editor element instead
+  @ViewChild('quillEditor', { read: ElementRef, static: true }) private quillEditorElement!: ElementRef<HTMLElement>;
 
   lang: string = '';
 
@@ -338,7 +342,6 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   constructor(
     private readonly destroyRef: DestroyRef,
     private readonly changeDetector: ChangeDetectorRef,
-    private readonly elementRef: ElementRef<HTMLElement>,
     private readonly dialogService: DialogService,
     private readonly projectService: SFProjectService,
     private readonly onlineStatusService: OnlineStatusService,
@@ -613,7 +616,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
 
     if (this.scrollToHighlight) {
       // A text in a tab that is not the active tab is not displayed, so it cannot be scrolled until its tab is shown
-      elementShown$(this.elementRef.nativeElement)
+      elementShown$(this.quillEditorElement.nativeElement)
         .pipe(quietTakeUntilDestroyed(this.destroyRef))
         .subscribe(() => this.scrollHighlightIntoView());
     }
