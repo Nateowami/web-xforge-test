@@ -935,10 +935,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
    * embed's value comes back as attributes too, and it takes on the formats of the segment it lands in. So Quill diffs
    * the whole document and moves the selection through that diff. In a paragraph made only of embeds (verse markers
    * and blank segments, as in a chapter with no text) the diff is ambiguous, and the selection is carried to the end
-   * of the paragraph. Quill sets that selection, then emits 'editor-change' and only then 'text-change', all
-   * synchronously, so correcting it on 'editor-change' means every 'text-change' listener, including
-   * onContentChanged, reads the corrected selection. The correction applies to the embed's change only: the
-   * 'text-change' listeners can make further changes inside insertEmbed, and those must move the selection as usual.
+   * of the paragraph.
    */
   private insertEmbedKeepingSelection(editor: Quill, index: number, formatName: string, value: any): void {
     const selection: Range | null = editor.getSelection();
@@ -950,8 +947,12 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     const embedInsert: Delta = new Delta().retain(index).insert({ [formatName]: value });
     const start: number = embedInsert.transformPosition(selection.index, true);
     const end: number = embedInsert.transformPosition(selection.index + selection.length, true);
+    // Quill emits 'editor-change' synchronously before 'text-change', so correcting the selection here means every
+    // 'text-change' listener, including onContentChanged, reads the corrected selection.
     const restoreSelection = (eventName: string): void => {
       if (eventName === Quill.events.TEXT_CHANGE) {
+        // Correct only the embed's own change. 'text-change' listeners can make further changes before insertEmbed
+        // returns, and those must move the selection as usual.
         editor.off(Quill.events.EDITOR_CHANGE, restoreSelection);
         editor.setSelection(start, end - start, 'silent');
       }
@@ -1688,12 +1689,12 @@ export class TextComponent implements AfterViewInit, OnDestroy {
         delta.ops[1].insert != null &&
         delta.ops[1].insert['note-thread-embed'] != null
       ) {
-        // A note was embedded in the current blank segment. Put the cursor in that segment again, after the note.
-        // Without a selection, e.g. while the mobile add note bottom sheet has focus, the cursor would otherwise land
-        // at the start of the chapter when the editor gets focus back, and the verse would be deselected.
-        // With a selection, insertEmbedKeepingSelection has already put it at the right index, but setting it here
-        // makes the browser place its caret again once the note is formatted. Otherwise Chrome types the next
-        // character inside the note's text anchor, ahead of the blank, and removing the blank deletes that character.
+        // A note was embedded in the current blank segment. Put the cursor back in that segment, after the note.
+        // - Without a selection (e.g. when the mobile add note bottom sheet has focus), the cursor would otherwise
+        //   land at the start of the chapter when the editor gets focus back, and the verse would be deselected.
+        // - With a selection, insertEmbedKeepingSelection has already set the right index, but setting it again makes
+        //   the browser place its caret again once the note is formatted. Otherwise Chrome types the next character
+        //   inside the note's text anchor, ahead of the blank, and removing the blank deletes that character.
         const curSegmentRange: Range = this.segment.range;
         const insertionPoint: number = getRetainCount(delta.ops[0]) ?? 0;
         const segmentEndPoint: number = curSegmentRange.index + curSegmentRange.length - 1;
