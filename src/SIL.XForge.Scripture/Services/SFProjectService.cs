@@ -491,17 +491,22 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
             }
         );
 
-        // Record the submission on the user's project config so that the draft feedback notice can be hidden
-        if (!string.IsNullOrEmpty(projectId) && feedbackParams.Source == FeedbackSourcePage.GenerateDraftPage)
+        // Record the submission on the user's config for the project the feedback is about, so that the feedback
+        // notice on the page it was sent from can be hidden
+        Expression<Func<SFProjectUserConfig, DateTime?>>? submissionDateField = feedbackParams.Source switch
+        {
+            FeedbackSourcePage.GenerateDraftPage => puc => puc.DraftFeedbackSubmissionDate,
+            FeedbackSourcePage.CommunityCheckingPage => puc => puc.CheckingFeedbackSubmissionDate,
+            _ => null,
+        };
+        if (!string.IsNullOrEmpty(projectId) && submissionDateField != null)
         {
             await using IConnection conn = await RealtimeService.ConnectAsync(curUserId);
             IDocument<SFProjectUserConfig> userConfigDoc = await conn.FetchAsync<SFProjectUserConfig>(
                 SFProjectUserConfig.GetDocId(projectId, curUserId)
             );
             if (userConfigDoc.IsLoaded)
-                await userConfigDoc.SubmitJson0OpAsync(op =>
-                    op.Set(puc => puc.DraftFeedbackSubmissionDate, DateTime.UtcNow)
-                );
+                await userConfigDoc.SubmitJson0OpAsync(op => op.Set(submissionDateField, DateTime.UtcNow));
         }
     }
 

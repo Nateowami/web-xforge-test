@@ -32,26 +32,16 @@ const FEEDBACK_PROMPT_KEYS: Record<FeedbackNoticePage, I18nKey> = {
   [FeedbackSourcePage.CommunityCheckingPage]: 'user_feedback.has_community_checking_helped_project_send_feedback'
 };
 
-/** A project user config field holding an ISO date string. */
-type FeedbackDateField = keyof Pick<
-  SFProjectUserConfig,
-  'draftFeedbackDismissalDate' | 'checkingFeedbackDismissalDate' | 'checkingFeedbackSubmissionDate'
->;
-
 /**
- * The project user config fields that record when the user dismissed the notice on a page, and when they sent
- * feedback from it. The page decides from these whether to show the notice. The backend records draft feedback
- * submissions itself, on the project picked in the dialog.
+ * The project user config field that records when the user dismissed the notice on each page. The backend records
+ * when feedback was sent, on the config for the project picked in the dialog.
  */
-const FEEDBACK_NOTICE_DATES: Record<
+const FEEDBACK_DISMISSAL_DATES: Record<
   FeedbackNoticePage,
-  { dismissal: FeedbackDateField; submission?: FeedbackDateField }
+  keyof Pick<SFProjectUserConfig, 'draftFeedbackDismissalDate' | 'checkingFeedbackDismissalDate'>
 > = {
-  [FeedbackSourcePage.GenerateDraftPage]: { dismissal: 'draftFeedbackDismissalDate' },
-  [FeedbackSourcePage.CommunityCheckingPage]: {
-    dismissal: 'checkingFeedbackDismissalDate',
-    submission: 'checkingFeedbackSubmissionDate'
-  }
+  [FeedbackSourcePage.GenerateDraftPage]: 'draftFeedbackDismissalDate',
+  [FeedbackSourcePage.CommunityCheckingPage]: 'checkingFeedbackDismissalDate'
 };
 
 /**
@@ -97,7 +87,8 @@ export class UserFeedbackComponent implements OnInit {
   }
 
   async onDismiss(): Promise<void> {
-    await this.recordDate(FEEDBACK_NOTICE_DATES[this.source].dismissal);
+    const field = FEEDBACK_DISMISSAL_DATES[this.source];
+    await this.projectUserConfigDoc?.submitJson0Op(op => op.set(puc => puc[field]!, new Date().toISOString()));
   }
 
   async onSendFeedback(): Promise<void> {
@@ -113,15 +104,7 @@ export class UserFeedbackComponent implements OnInit {
         void this.dialogService.message('user_feedback.thank_you_for_your_feedback', 'user_feedback.close');
       } catch {
         void this.dialogService.message('user_feedback.error_occurred', 'user_feedback.close');
-        return;
       }
-      // Recorded on the project the notice is shown for, which the user may not have picked in the dialog
-      await this.recordDate(FEEDBACK_NOTICE_DATES[this.source].submission);
     }
-  }
-
-  private async recordDate(field: FeedbackDateField | undefined): Promise<void> {
-    if (field == null) return;
-    await this.projectUserConfigDoc?.submitJson0Op(op => op.set(puc => puc[field]!, new Date().toISOString()));
   }
 }
