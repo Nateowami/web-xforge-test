@@ -974,8 +974,13 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     }
 
     // A parallel text that has just loaded, such as a newly opened resource tab, has no segment yet
-    this.followTargetSegment();
-    this.syncScrollRequested$.next();
+    const segmentSet: boolean = this.followTargetSegment();
+    if (segmentSet && this.isTargetHidden) {
+      // The scroll sync needs the target to be focused, which a hidden target cannot be
+      this.alignParallelTexts();
+    } else {
+      this.syncScrollRequested$.next();
+    }
   }
 
   onTargetSelectionScrolledIntoView(): void {
@@ -2267,7 +2272,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
 
   /** The texts shown alongside the target that follow its selected segment: the project source and resource tabs. */
   private get parallelTexts(): TextComponent[] {
-    const texts: TextComponent[] = (this.resourceTabs?.map(tab => tab.text) ?? []).filter(
+    const texts: TextComponent[] = (this.resourceTabs?.map(tab => tab.resourceText) ?? []).filter(
       (text): text is TextComponent => text != null
     );
     if (this.hasSource && this.source != null) {
@@ -2278,17 +2283,21 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
 
   /**
    * Gives the parallel texts that lack it the target's segment, so they highlight it and can be aligned with it. Their
-   * segment is set here rather than through a binding so that the scroll sync that follows can use it.
+   * segment is set here rather than through a binding so that the scroll sync that follows can use it. Returns whether
+   * any text was given the segment.
    */
-  private followTargetSegment(): void {
+  private followTargetSegment(): boolean {
     if (this.target == null) {
-      return;
+      return false;
     }
+    let segmentSet: boolean = false;
     for (const text of this.parallelTexts) {
       if (text.segmentRef !== this.target.segmentRef) {
         text.setSegment(this.target.segmentRef);
+        segmentSet = true;
       }
     }
+    return segmentSet;
   }
 
   private syncScroll(): void {
@@ -2303,13 +2312,15 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
    * the target to be focused: clicking a tab header takes the focus from the target.
    */
   private alignParallelTexts(): void {
-    if (
-      this.target == null ||
-      this.target.segment == null ||
-      this.target.editor == null ||
-      this.target.editor.root.clientHeight === 0
-    ) {
-      // A target in a hidden tab, such as in the single pane layout, has no position to align with
+    if (this.target == null || this.target.segment == null || this.target.editor == null) {
+      return;
+    }
+    if (this.isTargetHidden) {
+      // A target in a hidden tab, such as when a resource tab is selected in the single pane layout, has no position
+      // to align with
+      for (const text of this.parallelTexts) {
+        this.scrollSegmentIntoView(text);
+      }
       return;
     }
 
@@ -2317,6 +2328,35 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     const targetSelectionBounds: DOMRect | Bounds = this.target.editor.selection.getBounds(targetRange.index)!;
     for (const text of this.parallelTexts) {
       this.syncScrollText(text, targetSelectionBounds);
+    }
+  }
+
+  /** Whether the target is in a tab that is not shown, so it has no position on the screen. */
+  private get isTargetHidden(): boolean {
+    return this.target?.editor != null && this.target.editor.root.clientHeight === 0;
+  }
+
+  /**
+   * Scrolls a parallel text so its segment is shown, for when there is no target position to align it with. A segment
+   * that is already fully shown is left where it is. Otherwise its top goes to the top of the container, to show as
+   * much as possible of it and of what follows it.
+   */
+  private scrollSegmentIntoView(text: TextComponent): void {
+    const scrollContainer: HTMLElement | undefined = text.editor?.root;
+    if (text.segment == null || text.editor == null || scrollContainer == null || scrollContainer.clientHeight === 0) {
+      return;
+    }
+
+    const segmentBounds: DOMRect | Bounds | null = text.editor.selection.getBounds(
+      text.segment.range.index,
+      text.segment.range.length
+    );
+    if (segmentBounds == null) {
+      return;
+    }
+    const segmentTop: number = segmentBounds.top - scrollContainer.getBoundingClientRect().top;
+    if (segmentTop < 0 || segmentTop + segmentBounds.height > scrollContainer.clientHeight) {
+      scrollContainer.scrollTop += segmentTop;
     }
   }
 
