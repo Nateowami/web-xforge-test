@@ -51,6 +51,26 @@ describe('NewDraftProjectWatcher', () => {
     expect(env.reasons).toEqual(['draft_started']);
   });
 
+  it('reports nothing while the own build request is in flight, and watches again once it fails', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.watcher.armSyncWatch([SOURCE_ID]);
+    tick();
+
+    // The own request marks the draft in progress and syncs the target, then fails and clears the flag
+    env.watcher.setOwnBuildRequestInFlight(true);
+    env.target.setDraftInProgress(true);
+    env.target.startSync();
+    env.target.setDraftInProgress(false);
+    env.watcher.setOwnBuildRequestInFlight(false);
+    expect(env.reasons).toEqual([]);
+    expect(env.completed).toBeFalse();
+
+    env.source.startSync();
+    env.target.setDraftInProgress(true);
+    expect(env.reasons).toEqual(['project_syncing', 'draft_started']);
+    expect(env.completed).toBeTrue();
+  }));
+
   it('only reports syncs once armed, and not for a project already syncing then', fakeAsync(() => {
     const env = new TestEnvironment({ targetSyncing: true });
 

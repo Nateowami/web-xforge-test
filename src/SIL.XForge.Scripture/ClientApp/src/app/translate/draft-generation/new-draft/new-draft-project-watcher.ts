@@ -23,6 +23,9 @@ export type NewDraftLeaveReason = 'project_syncing' | 'draft_started';
  * - A project starting to sync is only reported once {@link armSyncWatch} is called. A project that is already syncing
  *   then is the baseline, not a start.
  * - A draft start is final: `leave$` completes after it, so the sync that starting a draft causes is not reported.
+ * - While this user's own build request is in flight (see {@link setOwnBuildRequestInFlight}), nothing is reported and
+ *   nothing completes; the changes only move the baselines. So if the request fails and the backend clears the flag
+ *   again, a later draft start or sync is still reported.
  */
 export class NewDraftProjectWatcher {
   private readonly leaveReasons$ = new Subject<NewDraftLeaveReason>();
@@ -31,6 +34,7 @@ export class NewDraftProjectWatcher {
   private syncWatchArmed = false;
   private wasDraftInProgress: boolean;
   private draftStarted = false;
+  private ownBuildRequestInFlight = false;
 
   constructor(
     private readonly targetDoc: SFProjectProfileDoc,
@@ -49,6 +53,11 @@ export class NewDraftProjectWatcher {
     for (const projectId of new Set(sourceProjectIds)) {
       void this.watchSource(projectId);
     }
+  }
+
+  /** Call with true just before this user sends a build request, and with false if the request fails. */
+  setOwnBuildRequestInFlight(inFlight: boolean): void {
+    this.ownBuildRequestInFlight = inFlight;
   }
 
   private async watchSource(projectId: string): Promise<void> {
@@ -73,15 +82,16 @@ export class NewDraftProjectWatcher {
 
       if (isTarget) {
         const draftInProgress = this.isDraftInProgress();
-        this.draftStarted = draftInProgress && !this.wasDraftInProgress;
+        const draftStarted = draftInProgress && !this.wasDraftInProgress;
         this.wasDraftInProgress = draftInProgress;
-        if (this.draftStarted) {
+        if (draftStarted && !this.ownBuildRequestInFlight) {
+          this.draftStarted = true;
           this.leaveReasons$.next('draft_started');
           this.leaveReasons$.complete();
           return;
         }
       }
-      if (syncStarted) this.leaveReasons$.next('project_syncing');
+      if (syncStarted && !this.ownBuildRequestInFlight) this.leaveReasons$.next('project_syncing');
     });
   }
 
