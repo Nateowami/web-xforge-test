@@ -323,6 +323,35 @@ describe('DraftPendingUpdatesComponent', () => {
 
       expect(env.component.rows[0].syncState).toBe('pending');
       verify(env.mockedOnlineStatusService.checkOnline(anything())).never();
+      // While the app knows it is offline, the recheck does not ping either.
+      tick(60000);
+      verify(env.mockedOnlineStatusService.checkOnline(anything())).never();
+      env.destroyRef.destroy();
+    }));
+
+    it('clears the offline message once a later ping reaches the server', fakeAsync(async () => {
+      // A proxy error, say: the request and the ping fail but the websocket stays up, so onlineStatus$ never emits.
+      const env = new TestEnvironment([makeProject('proj1', 'P1', SFProjectRole.ParatextAdministrator)]);
+      await env.component.ngOnInit();
+      when(env.mockedProjectService.onlineSync('proj1')).thenReject(new Error('504'));
+      when(env.mockedOnlineStatusService.checkOnline(anything())).thenResolve(false);
+
+      env.component.syncProject(env.component.rows[0]);
+      tick();
+      expect(env.component.showOfflineMessage).toBeTrue();
+
+      tick(15000);
+      expect(env.component.showOfflineMessage).toBeTrue();
+      verify(env.mockedOnlineStatusService.checkOnline(anything())).twice();
+
+      when(env.mockedOnlineStatusService.checkOnline(anything())).thenResolve(true);
+      tick(15000);
+      expect(env.component.showOfflineMessage).toBeFalse();
+      verify(env.mockedOnlineStatusService.checkOnline(anything())).thrice();
+
+      // Rechecking stops once the server is back.
+      tick(60000);
+      verify(env.mockedOnlineStatusService.checkOnline(anything())).thrice();
     }));
   });
 
@@ -365,24 +394,26 @@ describe('DraftPendingUpdatesComponent', () => {
       expect(env.button('Sync all').disabled).toBeFalse();
     });
 
-    it('shows the offline message after a sync request fails because the server cannot be reached', async () => {
+    // fakeAsync rather than whenStable(): the server recheck interval keeps the zone busy while the server is unreachable.
+    it('shows the offline message after a sync request fails because the server cannot be reached', fakeAsync(() => {
       const env = new TestEnvironment([makeProject('proj1', 'P1', SFProjectRole.ParatextAdministrator)], {
         render: true
       });
       when(env.mockedProjectService.onlineSync('proj1')).thenReject(new Error('network error'));
       when(env.mockedOnlineStatusService.checkOnline(anything())).thenResolve(false);
       env.fixture!.detectChanges();
-      await env.fixture!.whenStable();
+      tick();
       env.fixture!.detectChanges();
       expect(env.offlineText).toBe('');
 
       env.button('Sync').click();
-      await env.fixture!.whenStable();
+      tick();
       env.fixture!.detectChanges();
 
       expect(env.offlineText).toBe('Draft generation is not available offline.');
       expect(env.fixture!.nativeElement.textContent).not.toContain('Sync failed');
-    });
+      env.fixture!.destroy();
+    }));
   });
 
   describe('syncAll', () => {
@@ -418,6 +449,29 @@ describe('DraftPendingUpdatesComponent', () => {
       verify(env.mockedProjectService.onlineSync('proj2')).once();
       expect().nothing();
     });
+
+    it('sends one ping when every row fails at once', fakeAsync(async () => {
+      const env = new TestEnvironment([
+        makeProject('proj1', 'P1', SFProjectRole.ParatextAdministrator),
+        makeProject('proj2', 'P2', SFProjectRole.ParatextAdministrator)
+      ]);
+      await env.component.ngOnInit();
+      when(env.mockedProjectService.onlineSync(anything())).thenReject(new Error('network error'));
+      let resolvePing!: (online: boolean) => void;
+      when(env.mockedOnlineStatusService.checkOnline(anything())).thenReturn(
+        new Promise<boolean>(resolve => (resolvePing = resolve))
+      );
+
+      env.component.syncAll();
+      tick();
+      resolvePing(false);
+      tick();
+
+      verify(env.mockedOnlineStatusService.checkOnline(anything())).once();
+      expect(env.component.rows.map(r => r.syncState)).toEqual(['pending', 'pending']);
+      expect(env.component.showOfflineMessage).toBeTrue();
+      env.destroyRef.destroy();
+    }));
   });
 
   describe('sync completion', () => {
