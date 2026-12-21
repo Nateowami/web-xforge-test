@@ -937,7 +937,8 @@ public partial class MachineApiService(
             )
         )
         {
-            // Associate the cancellation with its draft generation request, as there may be no Serval build to do so
+            // Tag the cancellation with its draft generation request ID now: if the build has not reached Serval,
+            // there will be no Serval build to look the ID up from
             string? queuedDraftGenerationRequestId = projectSecret.ServalData?.PreTranslationDraftGenerationRequestId;
             if (!string.IsNullOrEmpty(queuedDraftGenerationRequestId))
             {
@@ -1001,9 +1002,8 @@ public partial class MachineApiService(
         catch (ServalApiException e)
             when (e.StatusCode is StatusCodes.Status204NoContent or StatusCodes.Status404NotFound)
         {
-            // We do not mind if a 204 or 404 exception comes from Serval - we can assume the job is now cancelled.
-            // Serval returns 204 when there is no active build, e.g. when the build was cancelled while it was
-            // still queued in Hangfire, before it was submitted to Serval.
+            // Neither status is an error here: there is nothing left to cancel on Serval. Serval returns 204 when there
+            // is no active build, e.g. when the build was still queued in Hangfire and not yet submitted to Serval.
         }
         catch (ServalApiException e)
         {
