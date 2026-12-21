@@ -239,7 +239,7 @@ describe('ProjectComponent', () => {
     expect(env.component.projectNotFound).toBe(true);
     expect(env.pageNotFound).not.toBeNull();
 
-    // The user doc changes still arrive once the connection recovers
+    // Simulate the user doc changes arriving once the connection recovers
     env.addUserToProject(1);
     env.fixture.detectChanges();
     verify(mockedRouter.navigate(deepEqual(['projects', 'project1', 'translate', 'MAT']), anything())).once();
