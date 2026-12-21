@@ -1,16 +1,22 @@
 import { HubConnection, HubConnectionState, IHttpConnectionOptions } from '@microsoft/signalr';
 import {
+  concat,
   distinctUntilChanged,
+  exhaustMap,
   filter,
   finalize,
   firstValueFrom,
   from,
   map,
+  merge,
   Observable,
+  of,
   ReplaySubject,
   share,
   skip,
+  Subject,
   switchMap,
+  takeWhile,
   timer
 } from 'rxjs';
 import { AuthService } from 'xforge-common/auth.service';
@@ -22,6 +28,9 @@ import { OnlineStatusService } from 'xforge-common/online-status.service';
  * connection when one component is destroyed and another that also needs notifications is created straight after.
  */
 export const CONNECTION_IDLE_TIMEOUT_MS = 1000;
+
+/** How often a subscriber that could not be subscribed to its project's notifications tries again. */
+export const CONNECTION_RETRY_INTERVAL_MS = 15000;
 
 /**
  * The base class containing functionality for SignalR notification hubs.
@@ -38,6 +47,10 @@ export abstract class NotificationServiceBase {
   };
   private startPromise: Promise<void> = Promise.resolve();
   private stopPromise: Promise<void> = Promise.resolve();
+  /** Emits each time the connection has been started. */
+  private readonly connectionStarted$ = new Subject<void>();
+  /** The subscribeToProject invocations in progress, by project identifier. */
+  private readonly pendingProjectSubscriptions = new Map<string, Promise<boolean>>();
 
   /**
    * Emits when subscribed if the app is online, and again whenever the app comes back online.
@@ -110,11 +123,43 @@ export abstract class NotificationServiceBase {
   /**
    * Starts the connection if needed, and subscribes to the project's notifications. This is repeated whenever the app
    * comes back online. Emits each time the project has been subscribed to, with whether notifications will be received.
+   * If the connection could not be made, false is emitted, then true once a later attempt succeeds.
    */
   private subscribeToProject$(projectId: string): Observable<boolean> {
     return this.online$.pipe(
-      switchMap(() => from(this.startConnection().then(() => this.subscribeToProject(projectId))))
+      switchMap(() =>
+        from(this.startAndSubscribe(projectId)).pipe(
+          switchMap(subscribed =>
+            this.shouldRetry(subscribed) ? concat(of(false), this.retrySubscribeToProject$(projectId)) : of(subscribed)
+          )
+        )
+      )
     );
+  }
+
+  /**
+   * Tries again to subscribe to the project's notifications, periodically and whenever another subscriber starts the
+   * connection, until it succeeds. Emits true once subscribed.
+   */
+  private retrySubscribeToProject$(projectId: string): Observable<boolean> {
+    return merge(this.connectionStarted$, timer(CONNECTION_RETRY_INTERVAL_MS, CONNECTION_RETRY_INTERVAL_MS)).pipe(
+      exhaustMap(() => from(this.startAndSubscribe(projectId))),
+      takeWhile(subscribed => this.shouldRetry(subscribed), true),
+      filter(subscribed => subscribed)
+    );
+  }
+
+  /**
+   * Whether to try subscribing again. Only connection problems are retried: if the server rejected the subscription,
+   * trying again would fail the same way.
+   */
+  private shouldRetry(subscribed: boolean): boolean {
+    return !subscribed && this.connection.state !== HubConnectionState.Connected;
+  }
+
+  private async startAndSubscribe(projectId: string): Promise<boolean> {
+    await this.startConnection();
+    return await this.subscribeToProject(projectId);
   }
 
   private async startConnection(): Promise<void> {
@@ -124,13 +169,18 @@ export abstract class NotificationServiceBase {
     // restart the connection
     if (this.connection.state === HubConnectionState.Disconnected) {
       this.startPromise = this.connection.start();
+      // Subscribers whose earlier attempt failed can now subscribe to their projects
+      void this.startPromise.then(
+        () => this.connectionStarted$.next(),
+        () => {}
+      );
     }
     try {
       await this.startPromise;
     } catch (err) {
       // SignalR only provides live progress updates, so a failure to connect (a dropped or flaky network, or a
       // firewall, proxy or VPN blocking the connection) must not interrupt the user. The features using it carry on
-      // without live updates, and the connection is attempted again the next time it is needed.
+      // without live updates, and the connection is attempted again later.
       console.warn('Unable to connect to the SignalR notification hub', err);
     }
   }
@@ -145,7 +195,20 @@ export abstract class NotificationServiceBase {
    * @param projectId The project identifier.
    * @returns true if notifications for the project will be received.
    */
-  private async subscribeToProject(projectId: string): Promise<boolean> {
+  private subscribeToProject(projectId: string): Promise<boolean> {
+    // The notifications, whenListening() and reconnected$() for a project each subscribe to it at about the same time.
+    // Share the invocation in progress, so that the server is asked once and a rejection is only reported once.
+    let pending: Promise<boolean> | undefined = this.pendingProjectSubscriptions.get(projectId);
+    if (pending == null) {
+      pending = this.invokeSubscribeToProject(projectId).finally(() =>
+        this.pendingProjectSubscriptions.delete(projectId)
+      );
+      this.pendingProjectSubscriptions.set(projectId, pending);
+    }
+    return pending;
+  }
+
+  private async invokeSubscribeToProject(projectId: string): Promise<boolean> {
     if (this.connection.state !== HubConnectionState.Connected) {
       // If not connected (including while SignalR is reconnecting), skip the invocation
       return false;
