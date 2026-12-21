@@ -266,6 +266,37 @@ describe('ScriptureChooserDialog', () => {
     expect(env.versesLoadingBar).toBeNull();
   }));
 
+  it('filters the offered verses when the chapter text loads after every verse was offered', fakeAsync(() => {
+    env = new TestEnvironment({ projectId: 'project01' });
+    let resolveText: (textDoc: TextDoc) => void = () => {};
+    when(mockedProjectService.getText(anything())).thenReturn(new Promise<TextDoc>(resolve => (resolveText = resolve)));
+    env.click(env.bookRomans);
+    env.clickWithoutWaiting(env.chapter11);
+    tick(1500);
+    env.fixture.detectChanges();
+    expect(env.versePaneButtons.length).toEqual(36);
+
+    resolveText(TestEnvironment.textDocWithVerses(TestEnvironment.versesWithout(36, 11)));
+    tick();
+    env.fixture.detectChanges();
+
+    expect(env.versePaneButtons.length).toEqual(35);
+    expect(env.versePaneButtons.slice(8, 11)).toEqual(['9', '10', '12']);
+  }));
+
+  it('keeps a start verse that has no verse marker in the end verse pane', fakeAsync(() => {
+    env = new TestEnvironment({
+      projectId: 'project01',
+      verseNumbersInText: TestEnvironment.versesWithout(36, 11),
+      rangeStart: new VerseRef('ROM', '11', '11')
+    });
+    flush();
+    env.fixture.detectChanges();
+
+    expect(env.versePaneButtons.slice(0, 2)).toEqual(['11', '12']);
+    expect(env.versePaneButtons.length).toEqual(26);
+  }));
+
   it('shows a loading bar in the end verse pane until the chapter text loads', fakeAsync(() => {
     env = new TestEnvironment({
       projectId: 'project01',
