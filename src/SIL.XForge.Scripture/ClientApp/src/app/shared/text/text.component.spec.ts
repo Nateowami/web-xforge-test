@@ -440,7 +440,7 @@ describe('TextComponent', () => {
     /** Loads MAT 1 into a text that is too short to show verse 5 without scrolling. */
     function setUpScrollableText(scrollToHighlight: boolean): {
       env: TestEnvironment;
-      textElement: HTMLElement;
+      quillElement: HTMLElement;
       scrollContainer: HTMLElement;
       isSegmentInView: () => boolean;
     } {
@@ -448,7 +448,9 @@ describe('TextComponent', () => {
       env.fixture.detectChanges();
       env.id = new TextDocId('project01', 40, 1);
       env.waitForEditor();
-      const textElement: HTMLElement = env.fixture.debugElement.query(By.directive(TextComponent)).nativeElement;
+      const quillElement: HTMLElement = env.fixture.debugElement
+        .query(By.directive(TextComponent))
+        .nativeElement.querySelector('quill-editor');
       const scrollContainer: HTMLElement = env.component.editor!.root;
       scrollContainer.style.height = '60px';
       scrollContainer.style.overflowY = 'auto';
@@ -457,7 +459,7 @@ describe('TextComponent', () => {
         const containerBounds: DOMRect = scrollContainer.getBoundingClientRect();
         return segmentBounds.top >= containerBounds.top && segmentBounds.bottom <= containerBounds.bottom;
       };
-      return { env, textElement, scrollContainer, isSegmentInView };
+      return { env, quillElement, scrollContainer, isSegmentInView };
     }
 
     it('scrolls the highlighted segment into view only when it is not visible', fakeAsync(() => {
@@ -475,24 +477,36 @@ describe('TextComponent', () => {
       TestEnvironment.waitForPresenceTimer();
     }));
 
+    it('watches for being shown on an element that gets a size when the text host is inline', fakeAsync(() => {
+      const resizeObserver = fakeResizeObserver();
+      const { env, quillElement } = setUpScrollableText(true);
+      // The test host does not make app-text a block, and ResizeObserver never reports a size for an inline element
+      const hostElement: HTMLElement = env.fixture.debugElement.query(By.directive(TextComponent)).nativeElement;
+      expect(getComputedStyle(hostElement).display).toEqual('inline');
+      expect(resizeObserver.isObserved(hostElement)).toBe(false);
+      expect(resizeObserver.isObserved(quillElement)).toBe(true);
+      expect(getComputedStyle(quillElement).display).toEqual('block');
+      TestEnvironment.waitForPresenceTimer();
+    }));
+
     it('does not scroll to the highlighted segment or watch for being shown when not enabled', fakeAsync(() => {
       const resizeObserver = fakeResizeObserver();
-      const { env, textElement, isSegmentInView } = setUpScrollableText(false);
+      const { env, quillElement, isSegmentInView } = setUpScrollableText(false);
 
       env.component.highlight(['verse_1_5']);
       tick();
       expect(isSegmentInView()).toBe(false);
-      expect(resizeObserver.isObserved(textElement)).toBe(false);
+      expect(resizeObserver.isObserved(quillElement)).toBe(false);
       TestEnvironment.waitForPresenceTimer();
     }));
 
     it('scrolls to the last highlighted segment when the text is shown, after the highlight is cleared', fakeAsync(() => {
       const resizeObserver = fakeResizeObserver();
-      const { env, textElement, scrollContainer, isSegmentInView } = setUpScrollableText(true);
-      expect(resizeObserver.isObserved(textElement)).toBe(true);
+      const { env, quillElement, scrollContainer, isSegmentInView } = setUpScrollableText(true);
+      expect(resizeObserver.isObserved(quillElement)).toBe(true);
 
       // The text is in a tab that is not the active tab when the highlight changes, so it loses its scroll position
-      resizeObserver.setShown(textElement, false);
+      resizeObserver.setShown(quillElement, false);
       env.component.highlight(['verse_1_5']);
       tick();
       scrollContainer.scrollTop = 0;
@@ -501,22 +515,22 @@ describe('TextComponent', () => {
       tick();
       expect(isSegmentInView()).toBe(false);
 
-      resizeObserver.setShown(textElement, true);
+      resizeObserver.setShown(quillElement, true);
       expect(isSegmentInView()).toBe(true);
       TestEnvironment.waitForPresenceTimer();
     }));
 
     it('does not scroll to a segment highlighted before the text changed', fakeAsync(() => {
       const resizeObserver = fakeResizeObserver();
-      const { env, textElement, scrollContainer, isSegmentInView } = setUpScrollableText(true);
-      resizeObserver.setShown(textElement, false);
+      const { env, quillElement, scrollContainer, isSegmentInView } = setUpScrollableText(true);
+      resizeObserver.setShown(quillElement, false);
       env.component.highlight(['verse_1_5']);
       tick();
       scrollContainer.scrollTop = 0;
 
       // The new contents also have a verse_1_5 segment, but it was not highlighted
       env.component.setContents(env.component.editor!.getContents(), 'api');
-      resizeObserver.setShown(textElement, true);
+      resizeObserver.setShown(quillElement, true);
       expect(isSegmentInView()).toBe(false);
       TestEnvironment.waitForPresenceTimer();
     }));
