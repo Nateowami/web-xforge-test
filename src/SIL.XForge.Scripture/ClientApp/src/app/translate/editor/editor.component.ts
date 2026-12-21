@@ -797,8 +797,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
               this.source.id = sourceId;
             }
 
-            // The source project may have been changed, so the source font, copyright and permissions must be
-            // taken from the new source project
+            // If the source project changed, load the new one, which supplies the source font, copyright and permissions
             const sourceProjectId: string | undefined = this.sourceProjectId;
             if (this.sourceProjectDoc?.id !== sourceProjectId) {
               const sourceProjectDoc: SFProjectProfileDoc | undefined = await this.getSourceProjectDoc();
@@ -1322,8 +1321,8 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
       if (sourceTabGroup != null) {
         sourceTabGroup.addTab(this.editorTabFactory.createTab('project-source', tabOptions));
       } else if (existingSourceTab != null) {
-        // The source project may have been changed or renamed. Most remote changes to the project are to other
-        // properties, and updating the tab makes the tab groups emit, so only update it if the source has changed.
+        // This runs on every remote change to the project, and updating the tab makes the tab groups emit, so only
+        // update it if the source was switched or renamed
         if (!isEqual(this.sourceTabSource, { projectRef, name, shortName })) {
           this.tabState.updateTab(existingSourceTab.groupId, existingSourceTab.index, tabOptions);
         }
