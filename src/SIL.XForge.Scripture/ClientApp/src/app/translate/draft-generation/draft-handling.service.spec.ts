@@ -148,22 +148,24 @@ describe('DraftHandlingService', () => {
       // An empty map is also what is returned offline or when the draft could not be retrieved
       const textDocId = new TextDocId('project01', 1, 1);
       const timestamp = new Date('2025-03-25T01:02:03Z');
-      const bookDraftByChapter = new Map<string, DeltaOperation[]>([
-        ['1', [{ insert: 'In the beginning', attributes: { segment: 'verse_1_1' } }]]
+      const latestDraft = new Map<string, DeltaOperation[]>([
+        ['1', [{ insert: 'Latest draft', attributes: { segment: 'verse_1_1' } }]]
       ]);
-
+      const olderDraft = new Map<string, DeltaOperation[]>([
+        ['1', [{ insert: 'Older draft', attributes: { segment: 'verse_1_1' } }]]
+      ]);
       when(
-        mockedDraftGenerationService.getGeneratedDraftBookDeltaOperations(
-          anything(),
-          anything(),
-          anything(),
-          anything()
-        )
-      ).thenReturn(of(new Map()), of(new Map()), of(bookDraftByChapter));
+        mockedDraftGenerationService.getGeneratedDraftBookDeltaOperations('project01', 1, undefined, undefined)
+      ).thenReturn(of(new Map()), of(latestDraft));
+      when(
+        mockedDraftGenerationService.getGeneratedDraftBookDeltaOperations('project01', 1, timestamp, undefined)
+      ).thenReturn(of(new Map()), of(olderDraft));
 
+      // Both the latest and the timestamped draft are requested again after an empty result
       expect((await service.getBookDraft(textDocId, {})).size).toBe(0);
       expect((await service.getBookDraft(textDocId, { timestamp })).size).toBe(0);
-      expect(await service.getBookDraft(textDocId, {})).toBe(bookDraftByChapter);
+      expect(await service.getBookDraft(textDocId, {})).toBe(latestDraft);
+      expect(await service.getBookDraft(textDocId, { timestamp })).toBe(olderDraft);
     });
   });
 
