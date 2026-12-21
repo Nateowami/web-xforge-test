@@ -5902,6 +5902,7 @@ public class ParatextServiceTests
         env.AddProjectRepository(project);
         DateTime created = new DateTime(2025, 4, 25, 18, 1, 0, DateTimeKind.Utc);
         env.AddCreatedBySyncTextDataOp(project.Id, "MAT", 1, created);
+        env.SetParatextChapterText(1, Delta.New().Insert("In the beginning"));
         env.ProjectHgRunner.SetStandardOutput(string.Empty, false);
 
         // SUT
@@ -5913,7 +5914,7 @@ public class ParatextServiceTests
             revisions.Add(revision);
         }
 
-        // The Paratext commit does not change Matthew, so the creation of the chapter is returned
+        // The Paratext commit does not change Matthew, so it is not listed and the creation of the chapter is returned
         Assert.AreEqual(1, revisions.Count);
         Assert.AreEqual(created, revisions[0].Timestamp);
         Assert.AreEqual(OpSource.Paratext, revisions[0].Source);
