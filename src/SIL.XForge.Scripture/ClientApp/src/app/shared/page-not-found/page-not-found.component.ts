@@ -30,7 +30,6 @@ export class PageNotFoundComponent {
     readonly router: Router,
     destroyRef: DestroyRef
   ) {
-    // Cancel the redirect if this component goes away first, e.g. when the user navigates elsewhere
     timer(redirectDelay)
       .pipe(quietTakeUntilDestroyed(destroyRef))
       .subscribe(() => void this.router.navigateByUrl('/projects'));
