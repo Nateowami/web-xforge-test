@@ -4314,7 +4314,33 @@ public class SFProjectServiceTests
     }
 
     [Test]
-    public async Task AddUserFeedbackAsync_OtherSource_DoesNotSetDraftFeedbackSubmissionDate()
+    public async Task AddUserFeedbackAsync_SetsCheckingFeedbackSubmissionDate()
+    {
+        var env = new TestEnvironment();
+        var feedbackParams = new UserFeedbackParams
+        {
+            Type = FeedbackType.HowSfImpactedProject,
+            Source = FeedbackSourcePage.CommunityCheckingPage,
+            Permission = FeedbackPermission.PublishPublic,
+            Feedback = "Great feature!",
+        };
+
+        // SUT
+        await env.Service.AddUserFeedbackAsync(User01, Project01, feedbackParams);
+
+        SFProjectUserConfig userConfig = env
+            .RealtimeService.GetRepository<SFProjectUserConfig>()
+            .Query()
+            .Single(c => c.Id == SFProjectUserConfig.GetDocId(Project01, User01));
+        Assert.That(
+            userConfig.CheckingFeedbackSubmissionDate,
+            Is.EqualTo(DateTime.UtcNow).Within(TimeSpan.FromMinutes(1))
+        );
+        Assert.That(userConfig.DraftFeedbackSubmissionDate, Is.Null);
+    }
+
+    [Test]
+    public async Task AddUserFeedbackAsync_OtherSource_DoesNotSetFeedbackSubmissionDates()
     {
         var env = new TestEnvironment();
         var feedbackParams = new UserFeedbackParams
@@ -4333,6 +4359,7 @@ public class SFProjectServiceTests
             .Query()
             .Single(c => c.Id == SFProjectUserConfig.GetDocId(Project01, User01));
         Assert.That(userConfig.DraftFeedbackSubmissionDate, Is.Null);
+        Assert.That(userConfig.CheckingFeedbackSubmissionDate, Is.Null);
     }
 
     [Test]
