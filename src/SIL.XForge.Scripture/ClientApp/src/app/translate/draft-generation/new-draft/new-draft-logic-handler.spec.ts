@@ -2,7 +2,7 @@ import { DestroyRef } from '@angular/core';
 import { Canon } from '@sillsdev/scripture';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { DraftingEngine, ProjectScriptureRange } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
-import { BehaviorSubject, filter, firstValueFrom, Observable, of } from 'rxjs';
+import { BehaviorSubject, filter, firstValueFrom, of } from 'rxjs';
 import { anything, instance, mock, resetCalls, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
@@ -18,22 +18,6 @@ import { DraftProgressService } from './draft-progress.service';
 import { ExcludedDraftingBook, NewDraftLogicHandler } from './new-draft-logic-handler';
 
 const mockDestroyRef = { onDestroy: () => () => {}, destroyed: false } as unknown as DestroyRef;
-
-/** A DestroyRef that a test can destroy, to simulate the user leaving the wizard. */
-class FakeDestroyRef implements DestroyRef {
-  destroyed = false;
-  private readonly callbacks = new Set<() => void>();
-
-  onDestroy(callback: () => void): () => void {
-    this.callbacks.add(callback);
-    return () => this.callbacks.delete(callback);
-  }
-
-  destroy(): void {
-    this.destroyed = true;
-    for (const callback of this.callbacks) callback();
-  }
-}
 
 function allBooksExcept(excludedBooks: string[]): string {
   return new VerboseScriptureRange(
@@ -139,16 +123,19 @@ describe('NewDraftLogicHandler', () => {
     });
 
     it('waits until online before loading progress', async () => {
-      const onlineStatus$ = new BehaviorSubject<boolean>(false);
+      let comeOnline!: (online: boolean) => void;
       resetCalls(mockedDraftProgressService);
-      const env = new TestEnvironment(teamStartingToTranslateGenesis, undefined, { onlineStatus$ });
+      const env = new TestEnvironment(teamStartingToTranslateGenesis, undefined, {
+        online: new Promise<boolean>(resolve => (comeOnline = resolve))
+      });
       await new Promise(resolve => setTimeout(resolve));
 
       // Offline, the progress request would fail and abort the wizard, so it must not be made yet
+      verify(mockedOnlineStatusService.onlineOrDestroyed(mockDestroyRef)).once();
       verify(mockedDraftProgressService.getChaptersWithContent(anything())).never();
       expect(env.logicHandler.status$.getValue()).toBe('init');
 
-      onlineStatus$.next(true);
+      comeOnline(true);
       await env.waitForInit();
 
       verify(mockedDraftProgressService.getChaptersWithContent('testProjectId')).once();
@@ -156,16 +143,10 @@ describe('NewDraftLogicHandler', () => {
     });
 
     it('does not load anything if destroyed before coming online', async () => {
-      const onlineStatus$ = new BehaviorSubject<boolean>(false);
-      const destroyRef = new FakeDestroyRef();
       resetCalls(mockedDraftProgressService);
       resetCalls(mockedDraftSourcesService);
-      const env = new TestEnvironment(teamStartingToTranslateGenesis, undefined, { onlineStatus$, destroyRef });
-      await new Promise(resolve => setTimeout(resolve));
-
-      // The user leaves the wizard while offline, then reconnects
-      destroyRef.destroy();
-      onlineStatus$.next(true);
+      // onlineOrDestroyed resolves false when the user leaves the wizard before a connection returns
+      const env = new TestEnvironment(teamStartingToTranslateGenesis, undefined, { online: Promise.resolve(false) });
       await new Promise(resolve => setTimeout(resolve));
 
       verify(mockedDraftProgressService.getChaptersWithContent(anything())).never();
@@ -1259,7 +1240,7 @@ class TestEnvironment {
   constructor(
     state: TestState,
     sources$?: BehaviorSubject<DraftSourcesAsArrays>,
-    options: { onlineStatus$?: Observable<boolean>; destroyRef?: DestroyRef } = {}
+    options: { online?: Promise<boolean> } = {}
   ) {
     const project = createTestProjectProfile({
       texts: (state.targetTextBooks ?? []).map(bookId => ({
@@ -1344,7 +1325,9 @@ class TestEnvironment {
       new Set(state.completeTargetBooks ?? [])
     );
 
-    when(mockedOnlineStatusService.onlineStatus$).thenReturn(options.onlineStatus$ ?? of(true));
+    resetCalls(mockedOnlineStatusService);
+    const online = options.online ?? Promise.resolve(true);
+    when(mockedOnlineStatusService.onlineOrDestroyed(anything())).thenCall(() => online);
 
     this.logicHandler = new NewDraftLogicHandler(
       this.activatedProjectService,
@@ -1352,7 +1335,7 @@ class TestEnvironment {
       this.draftSourcesService,
       this.draftProgressService,
       this.onlineStatusService,
-      options.destroyRef ?? mockDestroyRef
+      mockDestroyRef
     );
   }
 

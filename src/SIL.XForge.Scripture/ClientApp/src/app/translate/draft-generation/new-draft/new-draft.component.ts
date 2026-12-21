@@ -53,8 +53,7 @@ import {
   DraftingBookExclusionReason,
   NewDraftAbortMode,
   NewDraftLogicHandler,
-  scriptureRangeToBookListWithoutChapterDetail,
-  waitUntilOnlineOrDestroyed
+  scriptureRangeToBookListWithoutChapterDetail
 } from './new-draft-logic-handler';
 import { defaultSelectedTrainingDataFiles } from './training-data-file-selection';
 import { formatTrainingBooksSummary } from './training-data-summary';
@@ -168,7 +167,7 @@ export class NewDraftComponent {
     // Like the logic handler's loading, pending-update detection needs a connection. Waiting here means it runs once the
     // user is back online instead of being skipped for a wizard that was opened offline. If the user leaves the wizard
     // before then, nothing is loaded.
-    if (!(await waitUntilOnlineOrDestroyed(this.onlineStatusService, this.destroyRef))) return;
+    if (!(await this.onlineStatusService.onlineOrDestroyed(this.destroyRef))) return;
     // Fetching the Paratext project list (for pending-update detection) doesn't depend on the project doc, so start it
     // now to overlap with the init work below. The fetch is best-effort: if it fails (e.g. the connection drops again)
     // it resolves to undefined and detection is skipped.
@@ -306,6 +305,7 @@ export class NewDraftComponent {
    * call site) so kicking this off eagerly can never leave a rejection unhandled on an early-return path.
    */
   private fetchProjectsForPendingUpdates(): Promise<ParatextProject[] | undefined> {
+    // init() only calls this once online, so this guard is just a fallback for the connection dropping again since then
     if (!this.onlineStatusService.isOnline) return Promise.resolve(undefined);
     return this.paratextService.getProjects().catch(error => {
       this.errorReportingService.silentError(
