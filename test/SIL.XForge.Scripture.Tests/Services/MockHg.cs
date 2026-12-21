@@ -22,7 +22,9 @@ internal class MockHg : Hg
 
     public override bool IsRepository(string repository) => true;
 
-    public override List<HgRevision> GetLog(string repository, string startRev, string endRev) => Log;
+    // Return a copy, like Mercurial does. HgRevisionCollection removes revisions from the list it is given, so
+    // returning Log itself would empty it the first time a write lock refreshes the collection.
+    public override List<HgRevision> GetLog(string repository, string startRev, string endRev) => [.. Log];
 
-    public override List<HgRevision> GetLogWithLimit(string repository, int limit) => Log;
+    public override List<HgRevision> GetLogWithLimit(string repository, int limit) => [.. Log];
 }
