@@ -5,7 +5,6 @@ import { Router } from '@angular/router';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { TextInfoPermission } from 'realtime-server/lib/esm/scriptureforge/models/text-info-permission';
-import { DeltaOperation } from 'rich-text';
 import { of, Subscription } from 'rxjs';
 import { anything, capture, mock, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
@@ -100,16 +99,9 @@ describe('DraftPreviewBooks', () => {
   }));
 
   it('navigates to the first chapter with drafted verses for a whole-book draft', fakeAsync(() => {
-    // The source only had text in chapter 3, but the whole book was drafted, so chapters 1 and 2 have only the book
-    // heading and the AI-generated remark, with blank verses.
+    // The source only had text in chapter 3, but the whole book was drafted, so chapters 1 and 2 have blank verses
     env = new TestEnvironment({ draftedScriptureRange: 'GEN' });
-    when(mockedDraftHandlingService.getBookDraft(anything(), anything())).thenResolve(
-      new Map([
-        ['1', [...TestEnvironment.bookHeadingOps, ...TestEnvironment.chapterOps(1, '')]],
-        ['2', TestEnvironment.chapterOps(2, '')],
-        ['3', TestEnvironment.chapterOps(3, 'In the beginning')]
-      ])
-    );
+    when(mockedDraftHandlingService.getFirstDraftedChapter(anything(), anything(), anything())).thenResolve(3);
 
     env.getBookButtonAtIndex(0).click();
     tick();
@@ -117,9 +109,7 @@ describe('DraftPreviewBooks', () => {
 
     const [url] = capture(mockedRouter.navigate).first();
     expect(url).toEqual(['/projects', 'project01', 'translate', 'GEN', '3']);
-    const [textDocId, options] = capture(mockedDraftHandlingService.getBookDraft).last();
-    expect(textDocId.bookNum).toBe(1);
-    expect(options.timestamp).toBeUndefined();
+    verify(mockedDraftHandlingService.getFirstDraftedChapter('project01', 1, undefined)).once();
   }));
 
   it('looks for drafted verses in the draft of the build being previewed', fakeAsync(() => {
@@ -132,12 +122,7 @@ describe('DraftPreviewBooks', () => {
         }
       } as BuildDto
     });
-    when(mockedDraftHandlingService.getBookDraft(anything(), anything())).thenResolve(
-      new Map([
-        ['1', TestEnvironment.chapterOps(1, '')],
-        ['2', TestEnvironment.chapterOps(2, 'In the beginning')]
-      ])
-    );
+    when(mockedDraftHandlingService.getFirstDraftedChapter(anything(), anything(), anything())).thenResolve(2);
 
     env.getBookButtonAtIndex(0).click();
     tick();
@@ -146,8 +131,8 @@ describe('DraftPreviewBooks', () => {
     const [url, extras] = capture(mockedRouter.navigate).first();
     expect(url).toEqual(['/projects', 'project01', 'translate', 'GEN', '2']);
     expect(extras).toEqual({ queryParams: { 'draft-active': true, 'draft-timestamp': dateGenerated } });
-    const [, options] = capture(mockedDraftHandlingService.getBookDraft).last();
-    expect(options.timestamp).toEqual(new Date(dateGenerated));
+    const [, , timestamp] = capture(mockedDraftHandlingService.getFirstDraftedChapter).last();
+    expect(timestamp).toEqual(new Date(dateGenerated));
   }));
 
   it('does not fetch the draft when the drafted chapters are known', fakeAsync(() => {
@@ -159,12 +144,12 @@ describe('DraftPreviewBooks', () => {
 
     const [url] = capture(mockedRouter.navigate).first();
     expect(url).toEqual(['/projects', 'project01', 'translate', 'GEN', '2']);
-    verify(mockedDraftHandlingService.getBookDraft(anything(), anything())).never();
+    verify(mockedDraftHandlingService.getFirstDraftedChapter(anything(), anything(), anything())).never();
   }));
 
   it('disables the book buttons while looking for the first drafted chapter', fakeAsync(() => {
     env = new TestEnvironment({ draftedScriptureRange: 'GEN;EXO' });
-    const resolveBookDraft = env.deferBookDraft();
+    const resolveFirstDraftedChapter = env.deferFirstDraftedChapter();
 
     env.getBookButtonAtIndex(0).click();
     env.fixture.detectChanges();
@@ -173,11 +158,11 @@ describe('DraftPreviewBooks', () => {
     env.getBookButtonAtIndex(0).click();
     env.getBookButtonAtIndex(1).click();
 
-    resolveBookDraft(new Map([['3', TestEnvironment.chapterOps(3, 'In the beginning')]]));
+    resolveFirstDraftedChapter(3);
     tick();
     env.fixture.detectChanges();
 
-    verify(mockedDraftHandlingService.getBookDraft(anything(), anything())).once();
+    verify(mockedDraftHandlingService.getFirstDraftedChapter(anything(), anything(), anything())).once();
     verify(mockedRouter.navigate(anything(), anything())).once();
     const [url] = capture(mockedRouter.navigate).first();
     expect(url).toEqual(['/projects', 'project01', 'translate', 'GEN', '3']);
@@ -187,11 +172,11 @@ describe('DraftPreviewBooks', () => {
   it('does not navigate if the user went elsewhere while the draft was downloading', fakeAsync(() => {
     env = new TestEnvironment({ draftedScriptureRange: 'GEN' });
     when(mockedRouter.url).thenReturn('/projects/project01/translate/EXO/1');
-    const resolveBookDraft = env.deferBookDraft();
+    const resolveFirstDraftedChapter = env.deferFirstDraftedChapter();
 
     env.getBookButtonAtIndex(0).click();
     when(mockedRouter.url).thenReturn('/projects/project01/translate/EXO/2');
-    resolveBookDraft(new Map([['3', TestEnvironment.chapterOps(3, 'In the beginning')]]));
+    resolveFirstDraftedChapter(3);
     tick();
     env.fixture.detectChanges();
 
@@ -201,11 +186,11 @@ describe('DraftPreviewBooks', () => {
 
   it('does not navigate if the book list was closed while the draft was downloading', fakeAsync(() => {
     env = new TestEnvironment({ draftedScriptureRange: 'GEN' });
-    const resolveBookDraft = env.deferBookDraft();
+    const resolveFirstDraftedChapter = env.deferFirstDraftedChapter();
 
     env.getBookButtonAtIndex(0).click();
     env.fixture.destroy();
-    resolveBookDraft(new Map([['3', TestEnvironment.chapterOps(3, 'In the beginning')]]));
+    resolveFirstDraftedChapter(3);
     tick();
 
     verify(mockedRouter.navigate(anything(), anything())).never();
@@ -260,34 +245,8 @@ class TestEnvironment {
     })
   } as SFProjectProfileDoc;
 
-  /** The ops before the first chapter marker, which are in the draft of chapter 1. */
-  static readonly bookHeadingOps: DeltaOperation[] = [
-    { insert: '- Source Project', attributes: { segment: 'id_1' } },
-    { insert: '\n', attributes: { book: { code: 'GEN', style: 'id' } } }
-  ];
-
-  /** The draft of a chapter with two verses, each with the given text, or blank if the text is empty. */
-  static chapterOps(chapter: number, verseText: string): DeltaOperation[] {
-    const verseOps = (verse: number): DeltaOperation[] => [
-      { insert: { verse: { number: `${verse}`, style: 'v' } } },
-      {
-        insert: verseText === '' ? { blank: true } : verseText,
-        attributes: { segment: `verse_${chapter}_${verse}` }
-      }
-    ];
-    return [
-      { insert: { chapter: { number: `${chapter}`, style: 'c' } } },
-      { insert: `This draft of GEN ${chapter} was generated by AI.`, attributes: { segment: 'rem_1' } },
-      { insert: '\n', attributes: { para: { style: 'rem' } } },
-      { insert: { blank: true }, attributes: { segment: 'p_1' } },
-      ...verseOps(1),
-      ...verseOps(2),
-      { insert: '\n', attributes: { para: { style: 'p' } } }
-    ];
-  }
-
   constructor({ build, draftedScriptureRange }: { build?: BuildDto; draftedScriptureRange?: string } = {}) {
-    when(mockedDraftHandlingService.getBookDraft(anything(), anything())).thenResolve(new Map());
+    when(mockedDraftHandlingService.getFirstDraftedChapter(anything(), anything(), anything())).thenResolve(undefined);
     if (draftedScriptureRange != null) {
       this.mockProjectDoc.data!.translateConfig.draftConfig.draftedScriptureRange = draftedScriptureRange;
     }
@@ -302,13 +261,13 @@ class TestEnvironment {
     this.fixture.detectChanges();
   }
 
-  /** Makes the book draft download wait until the returned function is called with the draft. */
-  deferBookDraft(): (chapterDrafts: Map<string, DeltaOperation[]>) => void {
-    let resolveBookDraft: (chapterDrafts: Map<string, DeltaOperation[]>) => void = () => {};
-    when(mockedDraftHandlingService.getBookDraft(anything(), anything())).thenReturn(
-      new Promise(resolve => (resolveBookDraft = resolve))
+  /** Makes the search for the first drafted chapter wait until the returned function is called with its result. */
+  deferFirstDraftedChapter(): (chapter: number | undefined) => void {
+    let resolveFirstDraftedChapter: (chapter: number | undefined) => void = () => {};
+    when(mockedDraftHandlingService.getFirstDraftedChapter(anything(), anything(), anything())).thenReturn(
+      new Promise(resolve => (resolveFirstDraftedChapter = resolve))
     );
-    return chapterDrafts => resolveBookDraft(chapterDrafts);
+    return chapter => resolveFirstDraftedChapter(chapter);
   }
 
   draftBookCount(): number {
