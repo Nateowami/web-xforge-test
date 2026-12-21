@@ -29,7 +29,7 @@ import { DraftSourcesService } from '../draft-sources.service';
 import { DraftingEngineService } from '../drafting-engine/drafting-engine.service';
 import { TrainingDataService } from '../training-data/training-data.service';
 import { DraftProgressService } from './draft-progress.service';
-import { RELOAD_CONNECTIVITY_RETRY_DELAY_MS } from './new-draft-logic-handler';
+import { RELOAD_CONNECTIVITY_RETRY_DELAY_MS, RELOAD_MAX_UNREACHABLE_RETRIES } from './new-draft-logic-handler';
 import { NewDraftComponent } from './new-draft.component';
 
 const SOURCE_SHORT_NAME = 'DS1';
@@ -1149,6 +1149,21 @@ describe('NewDraftComponent', () => {
 
       expect(env.component.page).toEqual('preface');
       verify(mockedErrorHandler.handleError(anything())).never();
+    }));
+
+    it('reports the error and goes back when the server stays unreachable while the app reports online', fakeAsync(() => {
+      const env = new TestEnvironment(testState);
+      tick();
+      when(spy(env.onlineStatusService.httpClient).get('ping', anything())).thenReturn(throwError(() => 'error'));
+      when(mockedProgressService.getChaptersWithContent('draft-source-1-id')).thenReject(new Error('502 Bad Gateway'));
+
+      void env.component.onPendingUpdatesComplete(['draft-source-1-id']);
+      tick(RELOAD_CONNECTIVITY_RETRY_DELAY_MS * RELOAD_MAX_UNREACHABLE_RETRIES - 1);
+      verify(mockedErrorHandler.handleError(anything())).never();
+
+      tick(1);
+      verify(mockedErrorHandler.handleError(anything())).once();
+      verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
     }));
 
     it('stops waiting to retry the reload when the component is destroyed', fakeAsync(() => {
