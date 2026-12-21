@@ -54,13 +54,12 @@ class OverlayScrollStrategy implements ScrollStrategy {
   }
 
   private update(): void {
-    // Check if overlay is still attached before updating position
     if (this._overlayRef != null && this._overlayRef.hasAttached()) {
       this._overlayRef.updatePosition();
 
-      // The overlay lives outside the editor, so it is not clipped by the editor's scroll container. Without
-      // this, it would float over the surrounding UI (toolbar, insights panel) when its origin is out of view.
-      // Hide it rather than close it, so it reappears when the origin is back in view.
+      // The overlay is not clipped by the scroll container, so if left visible it would float over the surrounding UI
+      // (toolbar, insights panel) when its origin is out of view. Hide it rather than close it, so it reappears when
+      // the origin is back in view.
       this._overlayRef.overlayElement.style.visibility = this.isOriginInView() ? '' : 'hidden';
     }
   }
