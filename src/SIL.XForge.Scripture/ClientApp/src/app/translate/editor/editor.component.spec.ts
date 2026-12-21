@@ -5097,6 +5097,7 @@ class TestEnvironment {
     this.addTextDoc(new TextDocId(source.projectRef, 40, 1, 'target'), 'source');
   }
 
+  /** Changes the source project as a remote change, without waiting for the component to respond. */
   setSourceRemotely(projectId: string, source: TranslateSource): void {
     const projectDoc: SFProjectProfileDoc = this.getProjectDoc(projectId);
     projectDoc.submitJson0Op(op => op.set(p => p.translateConfig.source, source), false);
