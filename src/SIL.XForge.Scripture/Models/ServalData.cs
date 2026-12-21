@@ -110,15 +110,15 @@ public class ServalData
     public DateTime? PreTranslationQueuedAt { get; set; }
 
     /// <summary>
-    /// Gets or sets the draft generation request identifier of the pre-translation build in progress.
+    /// Gets or sets the draft generation request identifier of the pre-translation build that is queued in SF.
     /// </summary>
     /// <value>
-    /// The SF-specific draft generation request identifier of the build that is queued in SF or running on Serval;
-    /// otherwise, null if no build is in progress.
+    /// The SF-specific draft generation request identifier;
+    /// otherwise, null if the build has started on Serval or is not running.
     /// </value>
     /// <remarks>
-    /// Unlike <see cref="PreTranslationQueuedAt"/>, this is kept once the build has started on Serval, so that a
-    /// cancellation can be associated with its draft generation request even if Serval cannot cancel the build.
+    /// This is always set and cleared together with <see cref="PreTranslationQueuedAt"/>. Once the build has started on
+    /// Serval, its BuildProjectAsync event metric associates the Serval build with the draft generation request.
     /// </remarks>
     public string? PreTranslationDraftGenerationRequestId { get; set; }
 
