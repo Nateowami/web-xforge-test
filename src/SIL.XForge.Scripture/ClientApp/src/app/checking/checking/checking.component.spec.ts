@@ -581,6 +581,74 @@ describe('CheckingComponent', () => {
       expect(env.component.book).toBeUndefined();
     }));
 
+    it('says a routed book was deleted when the app comes back online and the server does not have it', fakeAsync(() => {
+      when(mockedDialogService.message(anything())).thenResolve();
+      const onlineFetch = spyOn(SFProjectDoc.prototype, 'onlineFetch').and.resolveTo();
+      const env = new TestEnvironment({
+        user: CHECKER_USER,
+        projectBookRoute: 'GEN',
+        projectChapterRoute: 1,
+        hasConnection: false
+      });
+      env.waitForSliderUpdate();
+      verify(mockedDialogService.message(anything())).never();
+
+      // The offline copy was current, so reconnecting brings no project changes
+      env.testOnlineStatusService.setIsOnline(true);
+      tick();
+      expect(onlineFetch).toHaveBeenCalledTimes(1);
+      verify(mockedDialogService.message('editor.text_has_been_deleted')).once();
+      expect(env.location.path()).toEqual('/projects/project01/checking');
+      env.waitForSliderUpdate();
+    }));
+
+    it('opens the first chapter of a book when the chapter the user last viewed in it has been removed', fakeAsync(() => {
+      const env = new TestEnvironment({ user: CHECKER_USER, projectBookRoute: 'MAT', projectChapterRoute: 1 });
+      // JHN has no chapter 3, as a sync has removed it since the user viewed it
+      env.ngZone.run(
+        () =>
+          void env.component.projectUserConfigDoc!.submitJson0Op(op => {
+            op.set(c => c.selectedBookNum, 43);
+            op.set(c => c.selectedChapterNum, 3);
+          })
+      );
+      tick();
+
+      env.setBook('JHN');
+      env.waitForSliderUpdate();
+      verify(mockedDialogService.message(anything())).never();
+      expect(env.location.path()).toEqual('/projects/project01/checking/JHN/1?scope=book');
+    }));
+
+    it('does not open the book the user last viewed when a sync has removed it', fakeAsync(() => {
+      const env = new TestEnvironment({ user: CHECKER_USER, projectBookRoute: 'MAT', projectChapterRoute: 1 });
+      env.ngZone.run(
+        () =>
+          void env.component.projectUserConfigDoc!.submitJson0Op(op => {
+            op.set(c => c.selectedBookNum, 1);
+            op.set(c => c.selectedChapterNum, 1);
+          })
+      );
+      tick();
+
+      env.setQuestionScope('all');
+      env.setBook(undefined);
+      env.waitForSliderUpdate();
+      verify(mockedDialogService.message(anything())).never();
+      expect(env.location.path()).toEqual('/projects/project01/checking/MAT/1?scope=all');
+    }));
+
+    it('opens the first chapter of a book when its first question is in a removed chapter', fakeAsync(() => {
+      const env = new TestEnvironment({ user: CLEAN_CHECKER_USER, projectBookRoute: 'MAT', projectChapterRoute: 1 });
+      // A sync archives the questions of a removed book, but not those of a removed chapter
+      env.updateProjectRemotely(op => op.remove(p => p.texts[0].chapters, 0));
+
+      env.setBook('JHN');
+      env.waitForSliderUpdate();
+      verify(mockedDialogService.message(anything())).never();
+      expect(env.location.path()).toEqual('/projects/project01/checking/JHN/2?scope=book');
+    }));
+
     [
       { bookId: 'GEN', chapter: 1 },
       { bookId: 'GEN', chapter: undefined },
@@ -3554,6 +3622,13 @@ class TestEnvironment {
   setBookChapter(bookId: string, chapter: number): void {
     this.setRouteSnapshot(bookId, chapter.toString(), this.queryParams$.value.scope);
     this.params$.next({ projectId: 'project01', bookId, chapter: chapter.toString() });
+    tick();
+  }
+
+  /** Routes to a book without a chapter, as the Q&A overview's book list does. */
+  setBook(bookId: string | undefined): void {
+    this.setRouteSnapshot(bookId, undefined, this.queryParams$.value.scope);
+    this.params$.next({ projectId: 'project01', bookId });
     tick();
   }
 
