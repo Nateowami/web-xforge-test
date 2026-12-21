@@ -58,6 +58,7 @@ export class TrainingDataUploadDialogComponent implements AfterViewInit {
   @ViewChild('fileDropzone') fileDropzone?: ElementRef<HTMLInputElement>;
   @ViewChild('skipFirstRow') skipFirstRow?: MatCheckbox;
   private _isUploading: boolean = false;
+  private _saveAttempted: boolean = false;
   private _showFilenameExists: boolean = false;
   private trainingDataFile?: TrainingDataFileUpload;
 
@@ -78,9 +79,19 @@ export class TrainingDataUploadDialogComponent implements AfterViewInit {
     return this._isUploading;
   }
 
-  get canSave(): boolean {
-    // A file with the same name would show up as an indistinguishable second entry in the training data list
-    return this.hasBeenUploaded && !this.showFilenameExists && !this.isUploading;
+  /** The translation key of the reason the last Save click did not save, shown until a different file is chosen. */
+  get saveError(): string | undefined {
+    if (!this._saveAttempted) {
+      return undefined;
+    }
+    if (!this.hasBeenUploaded) {
+      return 'no_file_chosen';
+    }
+    if (this.showFilenameExists) {
+      // A file with the same name would show up as an indistinguishable second entry in the training data list
+      return 'filename_already_exists';
+    }
+    return undefined;
   }
 
   get showFilenameExists(): boolean {
@@ -96,6 +107,7 @@ export class TrainingDataUploadDialogComponent implements AfterViewInit {
   }
 
   deleteTrainingData(): void {
+    this._saveAttempted = false;
     this._showFilenameExists = false;
     this.trainingDataFile = undefined;
     this.fileDropzone!.nativeElement.value = '';
@@ -118,8 +130,11 @@ export class TrainingDataUploadDialogComponent implements AfterViewInit {
   }
 
   async save(): Promise<void> {
-    // We cannot save a file if it has not been uploaded, or if a file with that name already exists
-    if (!this.canSave) {
+    if (this.isUploading) {
+      return;
+    }
+    this._saveAttempted = true;
+    if (this.saveError != null) {
       return;
     }
 
@@ -188,6 +203,7 @@ export class TrainingDataUploadDialogComponent implements AfterViewInit {
         fileName: file.name
       };
       this.updateTrainingData(trainingDataFileUpload);
+      this._saveAttempted = false;
       this._showFilenameExists = this.data.availableTrainingData.some(t => t.title === trainingDataFileUpload.fileName);
     }
   }
