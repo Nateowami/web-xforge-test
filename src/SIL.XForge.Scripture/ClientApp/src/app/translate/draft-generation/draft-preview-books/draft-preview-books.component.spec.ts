@@ -12,7 +12,7 @@ import { configureTestingModule, getTestTranslocoModule } from 'xforge-common/te
 import { SFProjectProfileDoc } from '../../../core/models/sf-project-profile-doc';
 import { BuildDto } from '../../../machine-api/build-dto';
 import { DraftHandlingService } from '../draft-handling.service';
-import { DraftPreviewBooksComponent } from './draft-preview-books.component';
+import { BookWithDraft, DraftPreviewBooksComponent } from './draft-preview-books.component';
 
 const mockedActivatedProjectService = mock(ActivatedProjectService);
 const mockedRouter = mock(Router);
@@ -155,8 +155,9 @@ describe('DraftPreviewBooks', () => {
     env.fixture.detectChanges();
     expect(env.getBookButtonAtIndex(0).disabled).toBe(true);
     expect(env.getBookButtonAtIndex(1).disabled).toBe(true);
-    env.getBookButtonAtIndex(0).click();
-    env.getBookButtonAtIndex(1).click();
+    // Clicking a disabled button dispatches nothing, so call navigate directly to reach its own guard
+    void env.component.navigate(env.bookWithDraftAtIndex(0));
+    void env.component.navigate(env.bookWithDraftAtIndex(1));
 
     resolveFirstDraftedChapter(3);
     tick();
@@ -272,6 +273,12 @@ class TestEnvironment {
 
   draftBookCount(): number {
     return this.fixture.nativeElement.querySelectorAll('.draft-book-button').length;
+  }
+
+  bookWithDraftAtIndex(index: number): BookWithDraft {
+    let books: BookWithDraft[] = [];
+    this.component.booksWithDrafts$.subscribe(b => (books = b)).unsubscribe();
+    return books[index];
   }
 
   getBookButtonAtIndex(index: number): HTMLButtonElement {
