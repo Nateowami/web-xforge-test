@@ -89,6 +89,7 @@ export class CheckingQuestionsService {
    * @param questionFilter The filter the adjacent question must match
    * @param userId The ID of the current user, used by the filters that depend on whether the user has answered
    * @param destroyRef The reference to destroy the query when the component gets destroyed.
+   * @param bookNums If supplied, only questions in these books are queried.
    */
   queryAdjacentQuestion(
     projectId: string,
@@ -96,7 +97,8 @@ export class CheckingQuestionsService {
     prevOrNext: 'prev' | 'next',
     questionFilter: QuestionFilter,
     userId: string,
-    destroyRef: DestroyRef
+    destroyRef: DestroyRef,
+    bookNums?: number[]
   ): Promise<RealtimeQuery<QuestionDoc>> {
     const verseRef: VerseRefData = this.isVerseRefData(relativeTo) ? relativeTo : relativeTo.verseRef;
     const currentQuestion: Question | undefined = this.isVerseRefData(relativeTo) ? undefined : relativeTo;
@@ -108,6 +110,7 @@ export class CheckingQuestionsService {
       $and: [
         // Exclude the current question if supplied
         currentQuestion != null ? { [obj<Question>().pathStr(q => q.dataId)]: { $ne: currentQuestion.dataId } } : {},
+        bookNums != null ? { [obj<Question>().pathStr(q => q.verseRef.bookNum)]: { $in: bookNums } } : {},
         {
           $or: [
             // If same book/chapter/verse, compare using date created
