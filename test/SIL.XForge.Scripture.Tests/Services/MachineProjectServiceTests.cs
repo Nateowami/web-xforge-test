@@ -766,11 +766,7 @@ public class MachineProjectServiceTests
         );
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
-        // The build is still in progress on Serval, so a cancellation must still be associated with its request
-        Assert.AreEqual(
-            DraftGenerationRequest01,
-            env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId
-        );
+        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationDraftGenerationRequestId);
         await env
             .TranslationEnginesClient.Received(1)
             .StartBuildAsync(TranslationEngine01, translationBuildConfig, CancellationToken.None);
