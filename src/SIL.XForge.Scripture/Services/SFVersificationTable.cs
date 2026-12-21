@@ -89,7 +89,7 @@ public class SFVersificationTable(
         if (parts.Length != 2)
             return base.VersificationFileExists(versName);
 
-        // Check the custom.vrs of the project whose versification Get would load, i.e. a derived translation's base
+        // Check the same project's custom.vrs that Get loads, which for a derived translation is the base project's
         VersificationOwner? owner = getVersificationOwner(parts[1]);
         if (owner is null)
             return base.VersificationFileExists(versName);
