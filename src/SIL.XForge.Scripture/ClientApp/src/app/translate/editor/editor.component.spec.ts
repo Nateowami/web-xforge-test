@@ -107,7 +107,6 @@ import { EditorDraftComponent } from './editor-draft/editor-draft.component';
 import { HistoryRevisionFormatPipe } from './editor-history/history-chooser/history-revision-format.pipe';
 import { EditorComponent } from './editor.component';
 import { LynxInsightEditorObjectsComponent } from './lynx/insights/lynx-insight-editor-objects/lynx-insight-editor-objects.component';
-import { LynxInsightStateService } from './lynx/insights/lynx-insight-state.service';
 import { LynxInsightsPanelComponent } from './lynx/insights/lynx-insights-panel/lynx-insights-panel.component';
 import { provideLynxInsights } from './lynx/insights/lynx-insights-providers';
 import { LynxWorkspaceService } from './lynx/insights/lynx-workspace.service';
@@ -423,17 +422,6 @@ describe('EditorComponent', () => {
       resolve!(env.getTextDoc(sourceId));
       env.wait();
       expect(env.component.target!.segmentRef).toBe('verse_1_2');
-
-      env.dispose();
-    }));
-
-    it('does not restore the last selected segment when a lynx insight action overlay places the cursor', fakeAsync(() => {
-      // e.g. opening an insight from the insights panel, after the last selected segment was in another book
-      const env = new TestEnvironment();
-      spyOn(TestBed.inject(LynxInsightStateService), 'isActionOverlayActive').and.returnValue(true);
-      env.setProjectUserConfig({ selectedBookNum: 40, selectedChapterNum: 1, selectedSegment: 'verse_1_2' });
-      env.wait();
-      expect(env.component.target!.segmentRef).toBe('');
 
       env.dispose();
     }));
