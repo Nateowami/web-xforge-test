@@ -91,11 +91,30 @@ describe('JoinComponent', () => {
     expect().nothing();
   }));
 
-  it('check sharing link skipped offline', fakeAsync(() => {
-    new TestEnvironment({ isOnline: false, isLoggedIn: true });
-    verify(mockedSFProjectService.onlineJoinWithShareKey(anything())).never();
+  it('asks to connect when opened offline', fakeAsync(() => {
+    const callback = (_: TestEnvironment): void => {
+      when(mockedSFProjectService.onlineJoinWithShareKey(anything())).thenReject(noResponseError());
+    };
+    new TestEnvironment({ callback, isOnline: false, isLoggedIn: true });
     verify(mockedDialogService.openMessage('join.please_connect_to_use_link')).once();
     verify(mockedDialogService.message(anything())).never();
+    verify(mockedErrorHandler.handleError(anything())).never();
+    verify(mockedRouter.navigateByUrl('/projects', anything())).once();
+    expect().nothing();
+  }));
+
+  it('shows only the join result when the realtime connection fails at startup but the server answers', fakeAsync(() => {
+    const callback = (_: TestEnvironment): void => {
+      when(mockedSFProjectService.onlineJoinWithShareKey(anything())).thenReject(
+        new CommandError(CommandErrorCode.NotFound, 'project_link_is_invalid')
+      );
+    };
+    const env = new TestEnvironment({ callback, isOnline: false, isLoggedIn: true });
+    env.onlineStatus = true;
+
+    verify(mockedDialogService.openMessage(anything())).never();
+    verify(mockedDialogService.message('join.project_link_is_invalid')).once();
+    verify(mockedDialogService.message(anything())).once();
     verify(mockedRouter.navigateByUrl('/projects', anything())).once();
     expect().nothing();
   }));
@@ -159,55 +178,62 @@ describe('JoinComponent', () => {
     );
     tick();
 
-    verify(mockedDialogService.message('join.please_connect_to_use_link')).once();
-    verify(mockedDialogService.message(anything())).once();
+    verify(mockedDialogService.openMessage('join.please_connect_to_use_link')).once();
+    verify(mockedDialogService.message(anything())).never();
     verify(mockedErrorHandler.handleError(anything())).never();
     verify(mockedRouter.navigateByUrl('/projects', anything())).once();
     expect().nothing();
   }));
 
-  it('asks to connect when a join request gets no response before the app notices it is offline', fakeAsync(() => {
+  it('waits for the connection to drop and return when a join gets no response while the app seems online', fakeAsync(() => {
     const callback = (_: TestEnvironment): void => {
-      when(mockedSFProjectService.onlineJoinWithShareKey(anything())).thenReject(
-        new CommandError(
-          CommandErrorCode.Other,
-          'Error invoking joinWithShareKey: Http failure response for /command-api/projects: 0 Unknown Error',
-          undefined,
-          0
-        )
-      );
+      when(mockedSFProjectService.onlineJoinWithShareKey(anything()))
+        .thenReject(noResponseError())
+        .thenResolve('project01');
     };
-    new TestEnvironment({ callback, isLoggedIn: true });
-
-    verify(mockedDialogService.message('join.please_connect_to_use_link')).once();
+    const env = new TestEnvironment({ callback, isLoggedIn: true, offlineDialogStaysOpen: true });
+    verify(mockedDialogService.openMessage('join.please_connect_to_use_link')).once();
     verify(mockedErrorHandler.handleError(anything())).never();
-    verify(mockedRouter.navigateByUrl('/projects', anything())).once();
-    expect().nothing();
+    // The online flag is already true, so this is not the connection coming back
+    env.onlineStatus = true;
+    expect(env.offlineDialogClose).not.toHaveBeenCalled();
+
+    env.onlineStatus = false;
+    env.onlineStatus = true;
+
+    expect(env.offlineDialogClose).toHaveBeenCalledTimes(1);
+    verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).twice();
+    verify(mockedRouter.navigateByUrl('/projects/project01', anything())).once();
   }));
 
   it('closes the offline dialog and joins when the connection comes back while it is open', fakeAsync(() => {
-    const env = new TestEnvironment({ isOnline: false, isLoggedIn: true, offlineDialogStaysOpen: true });
+    const callback = (_: TestEnvironment): void => {
+      when(mockedSFProjectService.onlineJoinWithShareKey(anything()))
+        .thenReject(noResponseError())
+        .thenResolve('project01');
+    };
+    const env = new TestEnvironment({ callback, isOnline: false, isLoggedIn: true, offlineDialogStaysOpen: true });
     verify(mockedDialogService.openMessage('join.please_connect_to_use_link')).once();
-
-    // Further offline emissions do not open the dialog again
-    env.onlineStatus = false;
-    verify(mockedDialogService.openMessage(anything())).once();
 
     env.onlineStatus = true;
 
     expect(env.offlineDialogClose).toHaveBeenCalledTimes(1);
-    verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).once();
+    verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).twice();
+    verify(mockedDialogService.openMessage(anything())).once();
     verify(mockedRouter.navigateByUrl('/projects/project01', anything())).once();
     verify(mockedRouter.navigateByUrl('/projects', anything())).never();
   }));
 
   it('does not join when the connection comes back after the user closed the offline dialog', fakeAsync(() => {
-    const env = new TestEnvironment({ isOnline: false, isLoggedIn: true });
+    const callback = (_: TestEnvironment): void => {
+      when(mockedSFProjectService.onlineJoinWithShareKey(anything())).thenReject(noResponseError());
+    };
+    const env = new TestEnvironment({ callback, isOnline: false, isLoggedIn: true });
     verify(mockedRouter.navigateByUrl('/projects', anything())).once();
 
     env.onlineStatus = true;
 
-    verify(mockedSFProjectService.onlineJoinWithShareKey(anything())).never();
+    verify(mockedSFProjectService.onlineJoinWithShareKey(anything())).once();
     verify(mockedRouter.navigateByUrl('/projects', anything())).once();
     expect().nothing();
   }));
@@ -369,8 +395,34 @@ describe('JoinComponent', () => {
       expect(env.displayNameInput.nativeElement.disabled).withContext('online').toBeFalse();
       expect(env.submitButton.nativeElement.disabled).withContext('online').toBeFalse();
     }));
+
+    it('checks the share key once the connection comes back', fakeAsync(() => {
+      const env = new TestEnvironment({ isOnline: false });
+      verify(mockedAnonymousService.checkShareKey(anything())).never();
+      expect(env.offlineNotice).withContext('offline').toBeTruthy();
+      expect(env.submitButton.nativeElement.disabled).withContext('offline').toBeTrue();
+
+      env.onlineStatus = true;
+      env.onlineStatus = false;
+      env.onlineStatus = true;
+
+      verify(mockedAnonymousService.checkShareKey('abc123')).once();
+      verify(mockedDialogService.openMessage(anything())).never();
+      expect(env.offlineNotice).withContext('online').toBeFalsy();
+      expect(env.submitButton.nativeElement.disabled).withContext('online').toBeFalse();
+    }));
   });
 });
+
+/** The error a command gets when its request receives no response, e.g. while offline. */
+function noResponseError(): CommandError {
+  return new CommandError(
+    CommandErrorCode.Other,
+    'Error invoking joinWithShareKey: Http failure response for /command-api/projects: 0 Unknown Error',
+    undefined,
+    0
+  );
+}
 
 interface TestEnvironmentConstructorArgs {
   isOnline?: boolean;
