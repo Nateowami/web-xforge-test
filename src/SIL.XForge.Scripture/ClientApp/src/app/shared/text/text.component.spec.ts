@@ -752,7 +752,7 @@ describe('TextComponent', () => {
 
       expect(previousPresenceChannelSubmit).not.toHaveBeenCalled();
       expect(previousPresenceDocSubmit).not.toHaveBeenCalled();
-      // Presence is announced again only once the next chapter is attached
+      // The next chapter has its own presence channel once it is attached
       expect(env.localPresenceChannel).toBeDefined();
       expect(env.localPresenceChannel).not.toBe(previousLocalPresenceChannel);
     }));
