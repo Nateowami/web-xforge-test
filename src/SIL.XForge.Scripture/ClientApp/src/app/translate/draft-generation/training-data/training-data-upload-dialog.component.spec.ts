@@ -216,12 +216,17 @@ describe('TrainingDataUploadDialogComponent', () => {
     await env.wait();
     expect(env.saveButton.disabled).toBe(false);
     expect(env.saveErrorMessage).toBeNull();
+    // The live region must already be in the DOM before the error appears, so screen readers announce the error
+    const alertRegion: HTMLElement | null = env.saveErrorAlertRegion;
+    expect(alertRegion).not.toBeNull();
 
     // SUT
     env.saveButton.click();
     await env.wait();
 
     expect(env.saveErrorMessage?.textContent).toContain('Choose a training data file to upload.');
+    expect(env.saveErrorAlertRegion).toBe(alertRegion);
+    expect(alertRegion?.contains(env.saveErrorMessage)).toBe(true);
     expect(closed).toBe(false);
     verify(
       mockedFileService.onlineUploadFile(
@@ -363,6 +368,10 @@ class TestEnvironment {
 
   get saveErrorMessage(): HTMLElement | null {
     return this.overlayContainerElement.querySelector('.error-message');
+  }
+
+  get saveErrorAlertRegion(): HTMLElement | null {
+    return this.overlayContainerElement.querySelector('mat-dialog-content [role=alert]');
   }
 
   get saveButton(): HTMLButtonElement {
