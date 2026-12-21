@@ -91,37 +91,29 @@ describe('UserFeedbackComponent', () => {
     expect(env.userConfig.checkingFeedbackDismissalDate).toBeUndefined();
   }));
 
-  it('leaves recording draft feedback to the backend', fakeAsync(() => {
-    const env = new TestEnvironment(FeedbackSourcePage.GenerateDraftPage);
-    when(mockedProjectService.onlineAddUserFeedback(anything(), anything())).thenResolve();
+  for (const source of [FeedbackSourcePage.GenerateDraftPage, FeedbackSourcePage.CommunityCheckingPage] as const) {
+    it(`sends feedback from the ${source} and leaves recording it to the backend`, fakeAsync(() => {
+      const env = new TestEnvironment(source);
+      when(mockedProjectService.onlineAddUserFeedback(anything(), anything())).thenResolve();
+      const feedback: UserFeedbackDialogResult = TestEnvironment.feedbackAbout('project01', source);
 
-    env.sendFeedback(TestEnvironment.feedbackAbout('project01', FeedbackSourcePage.GenerateDraftPage));
+      env.sendFeedback(feedback);
 
-    verify(mockedProjectService.onlineAddUserFeedback(anything(), anything())).once();
-    expect(env.userConfig.draftFeedbackSubmissionDate).toBeUndefined();
-    expect(env.userConfig.checkingFeedbackSubmissionDate).toBeUndefined();
-  }));
+      verify(mockedProjectService.onlineAddUserFeedback('project01', deepEqual(feedback.feedbackParams))).once();
+      verify(mockedDialogService.message('user_feedback.thank_you_for_your_feedback', 'user_feedback.close')).once();
+      // The backend records the submission date in the same request that saves the feedback
+      expect(env.userConfig.draftFeedbackSubmissionDate).toBeUndefined();
+      expect(env.userConfig.checkingFeedbackSubmissionDate).toBeUndefined();
+    }));
+  }
 
-  it('records feedback sent from the notice against the project the notice is shown for', fakeAsync(() => {
-    const env = new TestEnvironment(FeedbackSourcePage.CommunityCheckingPage);
-    when(mockedProjectService.onlineAddUserFeedback(anything(), anything())).thenResolve();
-
-    // The user picked a different project in the dialog
-    env.sendFeedback(TestEnvironment.feedbackAbout('project02'));
-
-    verify(mockedProjectService.onlineAddUserFeedback(anything(), anything())).once();
-    expect(env.isRecent(env.userConfig.checkingFeedbackSubmissionDate)).toBe(true);
-    expect(env.userConfig.checkingFeedbackDismissalDate).toBeUndefined();
-  }));
-
-  it('does not record feedback that failed to send', fakeAsync(() => {
+  it('reports feedback that failed to send', fakeAsync(() => {
     const env = new TestEnvironment(FeedbackSourcePage.CommunityCheckingPage);
     when(mockedProjectService.onlineAddUserFeedback(anything(), anything())).thenReject(new Error('error'));
 
     env.sendFeedback(TestEnvironment.feedbackAbout('project01'));
 
     verify(mockedDialogService.message('user_feedback.error_occurred', 'user_feedback.close')).once();
-    expect(env.userConfig.checkingFeedbackSubmissionDate).toBeUndefined();
   }));
 
   it('does not record anything when the user cancels the dialog', fakeAsync(() => {
