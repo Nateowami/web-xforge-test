@@ -270,7 +270,10 @@ class TestEnvironment {
     this.service = TestBed.inject(LynxInsightOverlayService);
   }
 
-  /** Captures the observer callback, as real resize notifications are delivered after layout, outside fakeAsync. */
+  /**
+   * Replaces ResizeObserver with a fake that lets tests trigger resize notifications themselves. Real notifications are
+   * delivered after layout, which fakeAsync does not control.
+   */
   private setupResizeObserverFake(): void {
     const env = this;
     spyOn(window, 'ResizeObserver').and.callFake(function (callback: ResizeObserverCallback) {
