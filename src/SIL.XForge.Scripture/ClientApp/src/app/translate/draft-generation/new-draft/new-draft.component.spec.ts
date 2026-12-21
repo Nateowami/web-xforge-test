@@ -1275,6 +1275,34 @@ describe('NewDraftComponent', () => {
       expect().nothing();
     }));
 
+    it('still reacts to a draft start after the own build request marked a draft and then failed', fakeAsync(() => {
+      const build$ = new Subject<undefined>();
+      when(mockedDraftGenerationService.startBuildOrGetActiveBuild(anything())).thenReturn(build$);
+      const env = new TestEnvironment(testState);
+      tick();
+      env.component.logicHandler.selectDraftingBooks(['GEN']);
+
+      env.component.generateDraftClicked().catch(() => {}); // the failure propagates to the caller; swallow it here
+      tick();
+      // The backend marks the draft in progress, fails (e.g. the target sync is not allowed), and clears the flag
+      env.setTargetDraftInProgress(true);
+      tick();
+      env.setTargetDraftInProgress(false);
+      tick();
+      build$.error(new Error('failed to start build'));
+      tick();
+      verify(mockedDialogService.message(anything())).never();
+      verify(mockedRouter.navigate(anything())).never();
+
+      // Another user then starts a draft
+      env.startDraftForTarget();
+      tick();
+
+      verify(mockedDialogService.message('draft_generation.draft_already_running')).once();
+      verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
+      expect().nothing();
+    }));
+
     it('does not react to changes while a draft was already in progress on entry', fakeAsync(() => {
       const env = new TestEnvironment(testState, { targetDraftInProgress: true });
       tick();
