@@ -65,9 +65,8 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
 
     navigateToProject$
       .pipe(
-        // switchMap drops the previous attempt (including one still waiting for the project to change) whenever the
-        // route project or user doc changes, so only the latest attempt can navigate. The membership check is inside
-        // the switch so that switching to a project the user is not (yet) on still cancels the previous attempt.
+        // The membership check is inside the switchMap, rather than in a filter before it, so that changing to a
+        // project the user is not on still cancels an attempt that is waiting on the previous project.
         switchMap(projectId =>
           userDoc.data?.sites[environment.siteId].projects?.includes(projectId) === true
             ? this.projectRoute$(projectId)
@@ -89,8 +88,8 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
     }).pipe(
       finalize(() => this.loadingFinished()),
       switchMap(([projectUserConfigDoc, projectDoc]) =>
-        // Nothing may be accessible right now (e.g. a community checker while checking is disabled), so decide again
-        // whenever the project changes (e.g. checking is re-enabled).
+        // The user might not have access to any task yet (e.g. a community checker while checking is disabled), so
+        // check again each time the project changes.
         projectDoc.remoteChanges$.pipe(
           startWith(undefined),
           map(() => this.resolveTask(projectDoc, projectUserConfigDoc.data)),
