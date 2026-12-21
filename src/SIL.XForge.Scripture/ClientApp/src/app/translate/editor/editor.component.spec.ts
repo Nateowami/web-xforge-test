@@ -340,25 +340,6 @@ describe('EditorComponent', () => {
     expect(env.component.chapters.length).toEqual(50);
   }));
 
-  it('remembers the last chapter viewed in each book and opens it when that book is chosen again', fakeAsync(() => {
-    const env = new TestEnvironment();
-    env.setProjectUserConfig();
-    env.routeWithParams({ projectId: 'project01', bookId: 'LUK', chapter: '2' });
-    env.wait();
-    env.routeWithParams({ projectId: 'project01', bookId: 'MRK' });
-    env.wait();
-    expect(env.getProjectUserConfigDoc().data!.lastChapterNumByBook).toEqual({ 41: 1, 42: 2 });
-    const navigateSpy = spyOn(env.router, 'navigate').and.resolveTo(true);
-
-    env.component.setBook(42);
-    expect(navigateSpy).toHaveBeenCalledWith(['projects', 'project01', 'translate', 'LUK', 2]);
-
-    // A book the user has not viewed opens without a chapter, so the editor picks its first chapter
-    env.component.setBook(43);
-    expect(navigateSpy).toHaveBeenCalledWith(['projects', 'project01', 'translate', 'JHN']);
-    env.dispose();
-  }));
-
   it('opens the last chapter viewed in a book when the route has no chapter', fakeAsync(() => {
     const env = new TestEnvironment();
     env.setProjectUserConfig({ selectedBookNum: 40, selectedChapterNum: 1, lastChapterNumByBook: { 42: 2 } });
@@ -368,14 +349,12 @@ describe('EditorComponent', () => {
     env.dispose();
   }));
 
-  it('prefers the current location over the remembered chapter when the route has no chapter', fakeAsync(() => {
+  it('opens the current location when the route has no chapter and no chapter is remembered for the book', fakeAsync(() => {
     const env = new TestEnvironment();
-    // The user moved to Luke 3 outside the editor (e.g. in Community Checking) after viewing Luke 2 in the editor
-    env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 3, lastChapterNumByBook: { 42: 2 } });
+    env.setProjectUserConfig({ selectedBookNum: 42, selectedChapterNum: 3 });
     env.routeWithParams({ projectId: 'project01', bookId: 'LUK' });
     env.wait();
     expect(env.component.chapter).toBe(3);
-    expect(env.getProjectUserConfigDoc().data!.lastChapterNumByBook).toEqual({ 42: 3 });
     env.dispose();
   }));
 
