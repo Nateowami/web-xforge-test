@@ -33,7 +33,7 @@ import { getTextAudioId } from 'realtime-server/lib/esm/scriptureforge/models/te
 import { TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { toVerseRef, VerseRefData } from 'realtime-server/lib/esm/scriptureforge/models/verse-ref-data';
 import { asyncScheduler, BehaviorSubject, combineLatest, merge, Observable, of, Subscription } from 'rxjs';
-import { distinctUntilChanged, filter, map, startWith, take, throttleTime } from 'rxjs/operators';
+import { distinctUntilChanged, filter, map, skip, startWith, take, throttleTime } from 'rxjs/operators';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { DialogService } from 'xforge-common/dialog.service';
 import { DonutChartComponent } from 'xforge-common/donut-chart/donut-chart.component';
@@ -201,6 +201,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
   private projectRemoteChangesSub?: Subscription;
   private questionsRemoteChangesSub?: Subscription;
   private textsChangedSub?: Subscription;
+  private reconnectSub?: Subscription;
   private leavingDeletedText: boolean = false;
   private text?: TextInfo;
   private _scriptureAudioPlayer?: CheckingScriptureAudioPlayerComponent;
@@ -623,6 +624,29 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
                 this.refreshTextInfo();
                 if (this.book != null && !this.projectHasText(this.book, this.chapter)) {
                   this.onTextDeleted(routeProjectId);
+                }
+              });
+
+            // Offline, a routed book or chapter missing from the offline copy still loads (see ensureRoutedTextExists).
+            // If the copy was already current, coming back online sends no project changes, so check again then.
+            const projectDoc: SFProjectProfileDoc = this.projectDoc;
+            this.reconnectSub?.unsubscribe();
+            this.reconnectSub = this.onlineStatusService.onlineStatus$
+              .pipe(
+                distinctUntilChanged(),
+                skip(1),
+                filter(isOnline => isOnline),
+                quietTakeUntilDestroyed(this.destroyRef)
+              )
+              .subscribe(async () => {
+                const bookNum: number | undefined = this.book;
+                const chapterNum: number | undefined = this.chapter;
+                if (bookNum == null || (await this.confirmTextExists(projectDoc, bookNum, chapterNum))) {
+                  return;
+                }
+                // The user may have moved to another book or chapter while the project was being fetched
+                if (this.book === bookNum && this.chapter === chapterNum) {
+                  this.onTextDeleted(projectDoc.id);
                 }
               });
           }
@@ -1614,12 +1638,24 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
     if (!this.onlineStatusService.isOnline) {
       return true;
     }
-    await projectDoc.onlineFetch();
-    if (this.projectHasText(bookNum, chapterNum)) {
+    if (await this.confirmTextExists(projectDoc, bookNum, chapterNum)) {
       return true;
     }
     this.onTextDeleted(projectDoc.id);
     return false;
+  }
+
+  /** Whether the book and chapter are in the project, fetching the project from the server first if they seem not. */
+  private async confirmTextExists(
+    projectDoc: SFProjectProfileDoc,
+    bookNum: number,
+    chapterNum: number | undefined
+  ): Promise<boolean> {
+    if (this.projectHasText(bookNum, chapterNum)) {
+      return true;
+    }
+    await projectDoc.onlineFetch();
+    return this.projectHasText(bookNum, chapterNum);
   }
 
   /** Tells the user the displayed book or chapter no longer exists, then leaves the page. */
@@ -1768,8 +1804,12 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
 
     // Suggest book/chapter from last user selected question
     if (lastSelected?.bookNum != null && lastSelected.chapterNum != null) {
-      // If route book is provided, don't use stored question from a different book
-      if (routeBookNum == null || routeBookNum === lastSelected.bookNum) {
+      // If route book is provided, don't use stored question from a different book. Also skip a chapter a sync has
+      // since removed, or the page would say it was deleted every time the user opens this book.
+      if (
+        (routeBookNum == null || routeBookNum === lastSelected.bookNum) &&
+        this.projectHasText(lastSelected.bookNum, lastSelected.chapterNum)
+      ) {
         suggestedBookChapter = lastSelected;
       }
     }
@@ -1779,8 +1819,12 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
       const firstQuestionVerseRef: VerseRefData | undefined = this.defaultQuestionsQuery!.docs[0]?.data?.verseRef;
 
       if (firstQuestionVerseRef != null) {
-        // If route book is provided, don't use question from a different book
-        if (routeBookNum == null || routeBookNum === firstQuestionVerseRef.bookNum) {
+        // If route book is provided, don't use question from a different book. A sync archives the questions of a
+        // removed book but not of a removed chapter, so the question's chapter may be gone.
+        if (
+          (routeBookNum == null || routeBookNum === firstQuestionVerseRef.bookNum) &&
+          this.projectHasText(firstQuestionVerseRef.bookNum, firstQuestionVerseRef.chapterNum)
+        ) {
           suggestedBookChapter = {
             bookNum: firstQuestionVerseRef.bookNum,
             chapterNum: firstQuestionVerseRef.chapterNum
