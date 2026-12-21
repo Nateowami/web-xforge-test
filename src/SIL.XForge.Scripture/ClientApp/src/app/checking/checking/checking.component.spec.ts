@@ -359,25 +359,54 @@ describe('CheckingComponent', () => {
         flush();
       }));
 
-      it('disables prev/next buttons at the ends of the question list when online but the server has not answered', fakeAsync(() => {
-        // Queries are stubbed so 'ready$' never becomes true, as when the connection drops before the server answers
-        const env = new TestEnvironment({ user: ADMIN_USER, questionScope: 'all', hasConnection: false });
-        env.onlineStatus = true;
-        const questionCount: number = env.questions.length;
+      it('updates prev/next buttons when the server answers after the local results', fakeAsync(() => {
+        const env = new TestEnvironment({ user: ADMIN_USER, projectBookRoute: 'JHN', projectChapterRoute: 1 });
+        const prev = env.previousButton;
+        const next = env.nextButton;
+        const adjacentQuestion = { id: 'q1Id', data: { text: 'Dummy Question' } } as QuestionDoc;
+        const activeQuestion = { id: 'activeQId', data: { text: 'Active Question' } } as QuestionDoc;
 
-        env.selectQuestion(2);
-        env.clickButton(env.previousButton);
-        tick(env.questionReadTimer);
-        env.fixture.detectChanges();
-        expect(env.currentQuestion).toEqual(1);
-        expect(env.previousButton.nativeElement.disabled).toBe(true);
+        // Each query starts with the local (IndexedDB) result, which here lacks the adjacent question
+        const queries: { direction: 'prev' | 'next'; docs$: BehaviorSubject<QuestionDoc[]> }[] = [];
+        spyOn(env.component['checkingQuestionsService'] as any, 'queryAdjacentQuestion').and.callFake(
+          async (_p: string, _q: Question | VerseRefData, direction: 'prev' | 'next') => {
+            const query = mock(RealtimeQuery<QuestionDoc>) as RealtimeQuery<QuestionDoc>;
+            const docs$ = new BehaviorSubject<QuestionDoc[]>([]);
+            when(query.docs$).thenReturn(docs$);
+            when(query.ready$).thenReturn(of(false));
+            queries.push({ direction, docs$ });
+            return instance(query);
+          }
+        );
+        const latestDocs$ = (direction: 'prev' | 'next'): BehaviorSubject<QuestionDoc[]> =>
+          queries.filter(q => q.direction === direction).at(-1)!.docs$;
 
-        env.selectQuestion(questionCount - 1);
-        env.clickButton(env.nextButton);
-        tick(env.questionReadTimer);
+        env.component['activeQuestionDoc$'].next(activeQuestion);
+        tick();
         env.fixture.detectChanges();
-        expect(env.currentQuestion).toEqual(questionCount);
-        expect(env.nextButton.nativeElement.disabled).toBe(true);
+        expect(prev.nativeElement.disabled).toBe(true);
+        expect(next.nativeElement.disabled).toBe(true);
+
+        // The server returns a question the local cache did not have
+        latestDocs$('prev').next([adjacentQuestion]);
+        latestDocs$('next').next([adjacentQuestion]);
+        env.fixture.detectChanges();
+        expect(prev.nativeElement.disabled).toBe(false);
+        expect(next.nativeElement.disabled).toBe(false);
+
+        // A query replaced by a later active question no longer affects the buttons
+        const oldPrevDocs$ = latestDocs$('prev');
+        const oldNextDocs$ = latestDocs$('next');
+        env.component['activeQuestionDoc$'].next(activeQuestion);
+        tick();
+        env.fixture.detectChanges();
+        expect(prev.nativeElement.disabled).toBe(true);
+        expect(next.nativeElement.disabled).toBe(true);
+        oldPrevDocs$.next([adjacentQuestion]);
+        oldNextDocs$.next([adjacentQuestion]);
+        env.fixture.detectChanges();
+        expect(prev.nativeElement.disabled).toBe(true);
+        expect(next.nativeElement.disabled).toBe(true);
 
         env.waitForAudioPlayer();
         discardPeriodicTasks();
