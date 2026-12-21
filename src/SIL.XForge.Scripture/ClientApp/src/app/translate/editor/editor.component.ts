@@ -1644,8 +1644,6 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     if (this.target == null || this.text == null) return;
     if (
       selectedSegment == null &&
-      // The Lynx insight action overlay places the cursor at the insight, which may be in a different segment
-      !this.editorInsightState.isActionOverlayActive() &&
       this.projectUserConfigDoc?.data != null &&
       this.projectUserConfigDoc.data.selectedBookNum === this.text.bookNum &&
       this.projectUserConfigDoc.data.selectedChapterNum === this.chapter &&
