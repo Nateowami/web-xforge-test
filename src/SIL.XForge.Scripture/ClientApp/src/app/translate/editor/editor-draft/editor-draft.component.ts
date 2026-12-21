@@ -100,8 +100,11 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   @Input() isRightToLeft!: boolean;
   @Input() fontSize?: string;
   @Input() timestamp?: Date;
-  /** Emits the draft revision being displayed, both when it is first chosen and when the user selects another. */
-  @Output() revisionSelect = new EventEmitter<Revision>();
+  /**
+   * Emits the draft revision being displayed, both when it is first chosen and when the user selects another, or
+   * `undefined` when the chapter has no draft revisions.
+   */
+  @Output() revisionSelect = new EventEmitter<Revision | undefined>();
 
   @Output() applyInProgress: EventEmitter<boolean> = new EventEmitter();
 
@@ -325,6 +328,8 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
                     return { textDocId, timestamp: this.selectedRevision?.timestamp };
                   } else {
                     this.selectedRevision = undefined;
+                    // The draft tab stays open across chapters, so clear the previous chapter's date from its tooltip
+                    this.revisionSelect.emit(undefined);
                     return { textDocId };
                   }
                 })

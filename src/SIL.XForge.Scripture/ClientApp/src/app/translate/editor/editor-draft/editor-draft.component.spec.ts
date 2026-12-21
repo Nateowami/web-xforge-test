@@ -464,7 +464,7 @@ describe('EditorDraftComponent', () => {
     );
     when(mockActivatedProjectService.changes$).thenReturn(of(testProjectDoc));
     spyOn<any>(component, 'getTargetOps').and.returnValue(of(targetDelta.ops!));
-    const emitted: Revision[] = [];
+    const emitted: (Revision | undefined)[] = [];
     component.revisionSelect.subscribe(revision => emitted.push(revision));
     // Open the older draft by its timestamp, as the draft preview does
     fixture.componentInstance.timestamp = new Date(draftHistory[1].timestamp);
@@ -482,6 +482,32 @@ describe('EditorDraftComponent', () => {
     flush();
   }));
 
+  it('should emit undefined when moving to a chapter that has no draft revisions', fakeAsync(() => {
+    const testProjectDoc: SFProjectProfileDoc = {
+      data: createTestProjectProfile()
+    } as SFProjectProfileDoc;
+    when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), 1)).thenReturn(of(draftHistory));
+    when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), 2)).thenReturn(of([]));
+    when(mockActivatedProjectService.changes$).thenReturn(of(testProjectDoc));
+    spyOn<any>(component, 'getTargetOps').and.returnValue(of(targetDelta.ops!));
+    const emitted: (Revision | undefined)[] = [];
+    component.revisionSelect.subscribe(revision => emitted.push(revision));
+
+    fixture.detectChanges();
+    tick(EDITOR_READY_TIMEOUT);
+    expect(emitted).toEqual([draftHistory[0]]);
+
+    // SUT
+    component.chapter = 2;
+    component.ngOnChanges();
+    fixture.detectChanges();
+    tick(EDITOR_READY_TIMEOUT);
+
+    expect(component.draftCheckState).toEqual('draft-empty');
+    expect(emitted).toEqual([draftHistory[0], undefined]);
+    flush();
+  }));
+
   it('should emit the displayed revision again when the locale changes', fakeAsync(() => {
     const testProjectDoc: SFProjectProfileDoc = {
       data: createTestProjectProfile()
@@ -491,7 +517,7 @@ describe('EditorDraftComponent', () => {
     );
     when(mockActivatedProjectService.changes$).thenReturn(of(testProjectDoc));
     spyOn<any>(component, 'getTargetOps').and.returnValue(of(targetDelta.ops!));
-    const emitted: Revision[] = [];
+    const emitted: (Revision | undefined)[] = [];
     component.revisionSelect.subscribe(revision => emitted.push(revision));
     fixture.componentInstance.timestamp = new Date(draftHistory[1].timestamp);
 
