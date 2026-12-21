@@ -150,10 +150,9 @@ export class ConnectProjectComponent extends DataLoadingComponent implements OnI
     if (!this.connectProjectForm.valid || this.projectsFromParatext == null) {
       return;
     }
-    // Text that does not match a project or resource reaches the form as no source at all, because ProjectSelectComponent
-    // is not a form validator (making it one would change validity in every form that uses it). So check the project
-    // select itself rather than connecting without the source the user tried to enter. This uses `invalid` rather than
-    // `isValid` because a disabled select (no projects to choose from) is neither valid nor invalid.
+    // ProjectSelectComponent is not a form validator, so the form is valid and has no source when the text entered does
+    // not match a project or resource. Check the select itself, so the project is not connected without the intended
+    // source. `isValid` would not work, because it is also false when the select is disabled (no projects to list).
     if (this.sourceProjectSelect?.paratextIdControl.invalid === true) {
       return;
     }
