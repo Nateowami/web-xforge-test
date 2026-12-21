@@ -31,7 +31,7 @@ describe('TextDocDocumentFactory', () => {
     const book = doc.children[0] as ScriptureParagraph;
     expect(book.type).toBe(ScriptureNodeType.Paragraph);
     expect(book.style).toBe('id');
-    // Offsets are unchanged: 'RUT - Test\n' + chapter + verse
+    // 'RUT - Test\n' (11) + chapter embed (1) + verse embed (1)
     expect(verseTextOffset(doc)).toBe(13);
   });
 
@@ -55,9 +55,9 @@ describe('TextDocDocumentFactory', () => {
       contentChanges: new Delta().retain(10).retain(1, { book: null, para: { style: 'mt1' } }).ops
     });
 
-    // Not 'p', which is what Lynx makes of a newline that has lost its para attribute
     const para = doc.children[0] as ScriptureParagraph;
     expect(para.type).toBe(ScriptureNodeType.Paragraph);
+    // If the para attribute were lost, Lynx would report an implicit 'p' paragraph
     expect(para.style).toBe('mt1');
     expect(verseTextOffset(doc)).toBe(13);
   });
