@@ -3064,7 +3064,7 @@ describe('EditorComponent', () => {
       env.setCurrentUser('user04');
       env.wait();
 
-      // Allow check for mobile viewports to return TRUE
+      // Simulate a mobile viewport
       env.breakpointObserver.matchedResult = true;
       env.clickSegmentRef('verse_1_3');
       env.insertNoteFab.nativeElement.click();
@@ -3083,13 +3083,13 @@ describe('EditorComponent', () => {
       expect(env.mobileNoteTextArea).toBeTruthy();
       expect(env.component.mobileNoteControl.value).toEqual('unsaved mobile note');
       expect(window.getComputedStyle(env.insertNoteFab.nativeElement)['visibility']).toBe('hidden');
-      // Like when the sheet is first opened, the textarea is focused again after the on-screen keyboard has had time
-      // to resize the page, as that can move focus away from it
+      // The on-screen keyboard resizing the page can move focus away from the textarea. Simulate that with a blur, and
+      // check that the textarea is focused after the delay.
       env.mobileNoteTextArea!.blur();
       tick(650);
       expect(document.activeElement).toBe(env.mobileNoteTextArea);
 
-      // The restored bottom sheet works as before, and the fab is shown again for the still selected verse
+      // The note can be saved from the restored bottom sheet, and the FAB is then shown for the still selected verse
       env.saveMobileNoteButton!.click();
       env.wait();
       expect(env.mobileNoteTextArea).toBeFalsy();
