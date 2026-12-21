@@ -114,8 +114,8 @@ public class ServalData
     /// </summary>
     /// <remarks>
     /// This is set when the build is queued, and is only meaningful while <see cref="PreTranslationQueuedAt"/> or
-    /// <see cref="PreTranslationJobId"/> is set. It lets a cancellation before the build reaches Serval be associated
-    /// with its draft generation request.
+    /// <see cref="PreTranslationJobId"/> is set. If the build is cancelled before it reaches Serval, this identifies
+    /// the draft generation request that was cancelled.
     /// </remarks>
     public string? PreTranslationDraftGenerationRequestId { get; set; }
 
