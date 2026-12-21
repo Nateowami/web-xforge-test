@@ -1054,7 +1054,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
   }
 
   onBookSelect(book: number): void {
-    const navChapterNum: number = this.projectDoc!.data!.texts.find(t => t.bookNum === book)?.chapters[0].number ?? 1;
+    const navChapterNum: number = getExistingChapterNum(this.projectDoc!.data, book) ?? 1;
     this.navigateBookChapter(this.projectDoc!.id, this.activeQuestionScope!, book, navChapterNum);
   }
 
@@ -1215,7 +1215,9 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
       textsByBookId: this.textsByBookId,
       questionsSorted: this.questionDocs,
       currentBook: this._book,
-      currentChapter: this._chapter
+      // The page can be on a chapter the book does not have (the active question's chapter was removed), and audio
+      // cannot be saved for that chapter
+      currentChapter: getExistingChapterNum(this.projectDoc.data, this._book, this._chapter)
     };
     await this.chapterAudioDialogService.openDialog(dialogConfig);
     this.updateAudioMissingWarning();
