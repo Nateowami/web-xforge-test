@@ -175,15 +175,17 @@ describe('ResumeTranslateService', () => {
     routerEvents$.next(new NavigationEnd(-1, '', '')); // Trigger route change
 
     verify(userConfigDoc.submitJson0Op(anything())).once();
-    expect(opsSets.length).toEqual(4);
+    expect(opsSets.length).toEqual(5);
     expect(opsSets[0].path).toContain('puc.selectedTask');
     expect(opsSets[0].value).toEqual('translate');
     expect(opsSets[1].path).toContain('puc.selectedBookNum');
     expect(opsSets[1].value).toEqual(41);
     expect(opsSets[2].path).toContain('puc.selectedChapterNum');
     expect(opsSets[2].value).toEqual(23);
-    expect(opsSets[3].path).toContain('puc.lastChapterNumByBook');
-    expect(opsSets[3].value).toEqual({ 41: 23 });
+    expect(opsSets[3].path).toContain('puc.selectedSegment');
+    expect(opsSets[3].value).toEqual('');
+    expect(opsSets[4].path).toContain('puc.lastChapterNumByBook');
+    expect(opsSets[4].value).toEqual({ 41: 23 });
   }));
 
   describe('last chapter viewed in each book', () => {
@@ -223,7 +225,19 @@ describe('ResumeTranslateService', () => {
       expect(env.config.lastChapterNumByBook).toEqual({ 40: 2 });
     }));
 
-    it('leaves the location alone on a page load without a chapter', fakeAsync(() => {
+    it('records the remembered chapter on a page load without a chapter', fakeAsync(() => {
+      const env = new TestEnvironment({
+        selectedBookNum: 41,
+        selectedChapterNum: 1,
+        lastChapterNumByBook: { 40: 2, 41: 1 }
+      });
+      env.setRoute('translate', { projectId: 'project01', bookId: 'MAT' });
+      env.loadConfig();
+      expect(env.config.selectedBookNum).toBe(40);
+      expect(env.config.selectedChapterNum).toBe(2);
+    }));
+
+    it('leaves the location alone on a community checking page load without a chapter', fakeAsync(() => {
       const env = new TestEnvironment({ selectedBookNum: 40, selectedChapterNum: 2 });
       env.setRoute('checking', { projectId: 'project01', bookId: 'MAT' });
       env.loadConfig();
@@ -235,6 +249,38 @@ describe('ResumeTranslateService', () => {
       env.navigate('translate', { projectId: 'project02', bookId: 'MAT', chapter: '2' });
       expect(env.config.selectedBookNum).toBeUndefined();
       expect(env.config.lastChapterNumByBook).toBeUndefined();
+    }));
+  });
+
+  describe('selected segment', () => {
+    const savedLocation: Partial<SFProjectUserConfig> = {
+      selectedBookNum: 41,
+      selectedChapterNum: 1,
+      selectedSegment: 'verse_1_5',
+      selectedSegmentChecksum: 123
+    };
+
+    it('is cleared on a page load at another book', fakeAsync(() => {
+      const env = new TestEnvironment(savedLocation);
+      env.setRoute('translate', { projectId: 'project01', bookId: 'MAT', chapter: '1' });
+      env.loadConfig();
+      expect(env.config.selectedSegment).toBe('');
+      // A missing checksum would make the editor in the user's other sessions reload
+      expect(env.config.selectedSegmentChecksum).toBe(123);
+    }));
+
+    it('is cleared when navigating to another chapter', fakeAsync(() => {
+      const env = new TestEnvironment(savedLocation);
+      env.navigate('translate', { projectId: 'project01', bookId: 'MRK', chapter: '2' });
+      expect(env.config.selectedSegment).toBe('');
+      expect(env.config.selectedSegmentChecksum).toBe(123);
+    }));
+
+    it('is kept on a page load at the same location', fakeAsync(() => {
+      const env = new TestEnvironment(savedLocation);
+      env.setRoute('translate', { projectId: 'project01', bookId: 'MRK', chapter: '1' });
+      env.loadConfig();
+      expect(env.config.selectedSegment).toBe('verse_1_5');
     }));
   });
 
