@@ -125,3 +125,9 @@
     }
   }
 }
+
+.error-message {
+  display: block;
+  margin-top: 10px;
+  color: var(--sf-error-color);
+}
