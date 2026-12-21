@@ -1578,23 +1578,32 @@ public class ParatextService : DisposableBase, IParatextService
         return scrText == null ? null : CommentTags.Get(scrText);
     }
 
+    /// <summary> Finds the comment tag that Paratext considers to be the same tag as the one given. </summary>
+    /// <returns> The id of the matching tag, or null if there is none. </returns>
+    public int? FindCommentTagId(UserSecret userSecret, string paratextId, NoteTag noteTag)
+    {
+        CommentTags commentTags = GetCommentTags(userSecret, paratextId);
+        int tagId = commentTags.FindMatchingTag(new CommentTag(noteTag.Name, noteTag.Icon));
+        // The to do tag is returned as the default if a matching tag does not exist
+        return tagId == CommentTag.toDoTagId ? null : tagId;
+    }
+
     /// <summary> Adds the comment tag to the list of comment tags if that tag does not already exist. </summary>
     /// <returns> The id of the tag that was added. </returns>
     public int UpdateCommentTag(UserSecret userSecret, string paratextId, NoteTag noteTag)
     {
-        CommentTags commentTags = GetCommentTags(userSecret, paratextId);
         if (noteTag.TagId != NoteTag.notSetId)
         {
             // Disallow updating existing comment tags from SF
             throw new ArgumentException("Cannot update an existing comment tag via Scripture Forge");
         }
-        var newCommentTag = new CommentTag(noteTag.Name, noteTag.Icon);
         // Check that the tag does not already exist
-        if (commentTags.FindMatchingTag(newCommentTag) == CommentTag.toDoTagId)
-        {
-            // The to do tag is returned as the default if a matching tag does not exist
-            commentTags.AddOrUpdate(newCommentTag);
-        }
+        int? existingTagId = FindCommentTagId(userSecret, paratextId, noteTag);
+        if (existingTagId != null)
+            return existingTagId.Value;
+        CommentTags commentTags = GetCommentTags(userSecret, paratextId);
+        var newCommentTag = new CommentTag(noteTag.Name, noteTag.Icon);
+        commentTags.AddOrUpdate(newCommentTag);
         return commentTags.FindMatchingTag(newCommentTag);
     }
 
