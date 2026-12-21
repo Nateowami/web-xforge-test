@@ -623,22 +623,19 @@ export class DraftJobsComponent extends DataLoadingComponent implements OnInit {
     if (cancelEvents.length > 1) {
       console.log(`Request group ${requestId} has more than one CancelPreTranslationBuildAsync event.`);
     }
-    const cancelEvent: EventMetric | undefined = cancelEvents[0];
-
-    if (cancelEvent != null) {
-      if (finishEvent == null) {
-        // Probably possible if examining at the wrong moment or the BuildCompletedAsync event never came over the network.
-        console.log(
-          `Request group ${requestId} has a CancelPreTranslationBuildAsync event but no BuildCompletedAsync event.`
-        );
-      } else {
-        const buildState: any = finishEvent.payload?.buildState;
-        if (buildState !== 'Canceled') {
-          throw new Error(
-            `Unexpected data. Request ${requestId} had a CancelPreTranslationBuildAsync event, but BuildCompletedAsync says buildState is ${buildState}.`
-          );
-        }
-      }
+    // A cancel attempt that did not stop the build is left in additionalEvents, so it does not affect the job's status.
+    const cancelEvent: EventMetric | undefined = cancelEvents.find(event =>
+      DraftJobsComponent.isCancelEffective(event, buildEvent, finishEvent)
+    );
+    if (cancelEvents.length > 0 && cancelEvent == null) {
+      console.log(
+        `Request group ${requestId} has a CancelPreTranslationBuildAsync event, but the build was not cancelled.`
+      );
+    } else if (cancelEvent != null && finishEvent == null) {
+      // Probably possible if examining at the wrong moment or the BuildCompletedAsync event never came over the network.
+      console.log(
+        `Request group ${requestId} has a CancelPreTranslationBuildAsync event but no BuildCompletedAsync event.`
+      );
     }
 
     const additionalEvents: EventMetric[] = events.filter(
@@ -646,6 +643,20 @@ export class DraftJobsComponent extends DataLoadingComponent implements OnInit {
     );
 
     return [startEvent, buildEvent, finishEvent, cancelEvent, additionalEvents];
+  }
+
+  /**
+   * Whether a cancel event stopped the build. Cancel events are recorded even if Serval had nothing to cancel or could
+   * not be reached, in which case the build may carry on.
+   */
+  private static isCancelEffective(
+    cancelEvent: EventMetric,
+    buildEvent: EventMetric | undefined,
+    finishEvent: EventMetric | undefined
+  ): boolean {
+    if (finishEvent != null) return finishEvent.payload?.buildState === 'Canceled';
+    const startedOnServal: boolean = buildEvent?.result != null;
+    return !startedOnServal || cancelEvent.exception == null;
   }
 
   private static getDraftGenerationRequestId(event: EventMetric): string | undefined {
