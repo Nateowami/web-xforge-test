@@ -4065,6 +4065,7 @@ public class ParatextServiceTests
             Name = NoteTag.checkingTagName,
         };
 
+        Assert.That(env.Service.FindCommentTagId(userSecret, paratextId, checkingTag), Is.EqualTo(checkingTagId));
         Assert.That(env.Service.UpdateCommentTag(userSecret, paratextId, checkingTag), Is.EqualTo(checkingTagId));
     }
 
@@ -4093,6 +4094,7 @@ public class ParatextServiceTests
             Name = NoteTag.checkingTagName,
         };
 
+        Assert.That(env.Service.FindCommentTagId(userSecret, paratextId, checkingTag), Is.Null);
         int tagId = env.Service.UpdateCommentTag(userSecret, paratextId, checkingTag);
 
         Assert.That(tagId, Is.EqualTo(env.TagCount + 1));
