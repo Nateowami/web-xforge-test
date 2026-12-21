@@ -3420,6 +3420,7 @@ public partial class MachineApiService(
                 cancellationToken: cancellationToken
             ) ?? throw new BuildAlreadyRunningException("A draft build is already queued for this project.");
         string buildJobId;
+        bool changingDraftInProgress = false;
         try
         {
             if (abandonedJobId is not null)
@@ -3454,6 +3455,8 @@ public partial class MachineApiService(
                 }
             }
 
+            // From here on, Serval has no build running, and this request clears and sets the draft in progress flag
+            changingDraftInProgress = true;
             buildJobId = await StartClaimedPreTranslationBuildAsync(
                 curUserId,
                 buildConfig,
@@ -3461,7 +3464,7 @@ public partial class MachineApiService(
                 draftGenerationRequestId
             );
         }
-        catch (Exception e)
+        catch
         {
             // Release the claim so the failed request does not block subsequent build requests
             await projectSecrets.UpdateAsync(
@@ -3470,12 +3473,10 @@ public partial class MachineApiService(
                 cancellationToken: CancellationToken.None
             );
 
-            // The build was not queued, so do not leave the draft marked as in progress, unless a build is running on
-            // Serval. A failure here is only logged, so that the caller still gets the original exception.
-            if (
-                e is not BuildAlreadyRunningException
-                && projectDoc.Data.TranslateConfig.DraftConfig.DraftInProgress == true
-            )
+            // The build was not queued, so do not leave the draft marked as in progress. Only do so once this request
+            // has seen that no build is running on Serval, as before then the flag may belong to a running build. A
+            // failure here is only logged, so that the caller still gets the original exception.
+            if (changingDraftInProgress && projectDoc.Data.TranslateConfig.DraftConfig.DraftInProgress == true)
             {
                 try
                 {
