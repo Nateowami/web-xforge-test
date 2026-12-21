@@ -135,7 +135,6 @@ describe('LynxInsightsPanelComponent', () => {
         useValue: {
           filter: { types: ['info', 'warning', 'error'], scope: 'chapter' },
           sortOrder: 'severity',
-          queryParamName: 'insight',
           actionOverlayApplyPrimaryActionChord: { altKey: true, shiftKey: true, key: 'Enter' },
           panelLinkTextGoalLength: 30,
           panelOptimizationThreshold: OPTIMIZATION_THRESHOLD
@@ -255,11 +254,18 @@ describe('LynxInsightsPanelComponent', () => {
       const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
 
       const node = createTestNode('Test insight', 'warning', differentBookInsight);
+      const linkState = { lynxInsightId: differentBookInsight.id };
+      when(mockLynxInsightStateService.getInsightLinkState(differentBookInsight.id)).thenReturn(linkState);
 
       env.component.onLeafNodeClick(node);
       tick();
 
-      verify(mockRouter.navigate(anything(), anything())).once();
+      verify(
+        mockRouter.navigate(
+          deepEqual(['/projects', 'project1', 'translate', 'MRK', 2]),
+          deepEqual({ state: linkState })
+        )
+      ).once();
       // The state service shows the insight from the link, as the navigation may recreate the editor
       verify(mockLynxInsightStateService.updateDisplayState(anything())).never();
     }));

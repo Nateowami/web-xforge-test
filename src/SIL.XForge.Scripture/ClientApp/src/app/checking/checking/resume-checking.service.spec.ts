@@ -184,8 +184,9 @@ describe('ResumeCheckingService', () => {
       fn({
         set: (path: any, value: any) => {
           opsSets.push({ path: path.toString(), value });
-        }
-      } as Json0OpBuilder<SFProjectUserConfig>);
+        },
+        unset: () => {}
+      } as unknown as Json0OpBuilder<SFProjectUserConfig>);
     });
 
     service['projectUserConfigDoc$'].next(instance(userConfigDoc));
