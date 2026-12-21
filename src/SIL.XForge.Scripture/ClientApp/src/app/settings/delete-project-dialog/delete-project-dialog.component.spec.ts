@@ -43,7 +43,6 @@ describe('DeleteProjectDialogComponent', () => {
     env.inputValue(env.projectInput, 'project01');
     expect(env.component.deleteDisabled).toBe(false);
 
-    // The dialog was opened while online and the connection dropped afterwards
     env.setOnline(false);
     expect(env.component.deleteDisabled).toBe(true);
     expect(env.offlineMessage).not.toBeNull();
