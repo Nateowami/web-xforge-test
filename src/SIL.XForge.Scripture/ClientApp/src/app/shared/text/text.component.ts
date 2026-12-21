@@ -1395,7 +1395,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
 
     await this.submitLocalPresenceChannel(null);
     await this.submitLocalPresenceDoc(null);
-    // Nothing else (e.g. coming back online) may submit presence on this text until presences are attached again
+    // Prevent presence from being submitted on the text being left, e.g. if the user comes online before the next loads
     this.localPresenceChannel = undefined;
     this.localPresenceDoc = undefined;
 
