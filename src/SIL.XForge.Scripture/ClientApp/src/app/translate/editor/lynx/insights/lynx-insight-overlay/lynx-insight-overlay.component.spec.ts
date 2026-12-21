@@ -23,7 +23,6 @@ const mockedI18nService = mock(I18nService);
 const defaultInsightConfig: LynxInsightConfig = {
   filter: { types: ['info', 'warning', 'error'], scope: 'chapter' },
   sortOrder: 'severity',
-  queryParamName: 'insight',
   actionOverlayApplyPrimaryActionChord: { altKey: true, shiftKey: true, key: 'Enter' },
   panelLinkTextGoalLength: 30,
   panelOptimizationThreshold: 10
