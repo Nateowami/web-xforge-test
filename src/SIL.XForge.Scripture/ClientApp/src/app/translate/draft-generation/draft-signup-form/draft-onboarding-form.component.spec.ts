@@ -71,10 +71,10 @@ describe('DraftOnboardingFormComponent', () => {
 
     expect(env.offlineMessage).toBeNull();
     expect(env.submitButton.nativeElement.disabled).toBe(false);
-    // The already-submitted check skipped while offline runs on reconnecting
+    // The already-submitted check waits for the app to be online
     verify(mockedOnboardingRequestService.getOpenOnboardingRequest('project01')).once();
     verify(mockedDialogService.message(anything(), anything(), anything())).never();
-    // The source project pickers are filled once online, not left empty by a failed offline load
+    // The options for the source project pickers also load only once the app is online
     verify(mockedParatextService.getProjects()).once();
     verify(mockedParatextService.getResources()).once();
     expect(env.component.availableProjects.map(p => p.paratextId)).toEqual(['pt01']);
