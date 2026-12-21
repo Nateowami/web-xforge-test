@@ -607,7 +607,7 @@ public class LazyScrTextCollectionTests
                     break;
             }
 
-            // Configure the service to return the scripture text. A new one is created each time, like ScrText.
+            // Configure the service to return the scripture text, creating a new one for each call like the real method
             Service
                 .Configure()
                 .CreateScrText(Arg.Any<string>(), Arg.Is<ProjectName>(p => p.ShortName == projectName))
