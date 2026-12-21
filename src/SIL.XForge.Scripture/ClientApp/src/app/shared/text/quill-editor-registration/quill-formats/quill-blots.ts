@@ -287,7 +287,7 @@ export class NoteEmbed extends QuillEmbedBlot {
           return text + linkText;
         }
 
-        // Paratext converts the "//" in a URL to an optbreak, so display the USFM for it
+        // An optbreak is "//" in USFM, and Paratext also reads the "//" in a URL as one
         if (op.insert?.optbreak != null) {
           return text + '//';
         }
