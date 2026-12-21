@@ -1081,7 +1081,8 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
   }
 
   private openBottomSheet(template: TemplateRef<any>): void {
-    // The bottom sheet has no backdrop, so it would otherwise stay above the navigation drawer on narrow screens
+    // Without a backdrop, the user can open the navigation drawer while the sheet is showing. On narrow screens the
+    // sheet would then cover the drawer's menu items, so it needs the panel class that hides it.
     this.bottomSheetRef = this.bottomSheet.open(template, {
       hasBackdrop: false,
       panelClass: HIDE_UNDER_MENU_DRAWER_PANEL_CLASS
