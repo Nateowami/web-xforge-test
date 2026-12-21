@@ -5561,6 +5561,9 @@ public class MachineApiServiceTests
         await env.Projects.UpdateAsync(Project01, u => u.Set(p => p.TranslateConfig.DraftConfig.DraftInProgress, true));
         env.TranslationEnginesClient.GetCurrentBuildAsync(TranslationEngine01, null, CancellationToken.None)
             .Throws(ServalApiExceptions.NoContent);
+        List<bool> draftInProgressStates = [];
+        env.Projects.EntityChanged = p =>
+            draftInProgressStates.Add(p.TranslateConfig.DraftConfig.DraftInProgress == true);
 
         // SUT
         await env.Service.StartPreTranslationBuildAsync(
@@ -5571,7 +5574,31 @@ public class MachineApiServiceTests
 
         env.BackgroundJobClient.Received(1).Create(Arg.Any<Job>(), Arg.Any<IState>());
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
+        // Clients see a draft start as the flag turning on, so the stale flag must be turned off first
+        Assert.That(draftInProgressStates, Is.EqualTo([false, true]));
+    }
+
+    [Test]
+    public async Task StartPreTranslationBuildAsync_KeepsDraftInProgressWhenFailingBeforeServalCheck()
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        await env.Projects.UpdateAsync(Project01, u => u.Set(p => p.TranslateConfig.DraftConfig.DraftInProgress, true));
+        env.TranslationEnginesClient.GetCurrentBuildAsync(TranslationEngine01, null, Arg.Any<CancellationToken>())
+            .Throws(new OperationCanceledException());
+
+        // SUT
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            env.Service.StartPreTranslationBuildAsync(
+                User01,
+                new BuildConfig { ProjectId = Project01 },
+                CancellationToken.None
+            )
+        );
+
+        // Without a reply from Serval, the flag may belong to a build that is running there
         Assert.IsTrue(env.Projects.Get(Project01).TranslateConfig.DraftConfig.DraftInProgress);
+        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
     }
 
     [Test]
