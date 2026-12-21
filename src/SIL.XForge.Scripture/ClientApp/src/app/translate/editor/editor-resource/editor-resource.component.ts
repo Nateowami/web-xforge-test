@@ -18,11 +18,15 @@ export class EditorResourceComponent implements AfterViewInit, OnChanges {
   @Input() projectId?: string;
   @Input() bookNum?: number;
   @Input() chapter?: number;
-  @Input() segmentRef?: string;
   @Input() highlightSegment?: boolean;
   @Output() textUpdated = new EventEmitter<TextUpdatedEvent>();
 
   @ViewChild(TextComponent) resourceText!: TextComponent;
+
+  /** The resource's text, once it is shown. It is not shown until the tab has a project id. */
+  get text(): TextComponent | undefined {
+    return this.resourceText;
+  }
 
   isRightToLeft = false;
   fontSize?: string;
