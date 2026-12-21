@@ -427,6 +427,9 @@ describe('DraftImportWizardComponent', () => {
     env.selectProject('paratext04');
     expect(env.component.canEditProject).toBe(false);
     expect(env.errorNotices).toContain(cannotEditMessage);
+    // The earlier click on Next must not leave a wait message that never ends: this project never loads further
+    expect(env.errorNotices).not.toContain(selectProjectMessage);
+    expect(env.errorNotices).not.toContain('Please wait for the project to load');
     expect(env.nextButton(1).disabled).toBe(true);
 
     // Typing text that is not a project again asks for a project straight away, as the user already tried to continue
