@@ -5,7 +5,11 @@ import { anything, instance, mock, resetCalls, verify } from 'ts-mockito';
 import { AuthService } from 'xforge-common/auth.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
-import { CONNECTION_IDLE_TIMEOUT_MS, NotificationServiceBase } from './notification-service-base';
+import {
+  CONNECTION_IDLE_TIMEOUT_MS,
+  CONNECTION_RETRY_INTERVAL_MS,
+  NotificationServiceBase
+} from './notification-service-base';
 
 const mockedErrorReportingService = mock(ErrorReportingService);
 
@@ -287,20 +291,64 @@ describe('NotificationServiceBase', () => {
     tick(CONNECTION_IDLE_TIMEOUT_MS);
   }));
 
-  it('tries to connect again after a failed start', fakeAsync(() => {
+  it('subscribes earlier subscribers once another subscriber starts the connection', fakeAsync(() => {
     connection.startError = new Error('Unable to connect to the server with any of the available transports.');
-    const subscription1 = service.testNotifications$('project01').subscribe();
+    const received: string[] = [];
+    let reconnectedCount = 0;
+    const subscription1 = service.testNotifications$('project01').subscribe(state => received.push(state));
+    const reconnectedSubscription = service.reconnected$('project01').subscribe(() => reconnectedCount++);
     flushMicrotasks();
     expect(connection.state).toBe(HubConnectionState.Disconnected);
 
     connection.startError = undefined;
     const subscription2 = service.testNotifications$('project02').subscribe();
     flushMicrotasks();
-    expect(connection.startCount).toBe(2);
-    expect(connection.invoked).toEqual(['subscribeToProject:project02']);
+    expect(connection.state).toBe(HubConnectionState.Connected);
+    // project01 is subscribed too, rather than going without notifications until the app goes offline and back online
+    expect(connection.invoked).toContain('subscribeToProject:project01');
+    expect(connection.invoked).toContain('subscribeToProject:project02');
+    connection.receive('notifyTest', 'project01', 'state');
+    expect(received).toEqual(['state']);
+    // Notifications sent before the subscription were missed, so subscribers are told to refresh
+    expect(reconnectedCount).toBe(1);
     subscription1.unsubscribe();
+    reconnectedSubscription.unsubscribe();
     subscription2.unsubscribe();
     tick(CONNECTION_IDLE_TIMEOUT_MS);
+  }));
+
+  it('tries to connect again periodically after a failed start', fakeAsync(() => {
+    connection.startError = new Error('Unable to connect to the server with any of the available transports.');
+    const subscription = service.testNotifications$('project01').subscribe();
+    flushMicrotasks();
+    expect(connection.startCount).toBe(1);
+
+    tick(CONNECTION_RETRY_INTERVAL_MS);
+    expect(connection.startCount).toBe(2);
+    expect(connection.invoked).toEqual([]);
+
+    connection.startError = undefined;
+    tick(CONNECTION_RETRY_INTERVAL_MS);
+    expect(connection.startCount).toBe(3);
+    expect(connection.invoked).toEqual(['subscribeToProject:project01']);
+
+    // Once subscribed, it stops trying
+    tick(CONNECTION_RETRY_INTERVAL_MS * 2);
+    expect(connection.startCount).toBe(3);
+    expect(connection.invoked).toEqual(['subscribeToProject:project01']);
+    subscription.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
+  }));
+
+  it('stops trying to connect once there are no subscribers', fakeAsync(() => {
+    connection.startError = new Error('Unable to connect to the server with any of the available transports.');
+    const subscription = service.testNotifications$('project01').subscribe();
+    flushMicrotasks();
+    subscription.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
+
+    tick(CONNECTION_RETRY_INTERVAL_MS * 2);
+    expect(connection.startCount).toBe(1);
   }));
 
   it('resolves whenListening with whether notifications will be received', fakeAsync(() => {
@@ -331,6 +379,12 @@ describe('NotificationServiceBase', () => {
     expect(listening).toBe(false);
     expect(connection.startCount).toBe(0);
     expect(connection.invoked).toEqual([]);
+
+    // Subscribes once SignalR has reconnected
+    connection.state = HubConnectionState.Connected;
+    tick(CONNECTION_RETRY_INTERVAL_MS);
+    expect(connection.startCount).toBe(0);
+    expect(connection.invoked).toEqual(['subscribeToProject:project01']);
     subscription.unsubscribe();
     tick(CONNECTION_IDLE_TIMEOUT_MS);
   }));
@@ -359,7 +413,11 @@ describe('NotificationServiceBase', () => {
     flushMicrotasks();
 
     expect(listening).toBe(false);
-    verify(mockedErrorReportingService.silentError(anything(), anything())).atLeast(1);
+    // The notifications and whenListening share the invocation, so the rejection is only reported once
+    verify(mockedErrorReportingService.silentError(anything(), anything())).once();
+    // Asking again would be rejected the same way, so it is not retried
+    tick(CONNECTION_RETRY_INTERVAL_MS);
+    verify(mockedErrorReportingService.silentError(anything(), anything())).once();
     subscription.unsubscribe();
     tick(CONNECTION_IDLE_TIMEOUT_MS);
   }));
