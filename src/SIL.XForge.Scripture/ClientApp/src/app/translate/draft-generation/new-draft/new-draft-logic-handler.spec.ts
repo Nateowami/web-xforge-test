@@ -19,7 +19,8 @@ import { DraftProgressService } from './draft-progress.service';
 import {
   ExcludedDraftingBook,
   NewDraftLogicHandler,
-  RELOAD_CONNECTIVITY_RETRY_DELAY_MS
+  RELOAD_CONNECTIVITY_RETRY_DELAY_MS,
+  RELOAD_MAX_UNREACHABLE_RETRIES
 } from './new-draft-logic-handler';
 
 function allBooksExcept(excludedBooks: string[]): string {
@@ -1036,6 +1037,30 @@ describe('NewDraftLogicHandler', () => {
       tick(1);
       expect(settled).toBe(true);
       expect(env.availableTargetTrainingScriptureRange).toBe('GEN1-10');
+    }));
+
+    it('gives up and rethrows when the server stays unreachable while the app still reports online', fakeAsync(() => {
+      const env = new TestEnvironment(teamStartingToTranslateGenesis);
+      flushMicrotasks();
+      // E.g. the SF server is down behind a working proxy: the fetch and the ping keep failing, and the app never goes
+      // offline, so waiting for an online transition would never end.
+      when(mockedOnlineStatusService.checkOnline()).thenResolve(false);
+      when(mockedDraftProgressService.getChaptersWithContent('draft-source-1-id')).thenReject(
+        new Error('502 Bad Gateway')
+      );
+      resetCalls(mockedDraftProgressService);
+
+      let rejection: unknown;
+      env.logicHandler.reload().catch(error => (rejection = error));
+      tick(RELOAD_CONNECTIVITY_RETRY_DELAY_MS * RELOAD_MAX_UNREACHABLE_RETRIES - 1);
+      expect(rejection).toBeUndefined();
+
+      tick(1);
+      expect(rejection).toEqual(new Error('502 Bad Gateway'));
+      // The first attempt plus one per retry.
+      verify(mockedDraftProgressService.getChaptersWithContent('draft-source-1-id')).times(
+        RELOAD_MAX_UNREACHABLE_RETRIES + 1
+      );
     }));
 
     it('does not retry if destroyed while waiting to be back online', async () => {
