@@ -5681,7 +5681,7 @@ public class MachineApiServiceTests
                 CancellationToken.None
             );
 
-            // The stored id lets a cancellation before the build reaches Serval be tagged with the same request
+            // The stored ID must match the tag, so that cancelling before the build reaches Serval can use the same ID
             object? requestId = Activity.Current!.GetTagItem(MachineProjectService.DraftGenerationRequestIdKey);
             Assert.IsNotNull(requestId);
             Assert.AreEqual(
