@@ -399,26 +399,6 @@ describe('DraftJobsComponent', () => {
         DraftJobsComponent['createJobFromRequestGroup']('req-1', [start, build, finishOne, finishTwo])
       ).toThrowError(/more than one buildcompletedasync/i);
     }));
-
-    it('throws when there is a cancel event without a BuildCompleted cancel state', fakeAsync(() => {
-      // When a cancel event happens, the current behavior is that the BuildCompletedAsync event also has a buildState of 'Canceled'. The createJobFromRequestGroup method will expect that.
-
-      const env = new TestEnvironment({ hasEvents: false });
-      env.wait();
-      const start = env.createEvent('start-1', 'StartPreTranslationBuildAsync');
-      const build = env.createEvent('build-1', 'BuildProjectAsync', { timeStamp: '2025-01-01T00:01:00.000Z' });
-      const finish = env.createEvent('finish-1', 'BuildCompletedAsync', {
-        timeStamp: '2025-01-01T00:02:00.000Z',
-        payload: { buildState: 'Completed', sfProjectId: 'sf-test-project', buildId: 'build-1' }
-      });
-      const cancel = env.createEvent('cancel-1', 'CancelPreTranslationBuildAsync', {
-        timeStamp: '2025-01-01T00:02:30.000Z'
-      });
-
-      expect(() =>
-        DraftJobsComponent['createJobFromRequestGroup']('req-1', [start, build, finish, cancel])
-      ).toThrowError(/Cancel/i);
-    }));
   });
 
   describe('buildDraftJobs', () => {
@@ -461,6 +441,69 @@ describe('DraftJobsComponent', () => {
       expect(jobs[0].cancelEvent!.id).toEqual('cancel-1');
       expect(jobs[0].finishTime).toEqual(new Date('2025-01-01T00:00:07.000Z'));
       expect(jobs[0].duration).toBe(7000);
+    }));
+
+    for (const { buildState, status } of [
+      { buildState: 'Completed', status: 'success' },
+      { buildState: 'Faulted', status: 'failed' },
+      { buildState: 'Canceled', status: 'cancelled' }
+    ]) {
+      it(`shows a request with a failed cancel as ${status} when the build finishes as ${buildState}`, fakeAsync(() => {
+        // Serval can report that there is nothing to cancel just before the build is started on Serval, or fail to
+        // answer, so the outcome of the build decides the status.
+        const env = new TestEnvironment({ hasEvents: false });
+        env.wait();
+        const start = env.createEvent('start-1', 'StartPreTranslationBuildAsync');
+        const cancel = env.createEvent('cancel-1', 'CancelPreTranslationBuildAsync', {
+          timeStamp: '2025-01-01T00:00:30.000Z',
+          exception: 'SIL.XForge.Services.DataNotFoundException: Entity Deleted'
+        });
+        const build = env.createEvent('build-1', 'BuildProjectAsync', {
+          timeStamp: '2025-01-01T00:01:00.000Z',
+          result: 'build-1'
+        });
+        const finish = env.createEvent('finish-1', 'BuildCompletedAsync', {
+          timeStamp: '2025-01-01T00:02:00.000Z',
+          payload: { buildState: buildState, sfProjectId: 'sf-test-project', buildId: 'build-1' }
+        });
+
+        // SUT
+        const jobs: DraftJob[] = DraftJobsComponent['buildDraftJobs']([start, cancel, build, finish], 'requestId');
+
+        expect(jobs.length).toBe(1);
+        expect(jobs[0].status).toEqual(status);
+        expect(jobs[0].finishEvent!.id).toEqual('finish-1');
+        // The cancel attempt is always available in the job details
+        const wasCancelled: boolean = status === 'cancelled';
+        expect(jobs[0].cancelEvent?.id).toEqual(wasCancelled ? 'cancel-1' : undefined);
+        expect(jobs[0].additionalEvents.map(event => event.id)).toEqual(wasCancelled ? [] : ['cancel-1']);
+      }));
+    }
+
+    it('shows a build as running after a failed cancel, until a cancel succeeds', fakeAsync(() => {
+      const env = new TestEnvironment({ hasEvents: false });
+      env.wait();
+      const start = env.createEvent('start-1', 'StartPreTranslationBuildAsync');
+      const build = env.createEvent('build-1', 'BuildProjectAsync', {
+        timeStamp: '2025-01-01T00:01:00.000Z',
+        result: 'build-1'
+      });
+      const failedCancel = env.createEvent('cancel-1', 'CancelPreTranslationBuildAsync', {
+        timeStamp: '2025-01-01T00:02:00.000Z',
+        exception: 'Serval.Client.ServalApiException: 500'
+      });
+      const cancel = env.createEvent('cancel-2', 'CancelPreTranslationBuildAsync', {
+        timeStamp: '2025-01-01T00:03:00.000Z',
+        result: 'build-1'
+      });
+
+      // SUT
+      const before: DraftJob[] = DraftJobsComponent['buildDraftJobs']([start, build, failedCancel], 'requestId');
+      const after: DraftJob[] = DraftJobsComponent['buildDraftJobs']([start, build, failedCancel, cancel], 'requestId');
+
+      expect(before[0].status).toEqual('running');
+      expect(after[0].status).toEqual('cancelled');
+      expect(after[0].cancelEvent!.id).toEqual('cancel-2');
     }));
   });
 

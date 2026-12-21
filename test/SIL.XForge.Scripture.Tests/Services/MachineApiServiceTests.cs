@@ -936,6 +936,91 @@ public class MachineApiServiceTests
         Assert.IsFalse(env.Projects.Get(Project01).TranslateConfig.DraftConfig.DraftInProgress);
     }
 
+    [TestCase(false, "3456")]
+    [TestCase(true, null)]
+    public async Task CancelPreTranslationBuildAsync_CancelFailsForBuildOnServal(
+        bool latestBuildFinished,
+        string? expectedRequestId
+    )
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        Dictionary<string, BsonValue> TagsFor(string requestId) =>
+            new Dictionary<string, BsonValue> { { MachineProjectService.DraftGenerationRequestIdKey, requestId } };
+        List<EventMetric> eventMetrics =
+        [
+            // The newest request was rejected before it started a build on Serval, so it has no result
+            new EventMetric { EventType = nameof(MachineProjectService.BuildProjectAsync), Tags = TagsFor("4567") },
+            new EventMetric
+            {
+                EventType = nameof(MachineProjectService.BuildProjectAsync),
+                Result = ServalBuildId01,
+                Tags = TagsFor("3456"),
+            },
+            new EventMetric { EventType = nameof(MachineApiService.BuildCompletedAsync), Tags = TagsFor("2345") },
+            new EventMetric
+            {
+                EventType = nameof(MachineProjectService.BuildProjectAsync),
+                Result = "older_build",
+                Tags = TagsFor("2345"),
+            },
+        ];
+        if (latestBuildFinished)
+        {
+            eventMetrics.Insert(
+                0,
+                new EventMetric { EventType = nameof(MachineApiService.BuildCompletedAsync), Tags = TagsFor("3456") }
+            );
+        }
+        env.EventMetricService.GetEventMetricsAsync(
+                Project01,
+                Arg.Any<EventScope[]?>(),
+                Arg.Any<string[]>(),
+                Arg.Any<DateTime?>()
+            )
+            .Returns(
+                Task.FromResult(
+                    new QueryResults<EventMetric> { Results = eventMetrics, UnpagedCount = eventMetrics.Count }
+                )
+            );
+        env.TranslationEnginesClient.CancelBuildAsync(TranslationEngine01, CancellationToken.None)
+            .Throws(ServalApiExceptions.InternalServerError);
+
+        using (new Activity("TestActivity").Start())
+        {
+            // SUT
+            await Assert.ThrowsAsync<ServalApiException>(() =>
+                env.Service.CancelPreTranslationBuildAsync(User01, Project01, CancellationToken.None)
+            );
+
+            Assert.AreEqual(
+                expectedRequestId,
+                Activity.Current!.GetTagItem(MachineProjectService.DraftGenerationRequestIdKey)
+            );
+        }
+    }
+
+    [Test]
+    public async Task CancelPreTranslationBuildAsync_RequestLookupFailureDoesNotHideServalError()
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        env.EventMetricService.GetEventMetricsAsync(
+                Project01,
+                Arg.Any<EventScope[]?>(),
+                Arg.Any<string[]>(),
+                Arg.Any<DateTime?>()
+            )
+            .ThrowsAsync(new TimeoutException());
+        env.TranslationEnginesClient.CancelBuildAsync(TranslationEngine01, CancellationToken.None)
+            .Throws(ServalApiExceptions.InternalServerError);
+
+        // SUT
+        await Assert.ThrowsAsync<ServalApiException>(() =>
+            env.Service.CancelPreTranslationBuildAsync(User01, Project01, CancellationToken.None)
+        );
+    }
+
     [Test]
     public async Task GetBuildAsync_BuildEnded()
     {
@@ -2227,6 +2312,78 @@ public class MachineApiServiceTests
         Assert.AreEqual(translationRange, translationEntry.ScriptureRange);
         Assert.AreEqual("SRC", translationEntry.ShortName);
         Assert.AreEqual("Source Project", translationEntry.Name);
+    }
+
+    [TestCase(null, DraftGenerationBuildStatus.Canceled, 0)]
+    [TestCase(ServalBuildId01, DraftGenerationBuildStatus.SubmittedToServal, 1)]
+    public async Task GetBuildsSinceAsync_EventsOnlyReportForRequestCancelledWithBuildProjectEvent(
+        string? buildProjectResult,
+        DraftGenerationBuildStatus expectedStatus,
+        int expectedProblems
+    )
+    {
+        // BuildProjectAsync records an event even if it is cancelled before it starts a build on Serval. That event has
+        // neither a result nor an exception.
+
+        // Set up test environment
+        var env = new TestEnvironment();
+        DateTimeOffset beginning = DateTimeOffset.UtcNow.AddDays(-7);
+        env.TranslationBuildsClient.GetAllBuildsCreatedAfterAsync(beginning, CancellationToken.None)
+            .Returns(Task.FromResult<IList<TranslationBuild>>([]));
+        DateTime requestedAt = DateTime.UtcNow.AddMinutes(-5);
+        DateTime cancelledAt = requestedAt.AddSeconds(30);
+        EventMetric CreateEvent(string eventType, DateTime timeStamp) =>
+            new EventMetric
+            {
+                EventType = eventType,
+                ProjectId = Project01,
+                UserId = User01,
+                TimeStamp = timeStamp,
+                Tags = new Dictionary<string, BsonValue>
+                {
+                    { MachineProjectService.DraftGenerationRequestIdKey, "request-1" },
+                },
+            };
+        EventMetric buildProjectEvent = CreateEvent(
+            nameof(MachineProjectService.BuildProjectAsync),
+            cancelledAt.AddSeconds(5)
+        );
+        if (buildProjectResult is not null)
+        {
+            buildProjectEvent.Result = buildProjectResult;
+        }
+        List<EventMetric> eventMetrics =
+        [
+            buildProjectEvent,
+            CreateEvent(nameof(MachineApiService.CancelPreTranslationBuildAsync), cancelledAt),
+            CreateEvent(nameof(MachineApiService.StartPreTranslationBuildAsync), requestedAt),
+        ];
+        env.EventMetricService.GetEventMetricsAsync(
+                Arg.Any<string?>(),
+                Arg.Any<EventScope[]?>(),
+                Arg.Any<string[]>(),
+                Arg.Any<DateTime?>()
+            )
+            .Returns(
+                Task.FromResult(
+                    new QueryResults<EventMetric> { Results = eventMetrics, UnpagedCount = eventMetrics.Count }
+                )
+            );
+
+        // SUT
+        IReadOnlyList<ServalBuildReportDto> reports = await env.Service.GetBuildsSinceAsync(
+            User01,
+            isServalAdmin: true,
+            beginning,
+            sfProjectId: null,
+            CancellationToken.None
+        );
+
+        ServalBuildReportDto report = reports.Single();
+        Assert.IsNull(report.Build);
+        Assert.AreEqual(expectedStatus, report.Status);
+        Assert.AreEqual(expectedProblems, report.Problems.Count);
+        Assert.AreEqual(new DateTimeOffset(cancelledAt, TimeSpan.Zero), report.Timeline.SFUserCancelled);
     }
 
     [Test]
