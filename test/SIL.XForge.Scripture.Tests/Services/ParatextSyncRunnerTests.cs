@@ -823,6 +823,109 @@ public class ParatextSyncRunnerTests
             );
     }
 
+    [TestCase(NoteTag.defaultTagIcon)]
+    [TestCase(NoteTag.checkingTagIcon)]
+    public async Task SyncAsync_RestoresCheckingNoteTagReplacedDuringSendReceive(string paratextTagIcon)
+    {
+        var env = new TestEnvironment();
+        Book[] books = [new Book("MAT", 1), new Book("MRK", 1)];
+        env.SetupSFData(true, false, false, books);
+        env.SetupPTData(books);
+        await env.SetupUndefinedNoteTag("project01", true);
+        await env.AddAnswerToQuestion("project01", "MAT", 1);
+        await env.AddAnswerToQuestion("project01", "MRK", 1);
+        const int collidingTagId = 2;
+        const int restoredTagId = 3;
+        env.SetupCheckingNoteTagAdded(
+            collidingTagId,
+            new NoteTag
+            {
+                TagId = collidingTagId,
+                Name = "Paratext tag",
+                Icon = paratextTagIcon,
+            }
+        );
+        env.ParatextService.AddCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
+            .Returns(_ =>
+            {
+                env.ParatextService.FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
+                    .Returns(restoredTagId);
+                return restoredTagId;
+            });
+
+        await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
+
+        SFProject project = env.VerifyProjectSync(true);
+        Assert.That(project.CheckingConfig.NoteTagId, Is.EqualTo(restoredTagId));
+        env.ParatextService.Received(1)
+            .AddCommentTag(
+                Arg.Any<UserSecret>(),
+                "target",
+                Arg.Is<NoteTag>(t => t.Name == NoteTag.checkingTagName && t.Icon == NoteTag.checkingTagIcon)
+            );
+        await env.VerifySendReceiveCount(2);
+        // Both books are exported with the tag that was lost, and then with the restored tag
+        await env.VerifyAnswerExportCount(collidingTagId, 2);
+        await env.VerifyAnswerExportCount(restoredTagId, 2);
+    }
+
+    [Test]
+    public async Task SyncAsync_SendsAndReceivesOnceWhenAddedCheckingNoteTagIsKept()
+    {
+        var env = new TestEnvironment();
+        Book[] books = [new Book("MAT", 1)];
+        env.SetupSFData(true, false, false, books);
+        env.SetupPTData(books);
+        await env.SetupUndefinedNoteTag("project01", true);
+        await env.AddAnswerToQuestion("project01", "MAT", 1);
+        const int tagId = 2;
+        env.SetupCheckingNoteTagAdded(
+            tagId,
+            new NoteTag
+            {
+                TagId = tagId,
+                Name = NoteTag.checkingTagName,
+                Icon = NoteTag.checkingTagIcon,
+            }
+        );
+
+        await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
+
+        SFProject project = env.VerifyProjectSync(true);
+        Assert.That(project.CheckingConfig.NoteTagId, Is.EqualTo(tagId));
+        env.ParatextService.DidNotReceive().AddCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>());
+        await env.VerifySendReceiveCount(1);
+        await env.VerifyAnswerExportCount(tagId, 1);
+    }
+
+    [Test]
+    public async Task SyncAsync_DoesNotAddCheckingNoteTagAgainWhenRenamedInParatext()
+    {
+        var env = new TestEnvironment();
+        Book[] books = [new Book("MAT", 1)];
+        env.SetupSFData(true, false, false, books);
+        env.SetupPTData(books);
+        await env.AddAnswerToQuestion("project01", "MAT", 1);
+        env.ParatextService.UpdateCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
+            .Returns(env.checkingNoteTagId);
+        // The tag was shared in an earlier sync, and still has the checking icon
+        env.SetupNoteTags(
+            new NoteTag
+            {
+                TagId = env.checkingNoteTagId,
+                Name = "Renamed tag",
+                Icon = NoteTag.checkingTagIcon,
+            }
+        );
+
+        await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
+
+        SFProject project = env.VerifyProjectSync(true);
+        Assert.That(project.CheckingConfig.NoteTagId, Is.EqualTo(env.checkingNoteTagId));
+        env.ParatextService.DidNotReceive().AddCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>());
+        await env.VerifySendReceiveCount(1);
+    }
+
     [Test]
     public async Task SyncAsync_UnsetsCheckingNoteTagIdWhenParatextTagReplacedIt()
     {
@@ -3915,6 +4018,56 @@ public class ParatextSyncRunnerTests
         /// Gets the connection to be used with <see cref="SubstituteRealtimeService"/>.
         /// </summary>
         public IConnection Connection { get; }
+
+        /// <summary>
+        /// Simulates a sync that adds the checking note tag, after which send/receive leaves the given note tag.
+        /// </summary>
+        public void SetupCheckingNoteTagAdded(int addedTagId, NoteTag noteTagAfterSendReceive)
+        {
+            // Paratext has no checking tag before this sync, and matches a tag with the same icon afterwards
+            int? tagIdAfterSendReceive =
+                noteTagAfterSendReceive.Icon == NoteTag.checkingTagIcon ? noteTagAfterSendReceive.TagId : null;
+            ParatextService
+                .FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
+                .Returns(null, tagIdAfterSendReceive);
+            ParatextService.UpdateCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>()).Returns(addedTagId);
+            SetupNoteTags(noteTagAfterSendReceive);
+        }
+
+        public void SetupNoteTags(params NoteTag[] noteTags) =>
+            ParatextService
+                .GetParatextSettings(Arg.Any<UserSecret>(), "target")
+                .Returns(
+                    new ParatextSettings
+                    {
+                        FullName = "target",
+                        Editable = true,
+                        NoteTags = noteTags,
+                    }
+                );
+
+        public Task VerifySendReceiveCount(int count) =>
+            ParatextService
+                .Received(count)
+                .SendReceiveAsync(
+                    Arg.Any<UserSecret>(),
+                    "target",
+                    Arg.Any<IProgress<ProgressState>>(),
+                    Arg.Any<CancellationToken>(),
+                    Arg.Any<SyncMetrics>()
+                );
+
+        public Task VerifyAnswerExportCount(int noteTagId, int count) =>
+            NotesMapper
+                .Received(count)
+                .GetNotesChangelistAsync(
+                    Arg.Any<XElement>(),
+                    Arg.Any<IEnumerable<IDocument<Question>>>(),
+                    Arg.Any<Dictionary<string, ParatextUserProfile>>(),
+                    Arg.Any<Dictionary<string, string>>(),
+                    Arg.Any<string>(),
+                    noteTagId
+                );
 
         public SFProject GetProject(string projectSFId = "project01") =>
             RealtimeService.GetRepository<SFProject>().Get(projectSFId);
