@@ -2,14 +2,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, ErrorHandler } from '@angular/core';
 import { FormControl, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButton } from '@angular/material/button';
-import { MatDialogRef } from '@angular/material/dialog';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
 import { MatProgressSpinner } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule } from '@ngneat/transloco';
-import { combineLatest } from 'rxjs';
-import { distinctUntilChanged, filter, map } from 'rxjs/operators';
+import { firstValueFrom, from, race } from 'rxjs';
+import { filter, map, skipWhile } from 'rxjs/operators';
 import { AnonymousService } from 'xforge-common/anonymous.service';
 import { AuthService } from 'xforge-common/auth.service';
 import { CommandError, isNetworkError } from 'xforge-common/command.service';
@@ -64,12 +63,6 @@ export class JoinComponent extends DataLoadingComponent {
   name: FormControl<string | null> = new FormControl<string | null>('');
   status: 'input' | 'joining' | 'unavailable' = 'unavailable';
   private joiningResponse?: AnonymousShareKeyResponse;
-  /** Whether the share key has been checked or used, which reports its own outcome to the user. */
-  private joinStarted = false;
-  /** The "please connect" dialog shown to a logged in user who opened the link offline, while it is open. */
-  private offlineDialog?: MatDialogRef<unknown>;
-  /** Whether a logged in user who opened the link offline has closed that dialog and is being sent to their projects. */
-  private redirectedOffline = false;
 
   constructor(
     private readonly anonymousService: AnonymousService,
@@ -94,23 +87,9 @@ export class JoinComponent extends DataLoadingComponent {
       })),
       filter(key => typeof key.shareKey === 'string')
     );
-    const checkLinkSharing$ = combineLatest([joining$, this.onlineStatusService.onlineStatus$]).pipe(
-      filter(([_, isOnline]) => isOnline),
-      map(([joining, _]) => joining),
-      distinctUntilChanged()
-    );
-    checkLinkSharing$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(joining => {
-      if (this.redirectedOffline) {
-        return;
-      }
-      // The connection came back before the user closed the "please connect" dialog, so join after all
-      this.offlineDialog?.close();
-      // Set locale only if not logged in
-      if (this.authService.currentUserId == null) {
-        this.i18nService.setLocale(joining.locale);
-      }
-      void this.initialize(joining.shareKey);
-    });
+    joining$
+      .pipe(quietTakeUntilDestroyed(this.destroyRef))
+      .subscribe(joining => void this.initialize(joining.shareKey, joining.locale));
     this.onlineStatusService.onlineStatus$
       .pipe(quietTakeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.updateOfflineJoiningStatus());
@@ -182,13 +161,30 @@ export class JoinComponent extends DataLoadingComponent {
     }
   }
 
-  private async initialize(shareKey: string): Promise<void> {
-    this.joinStarted = true;
+  private async initialize(shareKey: string, locale: string): Promise<void> {
     this.loadingStarted();
     const isLoggedIn: boolean = await this.authService.isLoggedIn;
     if (isLoggedIn) {
-      await this.joinWithShareKey(shareKey);
+      // Joining navigates away whatever the outcome, so the page stays in its loading state
+      await this.joinLoggedIn(shareKey);
       return;
+    }
+    this.i18nService.setLocale(locale);
+    if (!this.onlineStatusService.isOnline) {
+      // Show the form, disabled with a notice to connect (see updateOfflineJoiningStatus), until the connection returns
+      this.loadingFinished();
+      const isOnline: boolean = await firstValueFrom(
+        this.onlineStatusService.onlineStatus$.pipe(
+          filter(online => online),
+          quietTakeUntilDestroyed(this.destroyRef)
+        ),
+        { defaultValue: false }
+      );
+      if (!isOnline) {
+        // The user left the page while offline
+        return;
+      }
+      this.loadingStarted();
     }
     this.name.setValidators([Validators.required, XFValidators.someNonWhitespace]);
     try {
@@ -201,26 +197,47 @@ export class JoinComponent extends DataLoadingComponent {
     }
   }
 
-  private async updateOfflineJoiningStatus(): Promise<void> {
+  /**
+   * Joins without consulting the online flag, because the realtime connection can fail once while the app starts up
+   * even though the server answers. Only a join request that could not reach the server asks the user to connect.
+   */
+  private async joinLoggedIn(shareKey: string): Promise<void> {
+    try {
+      const projectId = await this.projectService.onlineJoinWithShareKey(shareKey);
+      void this.router.navigateByUrl(`/projects/${projectId}`, { replaceUrl: true });
+      return;
+    } catch (err) {
+      if (!isNetworkError(err)) {
+        await this.handleJoiningError(err);
+        void this.router.navigateByUrl('/projects', { replaceUrl: true });
+        return;
+      }
+    }
+    const dialog: GenericDialogRef<void> = this.dialogService.openMessage('join.please_connect_to_use_link');
+    const reconnected: boolean = await firstValueFrom(
+      race(
+        // Wait for the connection to come back, not for an online flag that has not yet noticed it was lost
+        this.onlineStatusService.onlineStatus$.pipe(
+          skipWhile(online => online),
+          filter(online => online),
+          map(() => true)
+        ),
+        from(dialog.result).pipe(map(() => false))
+      )
+    );
+    if (!reconnected) {
+      void this.router.navigateByUrl('/projects', { replaceUrl: true });
+      return;
+    }
+    dialog.dialogRef.close();
+    await this.joinWithShareKey(shareKey);
+  }
+
+  /** Enables the anonymous user's form only while online. */
+  private updateOfflineJoiningStatus(): void {
     if (this.onlineStatusService.isOnline && this.status === 'unavailable') {
       this.name.enable();
       this.status = 'input';
-    } else if (!this.onlineStatusService.isOnline && (await this.authService.isLoggedIn)) {
-      // The connection can drop briefly while the app starts up. A join attempt made while online will show its own
-      // result, so don't also tell the user to connect.
-      if (this.joinStarted || this.offlineDialog != null || this.redirectedOffline) {
-        return;
-      }
-      const dialog: GenericDialogRef<void> = this.dialogService.openMessage('join.please_connect_to_use_link');
-      this.offlineDialog = dialog.dialogRef;
-      await dialog.result;
-      this.offlineDialog = undefined;
-      // A join has started if the dialog was closed because the connection came back
-      if (this.joinStarted) {
-        return;
-      }
-      this.redirectedOffline = true;
-      void this.router.navigateByUrl('/projects', { replaceUrl: true });
     } else {
       this.name.disable();
       this.status = 'unavailable';
@@ -241,8 +258,7 @@ export class JoinComponent extends DataLoadingComponent {
     if (knownErrorCode != null) {
       await this.showJoinError(knownErrorCode);
     } else if (isNetworkError(error)) {
-      // The connect dialog is not shown once a join has started, so this is where a lost connection is reported.
-      // The online flag is not consulted, since a real server error can arrive during a brief drop.
+      // Judged by the error, not the online flag, since a real server error can arrive during a brief drop
       await this.dialogService.message('join.please_connect_to_use_link');
     } else {
       this.errorHandler.handleError(error);
