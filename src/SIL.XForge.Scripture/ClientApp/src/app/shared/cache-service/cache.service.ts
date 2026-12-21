@@ -53,10 +53,9 @@ export class CacheService {
     try {
       await this.projectService.getText(textDocId);
     } catch (error) {
-      // The local project and user docs can lag behind the server, so the server may refuse a chapter that
-      // canAccessTextAsync allowed: the user was just removed from the project, or a sync just took away their access
-      // to one book. Skip the chapter and carry on with the rest. Once the local docs catch up, canAccessTextAsync
-      // returns false, so a removed user does not keep requesting chapters.
+      // canAccessTextAsync relies on local docs, which can lag behind the server when the user has just lost access to
+      // the project or to one book. Skip only this chapter, since others may still be readable. If the user was removed
+      // from the project, canAccessTextAsync rules out the remaining chapters once the local docs catch up.
       if (!isReadPermissionDenied(error)) throw error;
     }
   }
