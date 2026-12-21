@@ -42,7 +42,6 @@ export interface LynxInsightNode {
 export interface LynxInsightConfig {
   filter: LynxInsightFilter;
   sortOrder: LynxInsightSortOrder;
-  queryParamName: string;
   actionOverlayApplyPrimaryActionChord: Partial<KeyboardEvent>;
   /** The link text length as an approximate goal.  Actual may be slightly smaller or larger due to word boundaries. */
   panelLinkTextGoalLength: number;
@@ -64,7 +63,6 @@ export const EDITOR_INSIGHT_DEFAULTS = new InjectionToken<LynxInsightConfig>('ED
   factory: () => ({
     filter: { types: ['info', 'warning', 'error'], scope: 'chapter' },
     sortOrder: 'severity',
-    queryParamName: 'insight',
     actionOverlayApplyPrimaryActionChord: { altKey: true, shiftKey: true, key: 'Enter' },
     panelLinkTextGoalLength: 25,
     panelOptimizationThreshold: 100

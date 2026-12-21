@@ -71,12 +71,23 @@ export abstract class ResumeBaseService {
         } else if (this.router.url.includes('translate')) {
           selectedTask = 'translate';
         }
-        await this.projectUserConfigDoc$.value.submitJson0Op(op => {
+        const projectUserConfigDoc: SFProjectUserConfigDoc = this.projectUserConfigDoc$.value;
+        const chapterNum: number = routeChapterNum ?? 1;
+        const chapterChanged: boolean =
+          projectUserConfigDoc.data?.selectedBookNum !== routeBookNum ||
+          projectUserConfigDoc.data?.selectedChapterNum !== chapterNum;
+        await projectUserConfigDoc.submitJson0Op(op => {
           if (selectedTask != null) {
             op.set<string>(puc => puc.selectedTask!, selectedTask);
           }
           op.set(puc => puc.selectedBookNum!, routeBookNum);
-          op.set(puc => puc.selectedChapterNum!, routeChapterNum ?? 1);
+          op.set(puc => puc.selectedChapterNum!, chapterNum);
+          // A segment ref does not name its book, so the selected segment must not outlive its book and chapter.
+          // Otherwise an editor opened at the new chapter would select the segment with the same ref there.
+          if (chapterChanged) {
+            op.unset(puc => puc.selectedSegment);
+            op.unset(puc => puc.selectedSegmentChecksum!);
+          }
         });
       }
     });
