@@ -5,9 +5,9 @@ import { DialogService } from './dialog.service';
 import { GenericDialogOptions, GenericDialogRef } from './generic-dialog/generic-dialog.component';
 
 /**
- * A DialogService for a component to provide in place of DialogService. It closes the dialogs that the component and
- * its descendants opened when the component is destroyed. MatDialog's closeOnNavigation only reacts to browser history
- * events, so without this a dialog stays open over the page that router navigation takes the user to.
+ * A DialogService for a component to provide in place of DialogService. When the component is destroyed, it closes any
+ * dialogs that the component and its descendants still have open. MatDialog's closeOnNavigation only reacts to browser
+ * history events, so without this a dialog stays open over the page that router navigation takes the user to.
  */
 @Injectable()
 export class ScopedDialogService extends DialogService implements OnDestroy {
