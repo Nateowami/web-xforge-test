@@ -12,6 +12,7 @@ import { UserDoc } from 'xforge-common/models/user-doc';
 import { UserProfileDoc } from 'xforge-common/models/user-profile-doc';
 import { provideTestRealtime } from 'xforge-common/test-realtime-providers';
 import { TestRealtimeService } from 'xforge-common/test-realtime.service';
+import { UserService } from 'xforge-common/user.service';
 import { SF_TYPE_REGISTRY } from '../../app/core/models/sf-type-registry';
 import { AvatarComponent } from '../avatar/avatar.component';
 import { isSafari } from '../utils';
@@ -62,6 +63,27 @@ describe('OwnerComponent', () => {
     tick();
     env.fixture.detectChanges();
     expect(env.userName).toBe('User 02');
+  }));
+
+  it('ignores a profile that loads after ownerRef has changed again', fakeAsync(() => {
+    const template = '<app-owner #checkingOwner ownerRef="user01"></app-owner>';
+    const env = new TestEnvironment(template);
+    tick();
+    env.fixture.detectChanges();
+    expect(env.userName).toBe('User 01');
+
+    // Make user02's profile arrive after user01's, so without the guard the stale user02 would be shown last
+    const userService: UserService = TestBed.inject(UserService);
+    const getProfile = userService.getProfile.bind(userService);
+    spyOn(userService, 'getProfile').and.callFake(async (id: string) => {
+      if (id === 'user02') await new Promise(resolve => setTimeout(resolve, 100));
+      return getProfile(id);
+    });
+    env.fixture.componentInstance.checkingOwner.ownerRef = 'user02';
+    env.fixture.componentInstance.checkingOwner.ownerRef = 'user01';
+    tick(100);
+    env.fixture.detectChanges();
+    expect(env.userName).toBe('User 01');
   }));
 
   it('displays avatar', () => {
