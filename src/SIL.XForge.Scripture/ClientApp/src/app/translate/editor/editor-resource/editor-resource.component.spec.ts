@@ -46,7 +46,7 @@ describe('EditorResourceComponent', () => {
     component.chapter = 1;
     component['initProjectDetails']();
 
-    component.resourceText.editorCreated.next();
+    component.resourceText!.editorCreated.next();
     verify(mockSFProjectService.getProfile(anything())).never();
 
     component.projectId = 'test';
@@ -67,7 +67,7 @@ describe('EditorResourceComponent', () => {
     component.chapter = 1;
     when(mockSFProjectService.getProfile(projectId)).thenResolve(projectDoc);
     component['initProjectDetails']();
-    component.resourceText.editorCreated.next();
+    component.resourceText!.editorCreated.next();
     tick();
     verify(mockSFProjectService.getProfile(projectId)).once();
     verify(mockFontService.getFontFamilyFromProject(projectDoc)).once();
@@ -84,7 +84,7 @@ describe('EditorResourceComponent', () => {
     } as SFProjectProfileDoc;
     when(mockSFProjectService.getProfile(projectId)).thenResolve(rtlProjectDoc);
     component['initProjectDetails']();
-    component.resourceText.editorCreated.next();
+    component.resourceText!.editorCreated.next();
     tick();
     expect(component.isRightToLeft).toBe(true);
   }));
@@ -100,7 +100,7 @@ describe('EditorResourceComponent', () => {
     } as SFProjectProfileDoc;
     when(mockSFProjectService.getProfile(projectId)).thenResolve(projectNoticeDoc);
     component['initProjectDetails']();
-    component.resourceText.editorCreated.next();
+    component.resourceText!.editorCreated.next();
     tick();
     expect(component.hasCopyrightBanner).toBe(true);
     expect(component.copyrightBanner).toBe('Test copyright');
@@ -114,7 +114,7 @@ describe('EditorResourceComponent', () => {
     component.chapter = 1;
     when(mockSFProjectService.getProfile(projectId)).thenResolve(projectDoc);
     component['initProjectDetails']();
-    component.resourceText.editorCreated.next();
+    component.resourceText!.editorCreated.next();
     tick();
     expect(component.hasCopyrightBanner).toBe(false);
     expect(component.copyrightBanner).toBe('');
