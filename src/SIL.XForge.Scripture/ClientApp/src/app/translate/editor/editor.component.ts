@@ -907,8 +907,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     }
 
     if (segment !== prevSegment) {
-      // Set the segment of the parallel texts now, rather than waiting for change detection, so that the scroll sync
-      // can align them with the target.
+      // Set even a matching segment ref: a text whose chapter has changed still reports its previous segment's ref
       for (const text of this.parallelTexts) {
         text.setSegment(this.target.segmentRef);
       }
@@ -935,11 +934,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
         this.toggleVerseRefElement(verseRef);
       }
     } else {
-      for (const text of this.parallelTexts) {
-        if (text.segmentRef !== this.target.segmentRef) {
-          text.setSegment(this.target.segmentRef);
-        }
-      }
+      this.followTargetSegment();
 
       if (
         delta?.ops != null &&
@@ -978,6 +973,8 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
       return;
     }
 
+    // A parallel text that has just loaded, such as a newly opened resource tab, has no segment yet
+    this.followTargetSegment();
     this.syncScrollRequested$.next();
   }
 
@@ -2270,12 +2267,28 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
 
   /** The texts shown alongside the target that follow its selected segment: the project source and resource tabs. */
   private get parallelTexts(): TextComponent[] {
-    // A resource tab only renders its text once it has a project id, so resourceText can be undefined despite its type.
-    const texts: TextComponent[] = (this.resourceTabs?.map(tab => tab.resourceText) ?? []).filter(text => text != null);
+    const texts: TextComponent[] = (this.resourceTabs?.map(tab => tab.text) ?? []).filter(
+      (text): text is TextComponent => text != null
+    );
     if (this.hasSource && this.source != null) {
       texts.unshift(this.source);
     }
     return texts;
+  }
+
+  /**
+   * Gives the parallel texts that lack it the target's segment, so they highlight it and can be aligned with it. Their
+   * segment is set here rather than through a binding so that the scroll sync that follows can use it.
+   */
+  private followTargetSegment(): void {
+    if (this.target == null) {
+      return;
+    }
+    for (const text of this.parallelTexts) {
+      if (text.segmentRef !== this.target.segmentRef) {
+        text.setSegment(this.target.segmentRef);
+      }
+    }
   }
 
   private syncScroll(): void {
