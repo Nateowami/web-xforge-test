@@ -25,6 +25,14 @@ const MIN_SOURCE_CHAPTERS_FOR_PARTIAL_DRAFTING = 12;
 export const RELOAD_CONNECTIVITY_RETRY_DELAY_MS = 3000;
 
 /**
+ * How many times in a row reload() retries after the server was unreachable while the app still reported itself
+ * online, before it gives up and rethrows. About 30 seconds at RELOAD_CONNECTIVITY_RETRY_DELAY_MS, which is long enough
+ * for the app to notice a lost connection. If it never does, the server itself is likely down, and the user is better
+ * served by an error than by an endless spinner.
+ */
+export const RELOAD_MAX_UNREACHABLE_RETRIES = 10;
+
+/**
  * Why a book that a user might expect to see was left out of the list offered for drafting. Every excluded book is
  * recorded with its reason so the UI can explain the omission. 'not_in_source' means the drafting source doesn't
  * contain the book at all, while 'no_source_content' means it contains the book but every chapter is blank. Not every
@@ -324,25 +332,34 @@ export class NewDraftLogicHandler {
    *
    * The progress fetch is online-only. If it fails because the app lost its connection, waits until the app is back
    * online and tries again, since losing the network here is expected rather than an error. If the wizard is destroyed
-   * while waiting, the returned promise never settles, so nothing runs on behalf of a wizard that is gone.
+   * while waiting, the returned promise never settles, so nothing runs on behalf of a wizard that is gone. If the
+   * server stays unreachable while the app still reports itself online, gives up after RELOAD_MAX_UNREACHABLE_RETRIES
+   * attempts and rethrows.
    */
   async reload(): Promise<void> {
-    let bundle: Awaited<ReturnType<typeof this.fetchProgressBundle>>;
-    try {
-      bundle = await this.fetchProgressBundle();
-    } catch (error) {
-      if (!this.onlineStatusService.isOnline) {
-        await this.untilOnline();
-      } else if (!(await this.onlineStatusService.checkOnline())) {
-        // The fetch can fail before the app notices it is offline: the browser's offline event, the websocket's
-        // disconnect and the service worker's 504 arrive by separate paths, and a lost connection may leave
-        // navigator.onLine true. A failed ping shows the server is unreachable, so this is a connectivity failure too.
-        // Wait before retrying so a connection the app still believes in is not retried in a tight loop.
-        await this.untilOnline(RELOAD_CONNECTIVITY_RETRY_DELAY_MS);
-      } else {
-        throw error;
+    let unreachableRetries = 0;
+    let bundle: Awaited<ReturnType<typeof this.fetchProgressBundle>> | undefined;
+    while (bundle == null) {
+      try {
+        bundle = await this.fetchProgressBundle();
+      } catch (error) {
+        if (!this.onlineStatusService.isOnline) {
+          await this.untilOnline();
+          unreachableRetries = 0;
+        } else if (
+          unreachableRetries < RELOAD_MAX_UNREACHABLE_RETRIES &&
+          !(await this.onlineStatusService.checkOnline())
+        ) {
+          // The fetch can fail before the app notices it is offline: the browser's offline event, the websocket's
+          // disconnect and the service worker's 504 arrive by separate paths, and a lost connection may leave
+          // navigator.onLine true. A failed ping shows the server is unreachable, so this is a connectivity failure
+          // too. Wait before retrying so a connection the app still believes in is not retried in a tight loop.
+          unreachableRetries++;
+          await this.untilOnline(RELOAD_CONNECTIVITY_RETRY_DELAY_MS);
+        } else {
+          throw error;
+        }
       }
-      return this.reload();
     }
     this.applyDerivedRanges(bundle);
     this.resetSelectionState();
