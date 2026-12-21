@@ -19,7 +19,7 @@
           <app-project-select
             [projects]="projects"
             [placeholder]="t('choose_project')"
-            [isDisabled]="!isAppOnline || projects.length === 0 || isImporting || projectLoadingFailed"
+            [isDisabled]="!isAppOnline || projects.length === 0 || isConnecting || isImporting || projectLoadingFailed"
             (projectSelect)="projectSelected($event.paratextId)"
             [value]="projectUserConfigDoc?.data?.selectedDraftTargetParatextId"
             formControlName="targetParatextId"
