@@ -3487,7 +3487,7 @@ describe('EditorComponent', () => {
           sourceSelectionHeight: 140,
           targetSelectionTop: 400
         },
-        () => resourceTab!.text!
+        () => resourceTab!.resourceText!
       );
 
       expect(env.component['hasSource']).toBeFalse();
@@ -3507,7 +3507,7 @@ describe('EditorComponent', () => {
         editorTabsOpen: [{ tabType: 'project-resource', groupId: 'source', projectId: 'project02', isSelected: true }]
       });
       env.wait();
-      const resourceText: TextComponent = env.component.resourceTabs!.first.text!;
+      const resourceText: TextComponent = env.component.resourceTabs!.first.resourceText!;
       const syncScrollSpy = spyOn<any>(env.component, 'syncScroll');
       tick(100);
       syncScrollSpy.calls.reset();
@@ -3516,6 +3516,34 @@ describe('EditorComponent', () => {
       tick(100);
 
       expect(syncScrollSpy).toHaveBeenCalledTimes(1);
+
+      env.dispose();
+    }));
+
+    it('moves the resource tab segment with the target segment', fakeAsync(() => {
+      const env = new TestEnvironment();
+      delete env.testProjectProfile.translateConfig.source;
+      env.setupProject();
+      env.setProjectUserConfig({
+        editorTabsOpen: [{ tabType: 'project-resource', groupId: 'source', projectId: 'project02', isSelected: true }]
+      });
+      env.wait();
+      const resourceText: TextComponent = env.component.resourceTabs!.first.resourceText!;
+
+      env.clickSegmentRef('verse_1_1');
+      env.wait();
+      expect(resourceText.segmentRef).toEqual('verse_1_1');
+
+      env.clickSegmentRef('verse_1_3');
+      env.wait();
+
+      expect(resourceText.segmentRef).toEqual('verse_1_3');
+      expect(env.component.targetFocused).withContext('target focused').toBeTrue();
+      const highlighted: Element[] = Array.from(
+        resourceText.editor!.root.querySelectorAll('usx-segment.highlight-segment')
+      );
+      expect(highlighted.length).withContext('highlighted segments').toBeGreaterThan(0);
+      expect(highlighted.every(element => element.getAttribute('data-segment') === 'verse_1_3')).toBeTrue();
 
       env.dispose();
     }));
@@ -3532,7 +3560,7 @@ describe('EditorComponent', () => {
       env.component.tabState.addTab('source', env.tabFactory.createTab('project-resource', { projectId: 'project02' }));
       env.wait();
 
-      expect(env.component.resourceTabs!.first.text!.segmentRef).toEqual('verse_1_2');
+      expect(env.component.resourceTabs!.first.resourceText!.segmentRef).toEqual('verse_1_2');
 
       env.dispose();
     }));
@@ -3550,7 +3578,7 @@ describe('EditorComponent', () => {
           sourceSelectionHeight: 140,
           targetSelectionTop: 400
         },
-        () => resourceTab.text!
+        () => resourceTab.resourceText!
       );
       // Clicking the tab header takes the focus from the target
       env.component.targetFocused = false;
@@ -3563,7 +3591,7 @@ describe('EditorComponent', () => {
       env.dispose();
     }));
 
-    it('does not scroll a resource tab to a target that is not shown', fakeAsync(() => {
+    it('scrolls a resource tab segment to the top when the target is not shown', fakeAsync(() => {
       const env = new TestEnvironment();
       const { resourceTab, resourceTabIndex } = setUpUnselectedResourceTab(env);
       const scroll = setUpScrollSync(
@@ -3576,15 +3604,78 @@ describe('EditorComponent', () => {
           sourceSelectionHeight: 140,
           targetSelectionTop: 400
         },
-        () => resourceTab.text!
+        () => resourceTab.resourceText!
       );
       // As when the target is in a tab that is not selected, in the single pane layout
       Object.defineProperty(env.component.target!.editor!.root, 'clientHeight', { get: () => 0 });
+      env.component.targetFocused = false;
 
       env.component.tabState.selectTab('source', resourceTabIndex);
       env.wait();
 
-      expect(scroll.scrollTop()).toEqual(0);
+      // Not aligned with the hidden target's stale position (which would give 900), but brought to the top
+      expect(scroll.scrollTop()).toEqual(1200);
+
+      env.dispose();
+    }));
+
+    it('leaves a shown resource tab segment in place when the target is not shown', fakeAsync(() => {
+      const env = new TestEnvironment();
+      const { resourceTab, resourceTabIndex } = setUpUnselectedResourceTab(env);
+      const scroll = setUpScrollSync(
+        env,
+        {
+          scrollTop: 300,
+          containerTop: 100,
+          containerHeight: 600,
+          sourceSelectionTop: 500,
+          sourceSelectionHeight: 140,
+          targetSelectionTop: 400
+        },
+        () => resourceTab.resourceText!
+      );
+      Object.defineProperty(env.component.target!.editor!.root, 'clientHeight', { get: () => 0 });
+      env.component.targetFocused = false;
+
+      env.component.tabState.selectTab('source', resourceTabIndex);
+      env.wait();
+
+      expect(scroll.scrollTop()).toEqual(300);
+
+      env.dispose();
+    }));
+
+    it('scrolls a resource tab that loads its text while the target is not shown', fakeAsync(() => {
+      const env = new TestEnvironment();
+      delete env.testProjectProfile.translateConfig.source;
+      env.setupProject();
+      env.setProjectUserConfig({
+        editorTabsOpen: [{ tabType: 'project-resource', groupId: 'source', projectId: 'project02', isSelected: true }]
+      });
+      env.wait();
+      const resourceText: TextComponent = env.component.resourceTabs!.first.resourceText!;
+      const scroll = setUpScrollSync(
+        env,
+        {
+          scrollTop: 0,
+          containerTop: 100,
+          containerHeight: 600,
+          sourceSelectionTop: 1300,
+          sourceSelectionHeight: 140,
+          targetSelectionTop: 400
+        },
+        () => resourceText
+      );
+      Object.defineProperty(env.component.target!.editor!.root, 'clientHeight', { get: () => 0 });
+      env.component.targetFocused = false;
+      // As when the resource has just loaded, before it was given the target segment
+      resourceText.setSegment('verse_1_2');
+
+      resourceText.updated.emit({ delta: new Delta() });
+      tick(100);
+
+      expect(resourceText.segmentRef).toEqual('verse_1_1');
+      expect(scroll.scrollTop()).toEqual(1200);
 
       env.dispose();
     }));
