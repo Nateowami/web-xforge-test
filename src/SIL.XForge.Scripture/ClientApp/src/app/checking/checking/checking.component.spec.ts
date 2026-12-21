@@ -249,13 +249,14 @@ describe('CheckingComponent', () => {
       expect(env.router.url).toContain('MAT/2?scope=book');
     }));
 
-    it('does not reroute to a last selected chapter that does not exist in the book', fakeAsync(() => {
+    it('reroutes to the first chapter of the book, not its first question, if the last selected chapter does not exist', fakeAsync(() => {
       const env = new TestEnvironment({
         user: ADMIN_USER,
         projectBookRoute: 'MAT',
         projectChapterRoute: undefined,
         questionScope: 'book',
-        projectUserConfig: { selectedBookNum: 40, selectedChapterNum: 4 }
+        projectUserConfig: { selectedBookNum: 40, selectedChapterNum: 4 },
+        matthewQuestionChapterNum: 2
       });
 
       expect(env.router.url).toContain('MAT/1?scope=book');
@@ -315,6 +316,32 @@ describe('CheckingComponent', () => {
       expect(env.router.url).toContain('MAT/1?scope=book');
       expect(env.component.chapter).toEqual(1);
       expect(env.component.questionsList!.activeQuestionDoc!.data!.dataId).toBe('q16Id');
+      flush();
+      discardPeriodicTasks();
+    }));
+
+    it('opens chapter audio on an existing chapter when the active question is in a chapter that does not exist', fakeAsync(async () => {
+      const testProject: SFProject = TestEnvironment.generateTestProject();
+      const mat: TextInfo = testProject.texts.find(t => t.bookNum === 40)!;
+      mat.chapters = mat.chapters.filter(c => c.number === 3);
+      const env = new TestEnvironment({
+        user: ADMIN_USER,
+        testProject,
+        projectBookRoute: 'MAT',
+        projectChapterRoute: 3,
+        questionScope: 'book'
+      });
+      env.selectQuestion(1);
+      env.setBookChapter('MAT', 1);
+      env.fixture.detectChanges();
+      expect(env.component.chapter).toEqual(1);
+      when(mockedChapterAudioDialogService.openDialog(anything())).thenResolve();
+
+      await env.component.addAudioTimingData();
+
+      verify(
+        mockedChapterAudioDialogService.openDialog(objectContaining({ currentBook: 40, currentChapter: 3 }))
+      ).once();
       flush();
       discardPeriodicTasks();
     }));
@@ -3109,6 +3136,7 @@ class TestEnvironment {
   });
 
   private readonly testProject: SFProject = TestEnvironment.generateTestProject();
+  private readonly matthewQuestionChapterNum: number;
 
   constructor(options: {
     user: UserInfo;
@@ -3118,6 +3146,7 @@ class TestEnvironment {
     hasConnection?: boolean;
     testProject?: SFProject;
     projectUserConfig?: Partial<SFProjectUserConfig>;
+    matthewQuestionChapterNum?: number;
   }) {
     const { user, testProject, questionScope = 'book', hasConnection = true } = options;
     const projectBookRoute = 'projectBookRoute' in options ? options.projectBookRoute : 'JHN';
@@ -3137,6 +3166,7 @@ class TestEnvironment {
     if (testProject != null) {
       this.testProject = testProject;
     }
+    this.matthewQuestionChapterNum = options.matthewQuestionChapterNum ?? 1;
     if (options.projectUserConfig != null) {
       const userConfig: SFProjectUserConfig | undefined = [
         this.adminProjectUserConfig,
@@ -4104,8 +4134,8 @@ class TestEnvironment {
         dataId: 'q16Id',
         ownerRef: ADMIN_USER.id,
         projectRef: 'project01',
-        text: 'Matthew question relating to chapter 1',
-        verseRef: { bookNum: 40, chapterNum: 1, verseNum: 1 },
+        text: 'Matthew question relating to chapter ' + this.matthewQuestionChapterNum,
+        verseRef: { bookNum: 40, chapterNum: this.matthewQuestionChapterNum, verseNum: 1 },
         answers: [],
         isArchived: false,
         dateCreated: jsonDate,
