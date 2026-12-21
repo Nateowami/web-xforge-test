@@ -1,4 +1,3 @@
-import { DestroyRef } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
@@ -7,6 +6,7 @@ import { anything, instance, mock, verify, when } from 'ts-mockito';
 import { AuthService } from 'xforge-common/auth.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
+import { TestDestroyRef } from 'xforge-common/test-destroy-ref';
 import { UserService } from 'xforge-common/user.service';
 import { SFProjectDoc } from '../../../../core/models/sf-project-doc';
 import { PermissionsService } from '../../../../core/permissions.service';
@@ -622,29 +622,12 @@ function makeResource(projectId: string, name: string, role: SFProjectRole, queu
   return { projectId, name, role, queuedCount, paratextId: 'resource16char01' };
 }
 
-/** A DestroyRef whose registered teardown callbacks can be fired on demand via destroy(). */
-class FakeDestroyRef implements DestroyRef {
-  destroyed = false;
-  private callbacks: (() => void)[] = [];
-
-  onDestroy(callback: () => void): () => void {
-    this.callbacks.push(callback);
-    return () => (this.callbacks = this.callbacks.filter(cb => cb !== callback));
-  }
-
-  destroy(): void {
-    this.destroyed = true;
-    this.callbacks.forEach(cb => cb());
-    this.callbacks = [];
-  }
-}
-
 class TestEnvironment {
   component: DraftPendingUpdatesComponent;
   readonly mockedProjectService = mock(SFProjectService);
   readonly mockedErrorReportingService = mock(ErrorReportingService);
   readonly mockedOnlineStatusService = mock(OnlineStatusService);
-  readonly destroyRef = new FakeDestroyRef();
+  readonly destroyRef = new TestDestroyRef();
   private readonly mockedUserService = mock(UserService);
   private readonly projectDocs = new Map<string, { data: any; remoteChanges$: Subject<void> }>();
 
