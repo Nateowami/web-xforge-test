@@ -1354,8 +1354,8 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     };
     if (params.threadDataId == null) {
       if (params.verseRef == null) return;
-      // Save the verse text the note dialog showed: the whole verse, including any later paragraphs or poetry
-      // lines, rather than the segment the cursor is in, which can be the blank segment before verse 1
+      // Use the text of the whole verse, as the note dialog does. The segment the cursor is in may hold only part of
+      // the verse, or be the blank segment before verse 1.
       const textDoc: TextDoc = await this.projectService.getText(
         new TextDocId(this.projectId, params.verseRef.bookNum, params.verseRef.chapterNum, 'target')
       );
@@ -1562,7 +1562,6 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
           content: result.noteContent,
           threadDataId: threadDataId,
           dataId: result.noteDataId,
-          // The verse the dialog was opened for, which is the first verse when no verse was selected
           verseRef: verseRef,
           status: result.status
         });
