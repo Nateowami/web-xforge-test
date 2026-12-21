@@ -926,49 +926,46 @@ public partial class MachineApiService(
         // Ensure that the user has permission
         await EnsureProjectPermissionAsync(curUserId, sfProjectId, isServalAdmin: false, cancellationToken);
 
-        (await projectSecrets.TryGetAsync(sfProjectId, cancellationToken)).TryResult(
-            out SFProjectSecret? projectSecret
-        );
-        ServalData? servalData = projectSecret?.ServalData;
-        bool draftQueuedInSF =
-            servalData?.PreTranslationJobId is not null || servalData?.PreTranslationQueuedAt is not null;
-
-        // Load the project from the realtime service
-        await using IConnection conn = await realtimeService.ConnectAsync(curUserId);
-        IDocument<SFProject> projectDoc = await conn.FetchAsync<SFProject>(sfProjectId);
-        bool draftInProgress =
-            projectDoc.IsLoaded && projectDoc.Data.TranslateConfig.DraftConfig.DraftInProgress == true;
-
-        // Associate this cancellation with the draft generation request being cancelled, so that the event metric
-        // records it even if cancelling on Serval fails or the build has not reached Serval yet. The stored id can be
-        // left behind by a build that finished without SF clearing it, so only use it while a draft is in progress.
-        string? storedDraftGenerationRequestId = servalData?.PreTranslationDraftGenerationRequestId;
-        if ((draftQueuedInSF || draftInProgress) && !string.IsNullOrEmpty(storedDraftGenerationRequestId))
-        {
-            Activity.Current?.SetTag(MachineProjectService.DraftGenerationRequestIdKey, storedDraftGenerationRequestId);
-        }
-
         // If we have pre-translation job information
-        if (draftQueuedInSF)
+        if (
+            (await projectSecrets.TryGetAsync(sfProjectId, cancellationToken)).TryResult(
+                out SFProjectSecret? projectSecret
+            )
+            && (
+                projectSecret.ServalData?.PreTranslationJobId is not null
+                || projectSecret.ServalData?.PreTranslationQueuedAt is not null
+            )
+        )
         {
+            // Associate this cancellation with the queued draft generation request. This is done before cancelling, so
+            // that the event metric records the request even when Serval has no build to cancel and an exception is thrown.
+            Activity.Current?.SetTag(
+                MachineProjectService.DraftGenerationRequestIdKey,
+                projectSecret.ServalData?.PreTranslationDraftGenerationRequestId
+            );
+
             // Cancel the Hangfire job
-            if (servalData!.PreTranslationJobId is not null)
+            if (projectSecret.ServalData?.PreTranslationJobId is not null)
             {
-                backgroundJobClient.Delete(servalData.PreTranslationJobId);
+                backgroundJobClient.Delete(projectSecret.ServalData?.PreTranslationJobId);
             }
 
-            // Clear the pre-translation queued status and job id
+            // Clear the pre-translation queued status, job id, and draft generation request id
             await projectSecrets.UpdateAsync(
                 sfProjectId,
                 u =>
                 {
                     u.Unset(p => p.ServalData!.PreTranslationJobId);
                     u.Unset(p => p.ServalData!.PreTranslationQueuedAt);
+                    u.Unset(p => p.ServalData!.PreTranslationDraftGenerationRequestId);
                 },
                 cancellationToken: cancellationToken
             );
         }
 
+        // Load the project from the realtime service
+        await using IConnection conn = await realtimeService.ConnectAsync(curUserId);
+        IDocument<SFProject> projectDoc = await conn.FetchAsync<SFProject>(sfProjectId);
         if (projectDoc.IsLoaded)
         {
             // Notify the UI that the draft is no longer in progress
@@ -977,54 +974,34 @@ public partial class MachineApiService(
             );
         }
 
-        // Whether Serval has confirmed that it has no build running for this project, i.e. the draft is over
-        bool noServalBuildRunning = false;
+        // Get the translation engine id
+        string translationEngineId = GetTranslationEngineId(projectSecret);
+
         try
         {
-            // Get the translation engine id. Without an engine, no build can be running on Serval.
-            if (string.IsNullOrWhiteSpace(servalData?.PreTranslationEngineId))
-            {
-                noServalBuildRunning = true;
-            }
-
-            string translationEngineId = GetTranslationEngineId(projectSecret);
-
             // Cancel the build on Serval
             TranslationBuild translationBuild = await translationEnginesClient.CancelBuildAsync(
                 translationEngineId,
                 cancellationToken
             );
-            noServalBuildRunning = true;
 
-            // The build that Serval cancelled is the most accurate record of the request, and also covers builds
-            // that were started before SF stored draft generation request ids
-            await TagDraftGenerationRequestForBuildAsync(sfProjectId, translationBuild.Id);
+            string buildId = translationBuild.Id;
+            string? draftGenerationRequestId = await GetDraftGenerationRequestIdForBuildAsync(sfProjectId, buildId);
+            if (!string.IsNullOrEmpty(draftGenerationRequestId))
+            {
+                Activity.Current?.SetTag(MachineProjectService.DraftGenerationRequestIdKey, draftGenerationRequestId);
+            }
 
             // Return the build id so it can be logged
-            return translationBuild.Id;
+            return buildId;
         }
         catch (ServalApiException e) when (e.StatusCode == StatusCodes.Status404NotFound)
         {
             // We do not mind if a 404 exception comes from Serval - we can assume the job is now cancelled
-            noServalBuildRunning = true;
         }
         catch (ServalApiException e)
         {
-            // No content means that Serval has no build to cancel. For other errors, such as a timeout, the build may
-            // still be running, so the draft generation request id is kept for another cancellation attempt.
-            noServalBuildRunning = e.StatusCode == StatusCodes.Status204NoContent;
             ProcessServalApiException(e);
-        }
-        finally
-        {
-            if (noServalBuildRunning && !string.IsNullOrEmpty(storedDraftGenerationRequestId))
-            {
-                await UnsetDraftGenerationRequestIdAsync(
-                    sfProjectId,
-                    storedDraftGenerationRequestId,
-                    CancellationToken.None
-                );
-            }
         }
 
         // No build was cancelled
@@ -3125,26 +3102,6 @@ public partial class MachineApiService(
             new ServalBuildState { BuildId = buildId, State = buildState.ToString() }
         );
 
-        // The build has finished on Serval, so it can no longer be cancelled. Clear its draft generation request id
-        // now, as retrieving the pre-translations can take minutes while the draft is still shown as in progress.
-        try
-        {
-            string? draftGenerationRequestId = await GetDraftGenerationRequestIdForBuildAsync(projectId, buildId);
-            if (!string.IsNullOrEmpty(draftGenerationRequestId))
-            {
-                await UnsetDraftGenerationRequestIdAsync(projectId, draftGenerationRequestId, cancellationToken);
-            }
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            // The id is only used to associate cancellations with requests, so do not stop the build being processed
-            logger.LogError(
-                e,
-                "The draft generation request id could not be cleared for project {projectId}",
-                projectId.Sanitize()
-            );
-        }
-
         // Job was canceled or faulted
         if (buildState != JobState.Completed)
         {
@@ -3483,6 +3440,7 @@ public partial class MachineApiService(
                 u =>
                 {
                     u.Set(p => p.ServalData!.PreTranslationQueuedAt, DateTime.UtcNow);
+                    u.Set(p => p.ServalData!.PreTranslationDraftGenerationRequestId, draftGenerationRequestId);
                     u.Unset(p => p.ServalData!.PreTranslationJobId);
                 },
                 cancellationToken: cancellationToken
@@ -3534,7 +3492,11 @@ public partial class MachineApiService(
             // Release the claim so the failed request does not block subsequent build requests
             await projectSecrets.UpdateAsync(
                 buildConfig.ProjectId,
-                u => u.Unset(p => p.ServalData!.PreTranslationQueuedAt),
+                u =>
+                {
+                    u.Unset(p => p.ServalData!.PreTranslationQueuedAt);
+                    u.Unset(p => p.ServalData!.PreTranslationDraftGenerationRequestId);
+                },
                 cancellationToken: CancellationToken.None
             );
             throw;
@@ -3642,15 +3604,12 @@ public partial class MachineApiService(
                 )
         );
 
-        // Set the hangfire job id and draft generation request id; the queued date and time was set when the claim
-        // was taken. The request id is set here, once the request is accepted, so that a rejected request cannot
-        // replace the request id of a build that is still running on Serval.
+        // Set the hangfire job id; the queued date and time was set when the claim was taken
         await projectSecrets.UpdateAsync(
             buildConfig.ProjectId,
             u =>
             {
                 u.Set(p => p.ServalData!.PreTranslationJobId, jobId);
-                u.Set(p => p.ServalData!.PreTranslationDraftGenerationRequestId, draftGenerationRequestId);
                 u.Unset(p => p.ServalData!.PreTranslationErrorMessage);
             },
             cancellationToken: cancellationToken
@@ -4478,51 +4437,6 @@ public partial class MachineApiService(
         EventMetric? buildEvent = buildProjectEvents.Results.FirstOrDefault(e => e.Result?.ToString() == servalBuildId);
         return buildEvent != null ? GetRequestIdFromEvent(buildEvent) : null;
     }
-
-    /// <summary>
-    /// Tags the current activity with the draft generation request id of the specified Serval build, if it is known.
-    /// </summary>
-    private async Task TagDraftGenerationRequestForBuildAsync(string sfProjectId, string servalBuildId)
-    {
-        try
-        {
-            string? draftGenerationRequestId = await GetDraftGenerationRequestIdForBuildAsync(
-                sfProjectId,
-                servalBuildId
-            );
-            if (!string.IsNullOrEmpty(draftGenerationRequestId))
-            {
-                Activity.Current?.SetTag(MachineProjectService.DraftGenerationRequestIdKey, draftGenerationRequestId);
-            }
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            // The tag is only diagnostic, so do not fail the operation
-            logger.LogError(
-                e,
-                "The draft generation request id could not be retrieved for build {buildId}",
-                servalBuildId.Sanitize()
-            );
-        }
-    }
-
-    /// <summary>
-    /// Clears the stored draft generation request id of the build in progress, unless it has already been replaced by
-    /// a newer draft generation request.
-    /// </summary>
-    private async Task UnsetDraftGenerationRequestIdAsync(
-        string sfProjectId,
-        string draftGenerationRequestId,
-        CancellationToken cancellationToken
-    ) =>
-        await projectSecrets.UpdateAsync(
-            p =>
-                p.Id == sfProjectId
-                && p.ServalData != null
-                && p.ServalData.PreTranslationDraftGenerationRequestId == draftGenerationRequestId,
-            u => u.Unset(p => p.ServalData!.PreTranslationDraftGenerationRequestId),
-            cancellationToken: cancellationToken
-        );
 
     private async Task<string> GetTranslationIdAsync(string sfProjectId)
     {
