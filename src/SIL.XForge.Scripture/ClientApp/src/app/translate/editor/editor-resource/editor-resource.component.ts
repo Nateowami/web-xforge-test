@@ -21,12 +21,8 @@ export class EditorResourceComponent implements AfterViewInit, OnChanges {
   @Input() highlightSegment?: boolean;
   @Output() textUpdated = new EventEmitter<TextUpdatedEvent>();
 
-  @ViewChild(TextComponent) resourceText!: TextComponent;
-
   /** The resource's text, once it is shown. It is not shown until the tab has a project id. */
-  get text(): TextComponent | undefined {
-    return this.resourceText;
-  }
+  @ViewChild(TextComponent) resourceText?: TextComponent;
 
   isRightToLeft = false;
   fontSize?: string;
@@ -52,6 +48,10 @@ export class EditorResourceComponent implements AfterViewInit, OnChanges {
   }
 
   private initProjectDetails(): void {
+    // The text is only shown once the tab has a project id
+    if (this.resourceText == null) {
+      return;
+    }
     combineLatest([this.resourceText.editorCreated, this.inputChanged$.pipe(startWith(undefined))])
       .pipe(
         quietTakeUntilDestroyed(this.destroyRef),
