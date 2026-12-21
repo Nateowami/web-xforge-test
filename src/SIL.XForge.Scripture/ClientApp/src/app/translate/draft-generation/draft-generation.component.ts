@@ -131,7 +131,7 @@ export class DraftGenerationComponent extends DataLoadingComponent implements On
   private projectUserConfigDoc?: SFProjectUserConfigDoc;
 
   readonly draftDurationHours = DRAFT_DURATION_HOURS;
-  protected readonly FeedbackSourcePage = FeedbackSourcePage;
+  protected readonly feedbackSourcePage = FeedbackSourcePage.GenerateDraftPage;
   /** Duration to throttle large amounts of incoming project changes. 500 is a guess for what may be useful. */
   private readonly projectChangeThrottlingMs = 500;
 
