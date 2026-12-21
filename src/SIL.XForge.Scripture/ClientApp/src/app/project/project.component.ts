@@ -73,9 +73,8 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
 
     navigateToProject$
       .pipe(
-        // A fetch of the user doc can bring in remote changes that trigger a new check. Drop the result of any check
-        // that was superseded, and only act on a check result that differs from the last one, so that the project is
-        // navigated to once.
+        // Fetching the user doc during a check can bring in remote changes that trigger another check. To navigate to
+        // the project only once, drop superseded checks and ignore repeated results.
         switchMap(projectId =>
           from(this.isProjectFound(userDoc, projectId)).pipe(map(found => ({ projectId, found })))
         ),
