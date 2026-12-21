@@ -206,15 +206,23 @@ describe('TrainingDataUploadDialogComponent', () => {
 
     expect(env.wrapperTrainingDataFile.classList.contains('valid')).toBe(true);
     expect(env.fileNameExistsWarning).not.toBeNull();
-    expect(env.saveButton.disabled).toBe(true);
+    expect(env.saveErrorMessage).toBeNull();
   });
 
-  it('cannot save when no file has been chosen', async () => {
+  it('shows an error and does not save when no file has been chosen', async () => {
     const env = new TestEnvironment();
+    let closed: boolean = false;
+    env.dialogRef.afterClosed().subscribe(() => (closed = true));
+    await env.wait();
+    expect(env.saveButton.disabled).toBe(false);
+    expect(env.saveErrorMessage).toBeNull();
+
+    // SUT
+    env.saveButton.click();
     await env.wait();
 
-    expect(env.saveButton.disabled).toBe(true);
-    await env.component.save();
+    expect(env.saveErrorMessage?.textContent).toContain('Choose a training data file to upload.');
+    expect(closed).toBe(false);
     verify(
       mockedFileService.onlineUploadFile(
         anything(),
@@ -228,7 +236,7 @@ describe('TrainingDataUploadDialogComponent', () => {
     ).never();
   });
 
-  it('cannot save a file with the same name as an existing file', async () => {
+  it('shows an error and does not save a file with the same name as an existing file', async () => {
     const existingFile = {
       title: 'test.csv'
     } as TrainingData;
@@ -242,11 +250,13 @@ describe('TrainingDataUploadDialogComponent', () => {
     env.fileUploadElement.files = dataTransfer.files;
     env.fileUploadElement.dispatchEvent(new Event('change'));
     await env.wait();
-    expect(env.saveButton.disabled).toBe(true);
+    expect(env.saveButton.disabled).toBe(false);
 
     // SUT
-    await env.component.save();
+    env.saveButton.click();
     await env.wait();
+
+    expect(env.saveErrorMessage?.textContent).toContain('A file already exists with this name.');
 
     verify(
       mockedFileService.onlineUploadFile(
@@ -262,7 +272,7 @@ describe('TrainingDataUploadDialogComponent', () => {
     expect(closed).toBe(false);
   });
 
-  it('can save once a duplicate file is replaced with a differently named file', async () => {
+  it('clears the duplicate error and saves once a differently named file is chosen', async () => {
     const existingFile = {
       title: 'test.csv'
     } as TrainingData;
@@ -272,7 +282,9 @@ describe('TrainingDataUploadDialogComponent', () => {
     env.fileUploadElement.files = duplicateFile.files;
     env.fileUploadElement.dispatchEvent(new Event('change'));
     await env.wait();
-    expect(env.saveButton.disabled).toBe(true);
+    env.saveButton.click();
+    await env.wait();
+    expect(env.saveErrorMessage).not.toBeNull();
 
     const differentFile = new DataTransfer();
     differentFile.items.add(new File([], 'other.csv'));
@@ -281,7 +293,21 @@ describe('TrainingDataUploadDialogComponent', () => {
     await env.wait();
 
     expect(env.fileNameExistsWarning).toBeNull();
-    expect(env.saveButton.disabled).toBe(false);
+    expect(env.saveErrorMessage).toBeNull();
+
+    env.saveButton.click();
+    await env.wait();
+    verify(
+      mockedFileService.onlineUploadFile(
+        anything(),
+        anything(),
+        anything(),
+        anything(),
+        anything(),
+        anything(),
+        anything()
+      )
+    ).once();
   });
 });
 
@@ -333,6 +359,10 @@ class TestEnvironment {
 
   get fileNameExistsWarning(): HTMLElement {
     return this.overlayContainerElement.querySelector('.wrapper-training-data-file app-info') as HTMLElement;
+  }
+
+  get saveErrorMessage(): HTMLElement | null {
+    return this.overlayContainerElement.querySelector('.error-message');
   }
 
   get saveButton(): HTMLButtonElement {

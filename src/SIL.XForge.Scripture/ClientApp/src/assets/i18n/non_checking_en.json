@@ -947,6 +947,7 @@
     "filename_already_exists": "A file already exists with this name.",
     "invalid_format": "Your file needs to have two columns, and every row must have a value in both columns. Please fill in any empty cells and try again.",
     "skip_first_row": "Skip first row of data file",
+    "no_file_chosen": "Choose a training data file to upload.",
     "no_training_data_file_uploaded": "No training data file uploaded",
     "no_upload_offline": "Training data cannot be uploaded without connecting to the internet.",
     "save": "Save",
