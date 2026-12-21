@@ -191,11 +191,11 @@ describe('TrainingDataUploadDialogComponent', () => {
     expect(env.browseButton.disabled).toBe(true);
     expect(env.saveButton.disabled).toBe(true);
 
-    // Deleting while uploading previously threw when creating the training data record
+    // The delete icon is hidden, so call the method directly to check that it is ignored
     env.component.deleteTrainingData();
     // A second save would upload the file again, orphaning one of the uploaded files
     await env.component.save();
-    // The disabled file input does not accept the drop, so the dropzone must prevent the browser opening the file
+    // The disabled file input does not handle the drop, so the dropzone must stop the browser from opening the file
     const dataTransfer = new DataTransfer();
     dataTransfer.items.add(new File([], 'other.csv'));
     const dropEvent = new DragEvent('drop', { dataTransfer, cancelable: true });
