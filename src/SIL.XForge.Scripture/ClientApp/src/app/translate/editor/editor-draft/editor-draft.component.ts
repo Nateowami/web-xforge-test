@@ -20,8 +20,10 @@ import {
   combineLatest,
   distinctUntilChanged,
   EMPTY,
+  exhaustMap,
   filter,
   from,
+  interval,
   map,
   merge,
   Observable,
@@ -31,6 +33,7 @@ import {
   Subscription,
   switchMap,
   take,
+  takeWhile,
   tap,
   throttleTime
 } from 'rxjs';
@@ -57,6 +60,8 @@ import { DisplayConfidenceComponent } from '../../draft-generation/build-confide
 import { DraftGenerationService } from '../../draft-generation/draft-generation.service';
 import { DraftHandlingService } from '../../draft-generation/draft-handling.service';
 import {
+  DRAFT_APPLY_STATUS_POLL_INTERVAL_MS,
+  DraftApplyJobStatus,
   DraftApplyState,
   DraftApplyStatus
 } from '../../draft-generation/draft-import-wizard/draft-import-wizard.component';
@@ -412,26 +417,30 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     // Listen for progress until the draft has been applied
     const projectId: string = this.textDocId.projectId;
     const scriptureRange: string = Canon.bookNumberToId(this.textDocId.bookNum) + ' ' + this.textDocId.chapterNum;
+    let statusPolling: Subscription | undefined;
     const draftApplyProgress: Subscription = this.draftNotificationService
       .draftApplyProgress$(projectId)
       .pipe(quietTakeUntilDestroyed(this.destroyRef))
-      .subscribe(draftApplyState => this.updateDraftApplyState(projectId, draftApplyState));
+      .subscribe(draftApplyState => {
+        // SignalR can connect after all, in which case its final notification makes asking the server unnecessary
+        if (isFinalDraftApplyState(draftApplyState)) statusPolling?.unsubscribe();
+        this.updateDraftApplyState(projectId, draftApplyState);
+      });
 
     const hasProgressUpdates: boolean = await this.draftNotificationService.whenListening(projectId);
 
     try {
-      await this.projectService.onlineApplyPreTranslationToProject(
+      const jobId: string = await this.projectService.onlineApplyPreTranslationToProject(
         this.textDocId.projectId,
         scriptureRange,
         this.textDocId.projectId,
         new Date(this.selectedRevision.timestamp)
       );
-      if (hasProgressUpdates) {
-        this.draftCheckState = 'draft-applying';
-      } else {
-        // Only a SignalR notification ends the applying state, so do not enter it. The chapter text and the project
-        // doc still update through the realtime server when the background job has applied the draft.
-        this.noticeService.show(this.i18n.translateStatic('editor_draft_tab.applying_draft_without_progress'));
+      this.draftCheckState = 'draft-applying';
+      if (!hasProgressUpdates) {
+        // SignalR could not connect, so the final notification may never arrive. Ask the server until the job finishes.
+        statusPolling = this.pollDraftApplyStatus(projectId, jobId);
+        draftApplyProgress.add(statusPolling);
       }
     } catch (err) {
       draftApplyProgress.unsubscribe();
@@ -457,11 +466,7 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
    */
   updateDraftApplyState(projectId: string, draftApplyState: DraftApplyState): void {
     if (projectId !== this.textDocId?.projectId) return;
-    if (
-      (draftApplyState.status === DraftApplyStatus.Failed || draftApplyState.status === DraftApplyStatus.Successful) &&
-      draftApplyState.bookNum === 0 &&
-      draftApplyState.chapterNum === 0
-    ) {
+    if (isFinalDraftApplyState(draftApplyState)) {
       this.draftCheckState = 'draft-present';
       this.isDraftApplied = draftApplyState.status === DraftApplyStatus.Successful;
       this.userAppliedDraft = this.isDraftApplied;
@@ -469,6 +474,55 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     } else {
       // Ensure that the UI reflects that a draft is being applied
       this.draftCheckState = 'draft-applying';
+    }
+  }
+
+  /**
+   * Asks the server whether applying the draft has finished, until it has, then handles the outcome the same way as
+   * the final SignalR notification.
+   *
+   * @param projectId The project identifier.
+   * @param jobId The identifier of the background job applying the draft.
+   */
+  private pollDraftApplyStatus(projectId: string, jobId: string): Subscription {
+    // Do not stop when the state leaves draft-applying: when the job saves the chapter, the project doc changes and the
+    // draft is reloaded as draft-present, before the outcome is known
+    return interval(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS)
+      .pipe(
+        exhaustMap(() => from(this.getDraftApplyJobStatus(jobId))),
+        takeWhile(status => status?.finished !== true, true),
+        quietTakeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(status => {
+        if (status?.finished !== true) return;
+        if (status.state != null) {
+          this.updateDraftApplyState(projectId, status.state);
+        } else {
+          // The status of the job cannot be retrieved. The chapter still updates when the job has applied the draft.
+          this.draftCheckState = 'draft-present';
+        }
+      });
+  }
+
+  /**
+   * Gets the status of the job applying the draft.
+   *
+   * @param jobId The job identifier.
+   * @returns The status, or undefined if it could not be retrieved this time.
+   */
+  private async getDraftApplyJobStatus(jobId: string): Promise<DraftApplyJobStatus | undefined> {
+    try {
+      return await this.projectService.onlineGetApplyPreTranslationStatus(jobId);
+    } catch (err) {
+      if (
+        err instanceof CommandError &&
+        (err.code === CommandErrorCode.Forbidden || err.code === CommandErrorCode.NotFound)
+      ) {
+        // Asking again would fail the same way, so stop polling
+        return { finished: true, applied: [], failures: [] };
+      }
+      // Network errors and the like are retried the next time
+      return undefined;
     }
   }
 
@@ -560,4 +614,13 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     });
     return chapterDrafts.get(chapterNum) ?? [];
   }
+}
+
+/** Whether the state is the final notification for applying a draft, sent once the job has finished. */
+function isFinalDraftApplyState(draftApplyState: DraftApplyState): boolean {
+  return (
+    (draftApplyState.status === DraftApplyStatus.Failed || draftApplyState.status === DraftApplyStatus.Successful) &&
+    draftApplyState.bookNum === 0 &&
+    draftApplyState.chapterNum === 0
+  );
 }
