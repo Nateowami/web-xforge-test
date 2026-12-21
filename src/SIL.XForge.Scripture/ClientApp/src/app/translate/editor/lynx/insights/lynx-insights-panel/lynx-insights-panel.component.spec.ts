@@ -254,8 +254,8 @@ describe('LynxInsightsPanelComponent', () => {
       const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
 
       const node = createTestNode('Test insight', 'warning', differentBookInsight);
-      const linkState = { lynxInsightId: differentBookInsight.id };
-      when(mockLynxInsightStateService.getInsightLinkState(differentBookInsight.id)).thenReturn(linkState);
+      const linkState = { lynxInsight: { id: differentBookInsight.id, bookNum: 41, chapterNum: 2 } };
+      when(mockLynxInsightStateService.getInsightLinkState(differentBookInsight)).thenReturn(linkState);
 
       env.component.onLeafNodeClick(node);
       tick();
