@@ -3,6 +3,7 @@ import { fakeAsync, flush } from '@angular/core/testing';
 import { instance, mock, when } from 'ts-mockito';
 import { OnlineStatusService } from './online-status.service';
 import { noopDestroyRef } from './realtime.service';
+import { TestDestroyRef } from './test-destroy-ref';
 
 const mockedHttpClient = mock(HttpClient);
 const mockedNavigator = mock(Navigator);
@@ -56,6 +57,48 @@ describe('OnlineStatusService', () => {
     env.onlineStatusService.online.then(() => onlineFiredCount++);
     flush();
     expect(onlineFiredCount).toBe(2);
+  }));
+
+  it('onlineOrDestroyed resolves true once the user is online', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.onlineStatus = false;
+    let result: boolean | undefined;
+    env.onlineStatusService.onlineOrDestroyed(new TestDestroyRef()).then(online => (result = online));
+    flush();
+    expect(result).toBeUndefined();
+
+    env.onlineStatus = true;
+    flush();
+    expect(result).toBe(true);
+  }));
+
+  it('onlineOrDestroyed resolves false if destroyed before the user is online', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.onlineStatus = false;
+    const destroyRef = new TestDestroyRef();
+    let result: boolean | undefined;
+    env.onlineStatusService.onlineOrDestroyed(destroyRef).then(online => (result = online));
+    flush();
+
+    destroyRef.destroy();
+    flush();
+    expect(result).toBe(false);
+
+    // Coming online afterwards does not change the result
+    env.onlineStatus = true;
+    flush();
+    expect(result).toBe(false);
+  }));
+
+  it('onlineOrDestroyed resolves false if already destroyed, even when online', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.onlineStatus = true;
+    const destroyRef = new TestDestroyRef();
+    destroyRef.destroy();
+    let result: boolean | undefined;
+    env.onlineStatusService.onlineOrDestroyed(destroyRef).then(online => (result = online));
+    flush();
+    expect(result).toBe(false);
   }));
 
   it('switch to offline when navigator is online but websocket status is false', fakeAsync(() => {
