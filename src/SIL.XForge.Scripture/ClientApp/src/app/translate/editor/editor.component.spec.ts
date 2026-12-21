@@ -3649,6 +3649,7 @@ describe('EditorComponent', () => {
 
       it('should keep the selected history revision when the history tab moves to another tab group', fakeAsync(() => {
         const env = new TestEnvironment();
+        env.setProjectUserConfig({ showEditorTabsInSinglePane: false });
         const revisions: Revision[] = [{ timestamp: '2026-07-31T10:43:00Z' }, { timestamp: '2026-07-31T10:33:00Z' }];
         when(mockedParatextService.getRevisions(anything(), anything(), anything())).thenResolve(revisions);
         when(mockedParatextService.getSnapshot(anything(), anything(), anything(), anything())).thenResolve({
@@ -3674,8 +3675,9 @@ describe('EditorComponent', () => {
         expect(historyTab.revisionTimestamp).toBe(revisions[1].timestamp);
         const historyChooserBefore: HistoryChooserComponent = env.historyChooser;
 
-        // Moving the tab to the target tab group recreates the history chooser, which shows the same revision
-        env.breakpointObserver.emitObserveValue(true);
+        // Turning on "Show editor tabs in a single pane" moves the tab to the target tab group. This recreates the
+        // history chooser, which shows the same revision.
+        env.getProjectUserConfigDoc().submitJson0Op(op => op.set(puc => puc.showEditorTabsInSinglePane, true), false);
         env.wait();
         expect(env.component.tabState.getTabGroup('target')?.tabs).toContain(historyTab);
         expect(env.historyChooser).not.toBe(historyChooserBefore);
@@ -3716,7 +3718,8 @@ describe('EditorComponent', () => {
         expect(draftTab.revisionTimestamp).toBe(revisions[1].timestamp);
         const editorDraftBefore: EditorDraftComponent = env.editorDraft;
 
-        // Moving the tab to the target tab group recreates the draft component, which shows the same revision
+        // A small screen moves the tab to the target tab group, like the single pane setting in the history tab test.
+        // This recreates the draft component, which shows the same revision.
         env.breakpointObserver.emitObserveValue(true);
         env.wait();
         expect(env.component.tabState.getTabGroup('target')?.tabs).toContain(draftTab);
