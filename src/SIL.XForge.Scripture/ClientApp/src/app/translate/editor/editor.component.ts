@@ -760,8 +760,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
         );
         this.books = Array.from(new Set([...projectTexts, ...draftedBooks])).sort((a, b) => a - b);
         if (!this.books.includes(bookNum)) {
-          // The book in the URL is not a book ID, or is a book that is neither in the project nor drafted (e.g. from a
-          // stale link), so go to the translate overview, as the checking app does
+          // The URL has an invalid book ID, or a book that is neither in the project nor drafted (e.g. a stale link)
           void this.router.navigate(['/projects', projectId, 'translate'], { replaceUrl: true });
           return;
         }
