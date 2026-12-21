@@ -1,5 +1,12 @@
 import { Injectable } from '@angular/core';
-import { ActivatedRouteSnapshot, CanDeactivate, Router, RouterStateSnapshot } from '@angular/router';
+import {
+  ActivatedRouteSnapshot,
+  CanDeactivate,
+  GuardResult,
+  RedirectCommand,
+  Router,
+  RouterStateSnapshot
+} from '@angular/router';
 import { Operation } from 'realtime-server/lib/esm/common/models/project-rights';
 import { SF_PROJECT_RIGHTS, SFProjectDomain } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-rights';
 import { from, Observable, of } from 'rxjs';
@@ -16,9 +23,25 @@ export abstract class RouterGuard {
     protected readonly projectService: SFProjectService
   ) {}
 
-  canActivate(next: ActivatedRouteSnapshot, state: RouterStateSnapshot): Observable<boolean> {
+  canActivate(next: ActivatedRouteSnapshot, state: RouterStateSnapshot): Observable<GuardResult> {
     const projectId = 'projectId' in next.params ? next.params['projectId'] : '';
-    return this.authGuard.canActivate(next, state).pipe(switchMap(() => this.allowTransition(projectId)));
+    return this.authGuard
+      .canActivate(next, state)
+      .pipe(
+        switchMap(isLoggedIn =>
+          isLoggedIn
+            ? this.allowTransition(projectId).pipe(map(allowed => allowed || this.whenDenied(projectId)))
+            : of(false)
+        )
+      );
+  }
+
+  /**
+   * Where to send a logged in user the guard turns away. This is returned to the router rather than navigated to in
+   * check(), because the app also asks the guards whether a user can stay on a page, and asking must not navigate.
+   */
+  protected whenDenied(_projectId: string): GuardResult {
+    return false;
   }
 
   allowTransition(projectId: string): Observable<boolean> {
@@ -114,11 +137,11 @@ export class CheckingAuthGuard extends RouterGuard {
   }
 
   check(projectDoc: SFProjectProfileDoc): boolean {
-    if (this.permissions.canAccessCommunityChecking(projectDoc)) {
-      return true;
-    }
-    void this.router.navigate(['/projects', projectDoc.id], { replaceUrl: true });
-    return false;
+    return this.permissions.canAccessCommunityChecking(projectDoc);
+  }
+
+  protected override whenDenied(projectId: string): GuardResult {
+    return new RedirectCommand(this.router.createUrlTree(['/projects', projectId]), { replaceUrl: true });
   }
 }
 
@@ -136,11 +159,11 @@ export class TranslateAuthGuard extends RouterGuard {
   }
 
   check(projectDoc: SFProjectProfileDoc): boolean {
-    if (this.permissions.canAccessTranslate(projectDoc)) {
-      return true;
-    }
-    void this.router.navigate(['/projects', projectDoc.id], { replaceUrl: true });
-    return false;
+    return this.permissions.canAccessTranslate(projectDoc);
+  }
+
+  protected override whenDenied(projectId: string): GuardResult {
+    return new RedirectCommand(this.router.createUrlTree(['/projects', projectId]), { replaceUrl: true });
   }
 }
 
