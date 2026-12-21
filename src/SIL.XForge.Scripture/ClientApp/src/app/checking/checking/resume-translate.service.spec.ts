@@ -3,17 +3,24 @@ import { ActivatedRouteSnapshot, NavigationEnd, Params, Router } from '@angular/
 import { OtJson0Op } from 'ot-json0';
 import { Json0OpBuilder } from 'realtime-server/lib/esm/common/utils/json0-op-builder';
 import { SFProject } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
-import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
+import {
+  getSFProjectUserConfigDocId,
+  SFProjectUserConfig
+} from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
+import { createTestProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config-test-data';
 import { Chapter, TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { BehaviorSubject, Observable, of } from 'rxjs';
 import { anything, instance, mock, resetCalls, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
+import { provideTestRealtime } from 'xforge-common/test-realtime-providers';
+import { TestRealtimeService } from 'xforge-common/test-realtime.service';
 import { configureTestingModule } from 'xforge-common/test-utils';
 import { UserService } from 'xforge-common/user.service';
 import { SFProjectDoc } from '../../core/models/sf-project-doc';
 import { SFProjectProfileDoc } from '../../core/models/sf-project-profile-doc';
 import { SFProjectUserConfigDoc } from '../../core/models/sf-project-user-config-doc';
+import { SF_TYPE_REGISTRY } from '../../core/models/sf-type-registry';
 import { PermissionsService } from '../../core/permissions.service';
 import { SFProjectService } from '../../core/sf-project.service';
 import { ResumeTranslateService } from './resume-translate.service';
@@ -32,6 +39,7 @@ describe('ResumeTranslateService', () => {
 
   configureTestingModule(() => ({
     providers: [
+      provideTestRealtime(SF_TYPE_REGISTRY),
       { provide: Router, useMock: mockRouter },
       { provide: UserService, useMock: mockUserService },
       { provide: ActivatedProjectService, useMock: mockActivatedProjectService },
@@ -54,6 +62,7 @@ describe('ResumeTranslateService', () => {
 
     mockedProjectDoc = mock(SFProjectDoc);
 
+    when(mockUserService.currentUserId).thenReturn('user01');
     when(mockActivatedProjectService.projectId).thenReturn('project01');
     when(mockActivatedProjectService.projectId$).thenReturn(of('project01'));
     when(mockActivatedProjectService.changes$).thenReturn(activatedProjectChange$);
@@ -141,6 +150,7 @@ describe('ResumeTranslateService', () => {
 
   it('should update user config when currentParams$ changes', fakeAsync(async () => {
     const userConfigDoc = mock(SFProjectUserConfigDoc);
+    when(userConfigDoc.id).thenReturn('project01:user01');
     const opsSets: { path: string; value: any }[] = [];
     when(userConfigDoc.submitJson0Op(anything())).thenCall((fn: (op: Json0OpBuilder<SFProjectUserConfig>) => void) => {
       fn({
@@ -155,18 +165,117 @@ describe('ResumeTranslateService', () => {
     when(mockRouter.url).thenReturn('/projects/project01/translate');
     when(mockRouter.routerState).thenReturn({
       snapshot: {
-        root: { firstChild: { params: { bookId: 'MRK', chapter: '23' } as Params } as ActivatedRouteSnapshot }
+        root: {
+          firstChild: {
+            params: { projectId: 'project01', bookId: 'MRK', chapter: '23' } as Params
+          } as ActivatedRouteSnapshot
+        }
       }
     } as any);
     routerEvents$.next(new NavigationEnd(-1, '', '')); // Trigger route change
 
     verify(userConfigDoc.submitJson0Op(anything())).once();
-    expect(opsSets.length).toEqual(3);
+    expect(opsSets.length).toEqual(4);
     expect(opsSets[0].path).toContain('puc.selectedTask');
     expect(opsSets[0].value).toEqual('translate');
     expect(opsSets[1].path).toContain('puc.selectedBookNum');
     expect(opsSets[1].value).toEqual(41);
     expect(opsSets[2].path).toContain('puc.selectedChapterNum');
     expect(opsSets[2].value).toEqual(23);
+    expect(opsSets[3].path).toContain('puc.lastChapterNumByBook');
+    expect(opsSets[3].value).toEqual({ 41: 23 });
   }));
+
+  describe('last chapter viewed in each book', () => {
+    it('remembers a chapter per book and returns to it when the route has no chapter', fakeAsync(() => {
+      const env = new TestEnvironment();
+      env.navigate('translate', { projectId: 'project01', bookId: 'MAT', chapter: '2' });
+      env.navigate('translate', { projectId: 'project01', bookId: 'MRK', chapter: '3' });
+      expect(env.config.lastChapterNumByBook).toEqual({ 40: 2, 41: 3 });
+
+      env.navigate('translate', { projectId: 'project01', bookId: 'MAT' });
+      expect(env.config.selectedBookNum).toBe(40);
+      expect(env.config.selectedChapterNum).toBe(2);
+      expect(env.config.lastChapterNumByBook).toEqual({ 40: 2, 41: 3 });
+    }));
+
+    it('does not remember a chapter for a book opened for the first time without one', fakeAsync(() => {
+      const env = new TestEnvironment();
+      env.navigate('translate', { projectId: 'project01', bookId: 'MAT' });
+      expect(env.config.selectedChapterNum).toBe(1);
+      expect(env.config.lastChapterNumByBook).toBeUndefined();
+    }));
+
+    it('ignores community checking', fakeAsync(() => {
+      const env = new TestEnvironment({ lastChapterNumByBook: { 40: 2 } });
+      env.navigate('checking', { projectId: 'project01', bookId: 'MAT', chapter: '3' });
+      expect(env.config.selectedChapterNum).toBe(3);
+      env.navigate('checking', { projectId: 'project01', bookId: 'MAT' });
+      expect(env.config.selectedChapterNum).toBe(1);
+      expect(env.config.lastChapterNumByBook).toEqual({ 40: 2 });
+    }));
+
+    it('records the route of a page load once the config has loaded', fakeAsync(() => {
+      const env = new TestEnvironment({ selectedBookNum: 41, selectedChapterNum: 1 });
+      env.setRoute('translate', { projectId: 'project01', bookId: 'MAT', chapter: '2' });
+      env.loadConfig();
+      expect(env.config.selectedBookNum).toBe(40);
+      expect(env.config.lastChapterNumByBook).toEqual({ 40: 2 });
+    }));
+
+    it('leaves the location alone on a page load without a chapter', fakeAsync(() => {
+      const env = new TestEnvironment({ selectedBookNum: 40, selectedChapterNum: 2 });
+      env.setRoute('checking', { projectId: 'project01', bookId: 'MAT' });
+      env.loadConfig();
+      expect(env.config.selectedChapterNum).toBe(2);
+    }));
+
+    it('does not record a route of another project', fakeAsync(() => {
+      const env = new TestEnvironment();
+      env.navigate('translate', { projectId: 'project02', bookId: 'MAT', chapter: '2' });
+      expect(env.config.selectedBookNum).toBeUndefined();
+      expect(env.config.lastChapterNumByBook).toBeUndefined();
+    }));
+  });
+
+  class TestEnvironment {
+    private readonly configDoc: SFProjectUserConfigDoc;
+
+    constructor(config: Partial<SFProjectUserConfig> = {}) {
+      const realtimeService: TestRealtimeService = TestBed.inject(TestRealtimeService);
+      const id: string = getSFProjectUserConfigDocId('project01', 'user01');
+      realtimeService.addSnapshot<SFProjectUserConfig>(SFProjectUserConfigDoc.COLLECTION, {
+        id: id,
+        data: createTestProjectUserConfig({ projectRef: 'project01', ownerRef: 'user01', ...config })
+      });
+      this.configDoc = realtimeService.get<SFProjectUserConfigDoc>(SFProjectUserConfigDoc.COLLECTION, id);
+      void this.configDoc.subscribe();
+      tick();
+      when(mockProjectService.getUserConfig(anything(), anything())).thenResolve(this.configDoc);
+      this.loadConfig();
+    }
+
+    get config(): Readonly<SFProjectUserConfig> {
+      return this.configDoc.data!;
+    }
+
+    loadConfig(): void {
+      void service['updateProjectUserConfig']('project01');
+      tick();
+    }
+
+    setRoute(task: 'translate' | 'checking', params: Params): void {
+      const segments: string[] = [task, ...Object.values(params)];
+      when(mockRouter.url).thenReturn(`/projects/${params['projectId']}/${task}`);
+      when(mockRouter.routerState).thenReturn({
+        snapshot: { root: { firstChild: { params: params, url: segments } } }
+      } as any);
+    }
+
+    navigate(task: 'translate' | 'checking', params: Params): void {
+      this.setRoute(task, params);
+      routerEvents$.next(new NavigationEnd(-1, '', ''));
+      tick();
+    }
+  }
 });
