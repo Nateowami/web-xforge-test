@@ -158,7 +158,7 @@ describe('ProjectComponent', () => {
   it('does not navigate if the user left the page while the project was loading', fakeAsync(() => {
     const env = new TestEnvironment();
     env.setProjectData({ selectedTask: 'translate', memberProjectIdSuffixes: [1] });
-    // Offline, the user config is only fetched once the app is back online
+    // Hold back the user config, as when it is not fetched until the app is back online
     const projectService = TestBed.inject(SFProjectService);
     const getUserConfig = projectService.getUserConfig.bind(projectService);
     let releaseUserConfig!: () => void;
