@@ -104,6 +104,27 @@ describe('PermissionsService', () => {
     expect(env.service.canAccessCommunityChecking(env.projectDoc, SFProjectRole.ParatextAdministrator)).toBe(false);
   }));
 
+  it('finds that the only task is disabled for checkers, but not for other roles or non-members', fakeAsync(() => {
+    const env = new TestEnvironment(false);
+    const isOnlyTaskDisabledChecking = (userId: string): boolean => {
+      when(mockedUserService.currentUserId).thenReturn(userId);
+      return env.service.isOnlyTaskDisabledChecking(env.projectDoc);
+    };
+
+    expect(isOnlyTaskDisabledChecking(SFProjectRole.CommunityChecker)).toBe(true);
+    expect(isOnlyTaskDisabledChecking(SFProjectRole.ParatextAdministrator)).toBe(false);
+    expect(isOnlyTaskDisabledChecking(SFProjectRole.Commenter)).toBe(false);
+    expect(isOnlyTaskDisabledChecking(SFProjectRole.None)).toBe(false);
+    expect(isOnlyTaskDisabledChecking('not-on-project')).toBe(false);
+  }));
+
+  it('does not find that the only task is disabled for checkers when checking is enabled', fakeAsync(() => {
+    const env = new TestEnvironment();
+    when(mockedUserService.currentUserId).thenReturn(SFProjectRole.CommunityChecker);
+
+    expect(env.service.isOnlyTaskDisabledChecking(env.projectDoc)).toBe(false);
+  }));
+
   it('allows access to text if user is on project and has permission', fakeAsync(async () => {
     const env = new TestEnvironment();
 

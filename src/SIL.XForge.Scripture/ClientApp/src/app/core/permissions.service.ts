@@ -59,6 +59,21 @@ export class PermissionsService {
     return role != null && roleCanAccessDrafts(role as SFProjectRole);
   }
 
+  /**
+   * Whether community checking is the only task the user's role gives access to, and it is disabled on the project. The
+   * user then has no page of the project to open, and the app explains why.
+   */
+  isOnlyTaskDisabledChecking(project: SFProjectProfileDoc): boolean {
+    if (project.data == null) return false;
+    const role = project.data.userRoles[this.userService.currentUserId];
+    return (
+      role != null &&
+      !project.data.checkingConfig.checkingEnabled &&
+      roleCanAccessCommunityChecking(role as SFProjectRole) &&
+      !roleCanAccessTranslate(role as SFProjectRole)
+    );
+  }
+
   async isUserOnProject(projectId: string): Promise<boolean> {
     const currentUserDoc = await this.userService.getCurrentUser();
     return currentUserDoc?.data?.sites[environment.siteId].projects.includes(projectId) ?? false;
