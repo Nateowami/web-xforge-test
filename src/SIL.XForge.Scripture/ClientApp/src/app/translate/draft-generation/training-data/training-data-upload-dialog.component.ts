@@ -79,7 +79,7 @@ export class TrainingDataUploadDialogComponent implements AfterViewInit {
     return this._isUploading;
   }
 
-  /** The translation key of the reason the last Save click did not save, shown until a different file is chosen. */
+  /** Translation key for why Save was blocked. Undefined until Save is clicked, and again once the file changes. */
   get saveError(): string | undefined {
     if (!this._saveAttempted) {
       return undefined;
