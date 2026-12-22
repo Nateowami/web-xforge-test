@@ -1804,7 +1804,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     this._segment.update(text, segmentRange);
   }
 
-  /** Filter the final segments if blank and on a new line segment (i.e. verse_2_4/p_1 or verse_2_4/li2_1)
+  /** Filter the final segments if blank and on a new line segment (e.g. verse_2_4/p_1 or verse_2_4/li2_1)
    * Optionally filter extra verse segments (i.e. s_1)
    */
   private filterSegments(segmentRefs: string[], includeExtraVerseSegments = true): string[] {
