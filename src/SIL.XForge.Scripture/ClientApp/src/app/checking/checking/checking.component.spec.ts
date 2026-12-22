@@ -294,6 +294,31 @@ describe('CheckingComponent', () => {
       expect(env.router.url).toContain('MAT/3?scope=book');
     }));
 
+    it('loads questions for all books after rerouting from a chapter that does not exist', fakeAsync(() => {
+      const testProject: SFProject = TestEnvironment.generateTestProject();
+      const mat: TextInfo = testProject.texts.find(t => t.bookNum === 40)!;
+      mat.chapters = mat.chapters.filter(c => c.number === 3);
+      const env = new TestEnvironment({
+        user: ADMIN_USER,
+        testProject,
+        projectBookRoute: 'MAT',
+        projectChapterRoute: 1,
+        questionScope: 'all'
+      });
+      expect(env.router.url).toContain('MAT/3?scope=all');
+      expect(env.questions.length).toEqual(0);
+
+      // SUT
+      env.setBookChapter('MAT', 3);
+      env.waitForQuestionTimersToComplete();
+      env.fixture.detectChanges();
+
+      expect(env.component.chapter).toEqual(3);
+      expect(env.questions.length).toEqual(16);
+      flush();
+      discardPeriodicTasks();
+    }));
+
     it('opens a question whose chapter does not exist in the book', fakeAsync(() => {
       const testProject: SFProject = TestEnvironment.generateTestProject();
       const mat: TextInfo = testProject.texts.find(t => t.bookNum === 40)!;
