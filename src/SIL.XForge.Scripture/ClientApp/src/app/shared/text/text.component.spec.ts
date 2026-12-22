@@ -1630,6 +1630,7 @@ describe('TextComponent', () => {
     const caller = env.quillEditor.querySelector('usx-note > span') as HTMLElement;
     expect(caller).not.toBeNull();
     caller.click();
+    // Clicking text outside a note should not open a dialog
     env.quillEditor.querySelector('usx-segment')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     const [, config] = capture(mockedDialogService.openMatDialog as any).last();
