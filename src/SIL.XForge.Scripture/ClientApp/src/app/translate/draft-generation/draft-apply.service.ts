@@ -51,8 +51,8 @@ export interface DraftApplyUpdate {
 export class DraftApplyOutcomeUnknownError extends Error {}
 
 /**
- * Starts applying a draft to a project, and follows it until it has finished. Progress comes from notifications, with
- * the server also asked regularly whether it has finished, as notifications can be unavailable or missed.
+ * Starts applying a draft to a project, and follows it until it has finished. Progress comes from notifications. As
+ * these can be unavailable or missed, the server is also asked regularly whether applying the draft has finished.
  */
 @Injectable({
   providedIn: 'root'
