@@ -3473,9 +3473,9 @@ public partial class MachineApiService(
                 cancellationToken: CancellationToken.None
             );
 
-            // The build was not queued, so do not leave the draft marked as in progress. Only do so once this request
-            // has seen that no build is running on Serval, as before then the flag may belong to a running build. A
-            // failure here is only logged, so that the caller still gets the original exception.
+            // The build was not queued, so do not leave the draft marked as in progress. If this request failed before
+            // it saw that no build is running on Serval, leave the flag alone, as it may belong to a running build. A
+            // failure to clear the flag is only logged, so that the caller gets the original exception.
             if (changingDraftInProgress && projectDoc.Data.TranslateConfig.DraftConfig.DraftInProgress == true)
             {
                 try
@@ -3606,8 +3606,7 @@ public partial class MachineApiService(
             );
         }
 
-        // Run the training after the sync has completed. The caller records the job id; the queued date and time was
-        // set when the claim was taken.
+        // Run the training after the sync has completed
         // NOTE: This must be MachineProjectService, not IMachineProjectService
         //       so that the interceptor functions for BuildProjectAsync().
         return backgroundJobClient.ContinueJobWith<MachineProjectService>(
