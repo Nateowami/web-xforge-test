@@ -11,13 +11,13 @@ import { Operation } from 'realtime-server/lib/esm/common/models/project-rights'
 import { SF_PROJECT_RIGHTS, SFProjectDomain } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-rights';
 import { from, Observable, of } from 'rxjs';
 import { map, switchMap } from 'rxjs/operators';
-import { AuthGuard } from 'xforge-common/auth.guard';
+import { AccessGuard, AuthGuard } from 'xforge-common/auth.guard';
 import { UserService } from 'xforge-common/user.service';
 import { SFProjectProfileDoc } from '../core/models/sf-project-profile-doc';
 import { PermissionsService } from '../core/permissions.service';
 import { SFProjectService } from '../core/sf-project.service';
 
-export abstract class RouterGuard {
+export abstract class RouterGuard implements AccessGuard {
   constructor(
     protected readonly authGuard: AuthGuard,
     protected readonly projectService: SFProjectService
