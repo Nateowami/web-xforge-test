@@ -102,8 +102,8 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   @Input() fontSize?: string;
   @Input() timestamp?: Date;
   /**
-   * Updated with each selected draft revision. The revision it holds when the drafts are first loaded is selected, if
-   * it exists, rather than the one closest to `timestamp`.
+   * Updated with each selected draft revision. On the first load, the revision it already holds is selected if it
+   * exists, rather than the one closest to `timestamp`.
    */
   @Input() revisionState: RevisionState = {};
 
