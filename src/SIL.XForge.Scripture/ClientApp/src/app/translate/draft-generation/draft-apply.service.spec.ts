@@ -5,6 +5,8 @@ import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
 import { configureTestingModule } from 'xforge-common/test-utils';
 import { SFProjectService } from '../../core/sf-project.service';
 import {
+  DRAFT_APPLY_LISTENING_TIMEOUT_MS,
+  DRAFT_APPLY_STATUS_BACKUP_POLL_INTERVAL_MS,
   DRAFT_APPLY_STATUS_POLL_INTERVAL_MS,
   DraftApplyOutcomeUnknownError,
   DraftApplyService,
@@ -34,7 +36,7 @@ describe('DraftApplyService', () => {
 
     env.notifications$.next(env.chapterState);
     env.notifications$.next(env.finalState);
-    tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS * 2);
+    tick(DRAFT_APPLY_STATUS_BACKUP_POLL_INTERVAL_MS * 2);
 
     expect(env.updates).toEqual([{ state: env.chapterState }, { state: env.finalState }]);
     expect(env.completed).toBe(true);
@@ -55,6 +57,39 @@ describe('DraftApplyService', () => {
     tick();
     expect(env.startJob).toHaveBeenCalledTimes(1);
     env.notifications$.next(env.finalState);
+  }));
+
+  it('finishes if notifications are available but the final one never arrives', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.applyDraft();
+
+    tick(DRAFT_APPLY_STATUS_BACKUP_POLL_INTERVAL_MS);
+    env.verifyStatusChecks(1);
+    expect(env.completed).toBe(false);
+
+    when(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).thenResolve(env.finishedStatus);
+    tick(DRAFT_APPLY_STATUS_BACKUP_POLL_INTERVAL_MS);
+    expect(env.updates).toEqual([{ state: env.finalState, jobStatus: env.finishedStatus }]);
+    expect(env.completed).toBe(true);
+  }));
+
+  it('starts the job without notifications if listening for them takes too long', fakeAsync(() => {
+    const env = new TestEnvironment();
+    when(mockDraftNotificationService.whenListening('project01')).thenReturn(new Promise(() => {}));
+    env.applyDraft();
+
+    tick(DRAFT_APPLY_LISTENING_TIMEOUT_MS - 1);
+    expect(env.startJob).not.toHaveBeenCalled();
+    tick(1);
+    expect(env.startJob).toHaveBeenCalledTimes(1);
+
+    tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
+    env.verifyStatusChecks(1);
+
+    // A notification that arrives after all is still used
+    env.notifications$.next(env.finalState);
+    expect(env.updates).toEqual([{ state: env.finalState }]);
+    expect(env.completed).toBe(true);
   }));
 
   it('errors if the job cannot be started', fakeAsync(() => {
