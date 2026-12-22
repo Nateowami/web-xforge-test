@@ -12,24 +12,24 @@ import { PermissionsService } from '../core/permissions.service';
 import { SFProjectService } from '../core/sf-project.service';
 
 /**
- * Whether the current user is on a project, according to their user doc. The user doc is read from IndexedDB before the
- * server answers, so it can miss a project the user was added to while the app was closed, or one they have just joined
- * or connected (which opens the project as soon as the server has added the user). So when the local user doc does not
- * list the project and the app is online, the user doc is fetched before deciding.
+ * Checks whether the current user is on a project, according to their user doc.
+ *
+ * The local user doc can be out of date, so it may not list a project that the user was added to while the app was
+ * closed, or has only just joined or connected. If it does not list the project and the app is online, the user doc is
+ * fetched before deciding.
  *
  * A project that the local user doc does list is not checked with the server, so that opening a project does not wait
- * for a request. The user may since have been removed from it. If the project profile is in IndexedDB, they are let in
- * until the op that removed them arrives, when AppComponent sends them to My projects. If it is not, reading it is
- * denied, which callers must handle.
+ * for a request. The user may have been removed from it since, so callers must handle being denied reading the project
+ * (see SFProjectService.getProfileIfReadable).
  */
 @Injectable({
   providedIn: 'root'
 })
 export class ProjectMembershipChecker {
   /**
-   * A fetch waits until the websocket can send, which never happens on a stalled connection that still counts as
-   * online. Past this, the local user doc decides, so that the navigation does not hang on a blank page. On a slow
-   * connection, a fetch while the app starts has to wait for the websocket to connect first, which can take several
+   * How long to wait for the user doc to be fetched before deciding from the local one. Without a limit, navigation
+   * would hang on a blank page when the connection is stalled but still counts as online. The limit is long because a
+   * fetch while the app starts has to wait for the websocket to connect, which on a slow connection can take several
    * round trips of 2 s each.
    */
   fetchTimeoutMs = 10_000;
@@ -70,11 +70,10 @@ export abstract class RouterGuard {
   ) {}
 
   /**
-   * Redirects instead of only refusing, on every navigation. Refusing the first navigation of the app (a pasted or
-   * bookmarked URL) leaves a blank page, and so does going Back to a page that is no longer accessible. In-app links
-   * only lead to pages the user may open, so redirecting them too costs nothing. Users who cannot read the project go
-   * to My projects, and users who are on the project but may not open this page go to the project, which forwards them
-   * to a page they can use, if there is one.
+   * Redirects a logged-in user who may not open the page, because only refusing the navigation would leave a blank page
+   * when they pasted the URL, or went Back to a page that is no longer accessible. Users who cannot read the project go
+   * to My projects. Users who can read it, but may not open this page, go to the project page, which forwards them to a
+   * page they can use, if there is one.
    *
    * The redirects are plain URL trees because the router then replaces the refused URL in the history when the browser
    * is already on it (first navigation, Back), and keeps the page the user came from when following an in-app link.
@@ -110,8 +109,8 @@ export abstract class RouterGuard {
   }
 
   /**
-   * Gets the project profile, or undefined if the user is not on the project or is denied reading it. Subscribing to a
-   * project the user is known not to be on would only be denied, so it is not attempted.
+   * Gets the project profile, or undefined if the user may not read it. Reading it is only attempted for site
+   * administrators and users on the project, because the realtime server would deny anyone else.
    */
   private async getReadableProfile(projectId: string): Promise<SFProjectProfileDoc | undefined> {
     const canRead: boolean =
