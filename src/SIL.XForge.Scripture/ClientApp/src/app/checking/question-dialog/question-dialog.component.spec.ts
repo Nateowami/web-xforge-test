@@ -267,7 +267,6 @@ describe('QuestionDialogComponent', () => {
     verify(
       env.dialogServiceSpy.openMatDialog(
         anything(),
-        // The project id lets the chooser offer only the verses that are in the chapter text
         objectContaining({ data: { input: new VerseRef('MAT 3:4'), projectId: 'project01' } })
       )
     ).once();
