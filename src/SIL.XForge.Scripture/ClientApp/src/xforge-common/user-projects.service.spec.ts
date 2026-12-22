@@ -33,8 +33,8 @@ describe('SFUserProjectsService', () => {
       data: createTestUser({ sites: { sf: { projects: ['removed', 'project01'] } } }),
       remoteChanges$: NEVER
     } as unknown as UserDoc);
-    when(mockedProjectService.getProfile('removed')).thenReject(new Error('403: Permission denied (read)'));
-    when(mockedProjectService.getProfile('project01')).thenResolve({
+    when(mockedProjectService.getProfileIfReadable('removed')).thenResolve(undefined);
+    when(mockedProjectService.getProfileIfReadable('project01')).thenResolve({
       id: 'project01',
       data: createTestProjectProfile()
     } as SFProjectProfileDoc);
