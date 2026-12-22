@@ -477,6 +477,31 @@ describe('TextComponent', () => {
       TestEnvironment.waitForPresenceTimer();
     }));
 
+    it('scrolls the highlighted segment out from under whatever covers the top of the scroll container', fakeAsync(() => {
+      const { env, scrollContainer } = setUpScrollableText(true);
+      const segmentTop = (): number =>
+        env.component.getSegmentElement('verse_1_5')!.getBoundingClientRect().top -
+        scrollContainer.getBoundingClientRect().top;
+      env.component.highlight(['verse_1_5']);
+      tick();
+      // The segment is within the scroll container, but is covered
+      scrollContainer.scrollTop += segmentTop();
+      expect(segmentTop()).toBeCloseTo(0, 0);
+      let coveredTopHeight = 20;
+      env.component.getCoveredTopHeight = () => coveredTopHeight;
+
+      env.component.highlight(['verse_1_5']);
+      tick();
+      expect(segmentTop()).toBeGreaterThanOrEqual(coveredTopHeight - 1);
+
+      // The segment is taller than what is left of the scroll container, so its first line is shown
+      coveredTopHeight = 55;
+      env.component.highlight(['verse_1_5']);
+      tick();
+      expect(Math.abs(segmentTop() - coveredTopHeight)).toBeLessThanOrEqual(1);
+      TestEnvironment.waitForPresenceTimer();
+    }));
+
     it('watches for being shown on an element that gets a size when the text host is inline', fakeAsync(() => {
       const resizeObserver = fakeResizeObserver();
       const { env, quillElement } = setUpScrollableText(true);
