@@ -1144,7 +1144,6 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
   }
 
   onDraftTabRevisionSelect(tab: EditorTabInfo, revision: Revision | undefined): void {
-    // With no revision there is no date to show, and the latest build's date would not describe what is displayed
     tab.tooltip = revision == null ? 'Draft' : this.getDraftTabTooltip(revision.timestamp);
     this.changeDetector.detectChanges();
   }
