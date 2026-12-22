@@ -281,7 +281,6 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
             if (projectDoc.Data.Sync.QueuedCount > 0)
                 throw new InvalidOperationException("A project cannot be deleted while it is syncing.");
 
-            // Do not delete a project that another project uses as a source
             if (IsSourceProject(projectId))
                 throw new InvalidOperationException(ErrorSourceProjectKey);
 
