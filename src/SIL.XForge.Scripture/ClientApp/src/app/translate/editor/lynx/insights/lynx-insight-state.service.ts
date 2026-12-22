@@ -1,5 +1,4 @@
 import { Inject, Injectable } from '@angular/core';
-import { Navigation, NavigationStart, Router } from '@angular/router';
 import { Canon } from '@sillsdev/scripture';
 import { isEqual } from 'lodash-es';
 import {
@@ -23,22 +22,14 @@ import {
   take,
   withLatestFrom
 } from 'rxjs';
-import { ActivatedBookChapterService, RouteBookChapter } from 'xforge-common/activated-book-chapter.service';
+import { ActivatedBookChapterService } from 'xforge-common/activated-book-chapter.service';
 import { ActivatedProjectUserConfigService } from 'xforge-common/activated-project-user-config.service';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { filterNullish } from 'xforge-common/util/rxjs-util';
+import { TextDocId } from '../../../../core/models/text-doc';
 import { EDITOR_INSIGHT_DEFAULTS, LynxInsight, LynxInsightConfig, LynxInsightDisplayState } from './lynx-insight';
 import { LynxInsightFilterService } from './lynx-insight-filter.service';
 import { LynxWorkspaceService } from './lynx-workspace.service';
-
-const LINKED_INSIGHT_STATE_KEY = 'lynxInsight';
-
-/** An insight that a navigation links to, so the editor shows it once it opens the insight's chapter. */
-interface LinkedInsight {
-  id: string;
-  bookNum: number;
-  chapterNum: number;
-}
 
 type BooleanProp<T> = { [K in keyof T]: T[K] extends boolean | undefined ? K : never }[keyof T];
 
@@ -175,9 +166,8 @@ export class LynxInsightStateService {
     shareReplay(1)
   );
 
-  /** The insight that the latest navigation linked to, until the editor has rendered its chapter's insights. */
-  private linkedInsight?: LinkedInsight;
-  private activeBookChapter?: RouteBookChapter;
+  /** An insight to show once the editor has opened the insight's chapter and rendered its insights. */
+  private pendingInsight?: LynxInsight;
 
   constructor(
     @Inject(EDITOR_INSIGHT_DEFAULTS) private defaults: LynxInsightConfig,
@@ -185,20 +175,9 @@ export class LynxInsightStateService {
     private readonly activatedBookChapter: ActivatedBookChapterService,
     private readonly activatedProject: ActivatedProjectService,
     private readonly activatedProjectUserConfig: ActivatedProjectUserConfigService,
-    private readonly lynxWorkspaceService: LynxWorkspaceService,
-    private readonly router: Router
+    private readonly lynxWorkspaceService: LynxWorkspaceService
   ) {
     this.init();
-  }
-
-  /** The navigation state that makes the editor show the insight once it opens the insight's chapter. */
-  getInsightLinkState(insight: LynxInsight): Record<string, LinkedInsight> {
-    const linkedInsight: LinkedInsight = {
-      id: insight.id,
-      bookNum: insight.textDocId.bookNum,
-      chapterNum: insight.textDocId.chapterNum
-    };
-    return { [LINKED_INSIGHT_STATE_KEY]: linkedInsight };
   }
 
   getInsight(id: string): LynxInsight | undefined {
@@ -290,45 +269,46 @@ export class LynxInsightStateService {
   }
 
   /**
-   * Shows the insight that the navigation to the current chapter linked to, if it is among the chapter's insights.
-   * The editor calls this once it has rendered the chapter's insights, as the action overlay anchors to the insight.
+   * Sets an insight in another chapter to be shown once the editor has opened that chapter.
+   * Call this before navigating to the chapter, and `clearPendingInsight` if the navigation fails.
    */
-  showLinkedInsight(chapterInsights: LynxInsight[]): void {
-    const linkedInsight: LinkedInsight | undefined = this.linkedInsight;
-    if (linkedInsight == null || !this.isActiveChapter(linkedInsight)) {
-      // Until the linked chapter is active, the insights are those of the chapter the link was followed from
-      return;
-    }
+  setPendingInsight(insight: LynxInsight): void {
+    this.pendingInsight = insight;
+  }
 
-    this.linkedInsight = undefined;
-    if (chapterInsights.some(insight => insight.id === linkedInsight.id)) {
-      this.updateDisplayState({ activeInsightIds: [linkedInsight.id], promptActive: false, actionOverlayActive: true });
+  /** Clears the pending insight, unless another insight has become the pending one since. */
+  clearPendingInsight(insight: LynxInsight): void {
+    if (this.pendingInsight === insight) {
+      this.pendingInsight = undefined;
     }
   }
 
-  private isActiveChapter(linkedInsight: LinkedInsight): boolean {
-    return (
-      this.activeBookChapter?.bookId != null &&
-      Canon.bookIdToNumber(this.activeBookChapter.bookId) === linkedInsight.bookNum &&
-      this.activeBookChapter.chapter === linkedInsight.chapterNum
-    );
+  /**
+   * Shows the pending insight with its action overlay, if it is among the given insights of the active chapter.
+   * The editor calls this once it has rendered those insights, as the action overlay anchors to the insight.
+   */
+  showPendingInsight(chapterInsights: LynxInsight[]): void {
+    const insightId: string | undefined = this.pendingInsight?.id;
+    if (insightId != null && chapterInsights.some(insight => insight.id === insightId)) {
+      this.pendingInsight = undefined;
+      this.updateDisplayState({ activeInsightIds: [insightId], promptActive: false, actionOverlayActive: true });
+    }
   }
 
   private init(): void {
     // Each chapter starts with no insight shown. This is done here rather than in the editor, as navigating to
     // another chapter may recreate the editor.
-    // This subscribes before filteredChapterInsights$ does, so the chapter is active before its insights are rendered
     this.activatedBookChapter.activatedBookChapter$.subscribe(bookChapter => {
-      this.activeBookChapter = bookChapter;
       this.clearDisplayState();
-    });
 
-    // The navigation is read as it starts, when its state is certain to be at hand
-    this.router.events.pipe(filter(event => event instanceof NavigationStart)).subscribe(() => {
-      const navigation: Navigation | null = this.router.currentNavigation();
-      // Going back or forward to a chapter that was opened from a link does not show the insight again
-      this.linkedInsight =
-        navigation?.trigger === 'imperative' ? navigation.extras.state?.[LINKED_INSIGHT_STATE_KEY] : undefined;
+      const pendingTextDocId: TextDocId | undefined = this.pendingInsight?.textDocId;
+      if (
+        pendingTextDocId != null &&
+        (bookChapter?.bookId !== Canon.bookNumberToId(pendingTextDocId.bookNum) ||
+          bookChapter.chapter !== pendingTextDocId.chapterNum)
+      ) {
+        this.pendingInsight = undefined;
+      }
     });
 
     const stateLoaded$ = new BehaviorSubject<boolean>(false);

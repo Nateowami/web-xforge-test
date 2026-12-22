@@ -167,8 +167,8 @@ export class LynxInsightEditorObjectsComponent implements OnChanges, OnInit, OnD
                       )
                     ).pipe(
                       tap(() => {
-                        // A linked insight's action overlay anchors to the insight's rendered element
-                        this.insightState.showLinkedInsight(insights);
+                        // A pending insight's action overlay anchors to the insight's rendered element
+                        this.insightState.showPendingInsight(insights);
                         chapterInsightsRendered$.next(true);
                       })
                     );

@@ -166,29 +166,29 @@ describe('LynxInsightEditorObjectsComponent', () => {
       verify(mockInsightRenderService.renderActionOverlay(anything(), anything(), anything(), anything())).once();
     }));
 
-    it('should show the linked insight once the chapter insights are rendered', fakeAsync(() => {
+    it('should show the pending insight once the chapter insights are rendered', fakeAsync(() => {
       const env = new TestEnvironment();
-      const linkedInsight = env.createTestInsight({ id: 'linked-insight' });
-      when(mockInsightStateService.getInsight(linkedInsight.id)).thenReturn(linkedInsight);
-      when(mockInsightStateService.showLinkedInsight(anything())).thenCall(() =>
-        env.setDisplayState({ activeInsightIds: [linkedInsight.id], actionOverlayActive: true })
+      const pendingInsight = env.createTestInsight({ id: 'pending-insight' });
+      when(mockInsightStateService.getInsight(pendingInsight.id)).thenReturn(pendingInsight);
+      when(mockInsightStateService.showPendingInsight(anything())).thenCall(() =>
+        env.setDisplayState({ activeInsightIds: [pendingInsight.id], actionOverlayActive: true })
       );
       const renderPromise = new Promise<void>(resolve => setTimeout(() => resolve(), 100));
       when(mockInsightRenderService.render(anything(), anything())).thenReturn(renderPromise);
 
       env.setEditorReady(true);
-      env.setFilteredInsights([linkedInsight]);
+      env.setFilteredInsights([pendingInsight]);
       tick(50);
 
       // The overlay anchors to the insight's element, so the insight is not shown before it is rendered
-      verify(mockInsightStateService.showLinkedInsight(anything())).never();
+      verify(mockInsightStateService.showPendingInsight(anything())).never();
 
       tick(100);
       flush();
 
-      verify(mockInsightStateService.showLinkedInsight(deepEqual([linkedInsight]))).once();
+      verify(mockInsightStateService.showPendingInsight(deepEqual([pendingInsight]))).once();
       verify(
-        mockInsightRenderService.renderActionOverlay(deepEqual([linkedInsight]), anything(), anything(), true)
+        mockInsightRenderService.renderActionOverlay(deepEqual([pendingInsight]), anything(), anything(), true)
       ).once();
     }));
 
