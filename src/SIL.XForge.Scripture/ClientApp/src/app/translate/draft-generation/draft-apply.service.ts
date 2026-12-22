@@ -4,15 +4,19 @@ import {
   defer,
   EMPTY,
   exhaustMap,
+  firstValueFrom,
+  from,
   interval,
   map,
   merge,
   mergeMap,
   Observable,
   of,
+  race,
   startWith,
   switchMap,
-  takeWhile
+  takeWhile,
+  timer
 } from 'rxjs';
 import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
 import { SFProjectService } from '../../core/sf-project.service';
@@ -25,6 +29,18 @@ import { DraftNotificationService } from './draft-notification.service';
 
 /** How often to ask the server whether applying a draft has finished, when notifications are not available. */
 export const DRAFT_APPLY_STATUS_POLL_INTERVAL_MS = 5000;
+
+/**
+ * How often to ask when notifications are expected. The SignalR connection can be lost without this being detected, so
+ * the final notification may never arrive.
+ */
+export const DRAFT_APPLY_STATUS_BACKUP_POLL_INTERVAL_MS = 30000;
+
+/**
+ * How long to wait for notifications to be available before starting to apply the draft without them. If a firewall
+ * silently drops the requests, SignalR can take minutes to give up.
+ */
+export const DRAFT_APPLY_LISTENING_TIMEOUT_MS = 5000;
 
 /** Progress in applying a draft. The last update has the final state. */
 export interface DraftApplyUpdate {
@@ -42,13 +58,13 @@ export class DraftApplyOutcomeUnknownError extends Error {}
 /** A background job that is applying a draft. */
 interface DraftApplyJob {
   id: string;
-  /** Whether the server's notifications will be received. */
+  /** Whether the server's notifications were available when the job was started. The connection can still be lost. */
   hasNotifications: boolean;
 }
 
 /**
  * Starts applying a draft to a project, and follows it until it has finished. Progress comes from notifications, with
- * the server asked for the outcome when notifications are unavailable or could have been missed.
+ * the server also asked regularly whether it has finished, as notifications can be unavailable or missed.
  */
 @Injectable({
   providedIn: 'root'
@@ -74,14 +90,16 @@ export class DraftApplyService {
       map(() => true),
       startWith(false)
     );
-    const job$: Observable<DraftApplyJob> = defer(() => this.startJobWhenListening(projectId, startJob));
+    const job$: Observable<DraftApplyJob> = defer(() => this.startJob(projectId, startJob));
 
     // combineLatest remembers a reconnection that happens before the job has started
     const missedOutcome$: Observable<DraftApplyUpdate> = combineLatest([reconnected$, job$]).pipe(
       switchMap(([reconnected, job]) =>
         merge(
           reconnected ? of(undefined) : EMPTY,
-          job.hasNotifications ? EMPTY : interval(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS)
+          interval(
+            job.hasNotifications ? DRAFT_APPLY_STATUS_BACKUP_POLL_INTERVAL_MS : DRAFT_APPLY_STATUS_POLL_INTERVAL_MS
+          )
         ).pipe(exhaustMap(() => this.getJobStatus(job.id)))
       ),
       // The state is only set once the job has finished
@@ -92,8 +110,14 @@ export class DraftApplyService {
     return merge(notifications$, missedOutcome$).pipe(takeWhile(update => !isDraftApplyFinished(update.state), true));
   }
 
-  private async startJobWhenListening(projectId: string, startJob: () => Promise<string>): Promise<DraftApplyJob> {
-    const hasNotifications: boolean = await this.draftNotificationService.whenListening(projectId);
+  /** Starts the job once listening for notifications, or without them if that takes too long. */
+  private async startJob(projectId: string, startJob: () => Promise<string>): Promise<DraftApplyJob> {
+    const hasNotifications: boolean = await firstValueFrom(
+      race(
+        from(this.draftNotificationService.whenListening(projectId)),
+        timer(DRAFT_APPLY_LISTENING_TIMEOUT_MS).pipe(map(() => false))
+      )
+    );
     return { id: await startJob(), hasNotifications };
   }
 
