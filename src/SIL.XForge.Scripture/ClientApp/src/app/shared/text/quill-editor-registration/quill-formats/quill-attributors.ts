@@ -92,8 +92,8 @@ export class JsonAttributor extends Attributor {
   }
 }
 
-// The table, row and cell attributes of a table cell's newline. Without these, Quill drops them and a cell is
-// indistinguishable from an implicit paragraph.
+// The newline that ends a table cell has table, row and cell attributes. Quill drops attributes that have no registered
+// format, which would make a cell indistinguishable from an implicit paragraph.
 export const TableAttribute = new JsonAttributor('table', 'data-table', { scope: Parchment.Scope.BLOCK });
 
 export const TableRowAttribute = new JsonAttributor('row', 'data-row', { scope: Parchment.Scope.BLOCK });
