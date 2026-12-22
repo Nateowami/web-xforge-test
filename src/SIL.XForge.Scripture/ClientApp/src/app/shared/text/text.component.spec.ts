@@ -83,7 +83,7 @@ describe('TextComponent', () => {
   it('shows proper placeholder messages for situations', fakeAsync(() => {
     // Suppose a user comes to a page with a text component, and the page has not yet given the text component a
     // location, as when the editor is still loading the project. There is no content to show, but nothing has gone
-    // wrong. Without a placeholder Input, the placeholder is blank rather than an error message (SF-3766).
+    // wrong. Without a placeholder Input, the placeholder is blank.
     const env: TestEnvironment = new TestEnvironment({ placeholderInput: undefined });
     // No location is specified so no content is requested.
     expect(env.id).withContext('setup').toBeUndefined();
@@ -142,7 +142,7 @@ describe('TextComponent', () => {
 
     // If the text component is of the source text, id can be set to undefined by editor.component when the current book
     // is not present in the source text. Suppose this is so. The text component cannot tell why it has no location, so
-    // without a placeholder Input it shows nothing rather than an error message.
+    // without a placeholder Input the placeholder is blank.
     env.id = undefined;
     env.waitForEditor();
     expect(env.component.placeholder).toEqual('');
@@ -350,7 +350,7 @@ describe('TextComponent', () => {
     tick();
     env.fixture.detectChanges();
 
-    // Matthew 4 is created, as when a sync brings it in. The pane must still be watching Matthew 4, and show it.
+    // Matthew 4 is created, as when a sync brings it in. The text component must still be watching for that.
     const profileDoc = env.realtimeService.get<SFProjectProfileDoc>(SFProjectProfileDoc.COLLECTION, 'project01');
     profileDoc.submitJson0Op(op =>
       op.add(p => p.texts[0].chapters, { number: 4, lastVerse: 3, isValid: true, permissions: {} })
