@@ -3,13 +3,13 @@ import { ActivatedRouteSnapshot, RouterStateSnapshot } from '@angular/router';
 import { SystemRole } from 'realtime-server/lib/esm/common/models/system-role';
 import { Observable } from 'rxjs';
 import { map, switchMap } from 'rxjs/operators';
-import { AuthGuard } from 'xforge-common/auth.guard';
+import { AccessGuard, AuthGuard } from 'xforge-common/auth.guard';
 import { AuthService } from 'xforge-common/auth.service';
 
 @Injectable({
   providedIn: 'root'
 })
-export class ServalAdminAuthGuard {
+export class ServalAdminAuthGuard implements AccessGuard {
   constructor(
     private readonly authGuard: AuthGuard,
     private readonly authService: AuthService
