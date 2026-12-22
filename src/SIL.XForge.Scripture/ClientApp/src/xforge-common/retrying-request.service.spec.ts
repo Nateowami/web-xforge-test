@@ -1,7 +1,10 @@
+import { DestroyRef } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
 import { BehaviorSubject, Observable, of, Subject, throwError } from 'rxjs';
-import { CommandErrorCode } from './command.service';
-import { RetryingRequest } from './retrying-request.service';
+import { instance, mock, when } from 'ts-mockito';
+import { CommandError, CommandErrorCode } from './command.service';
+import { OnlineStatusService } from './online-status.service';
+import { MAX_DISCONNECTED_RETRIES, RetryingRequest, retryWhileDisconnected } from './retrying-request.service';
 import { TestingRetryingRequestService } from './testing-retrying-request.service';
 
 const TEST_NETWORK_ERROR = new Error('Test network error');
@@ -132,3 +135,110 @@ describe('RetryingRequest', () => {
     expect(request.error).toBeUndefined();
   }));
 });
+
+describe('retryWhileDisconnected', () => {
+  const gatewayTimeout = new CommandError(CommandErrorCode.Other, 'Error invoking method: 504 Gateway Timeout');
+
+  it('resolves with the result without retrying when the operation succeeds', fakeAsync(() => {
+    const env = new RetryTestEnvironment(async () => 'response');
+    tick();
+    expect(env.result).toBe('response');
+    expect(env.attempts).toBe(1);
+  }));
+
+  it('rejects without retrying when the failure is not caused by a lost connection', fakeAsync(() => {
+    const env = new RetryTestEnvironment(() => Promise.reject(TEST_NON_NETWORK_ERROR));
+    tick();
+    expect(env.error).toBe(TEST_NON_NETWORK_ERROR);
+    expect(env.attempts).toBe(1);
+  }));
+
+  it('waits as long as the app is offline, then retries', fakeAsync(() => {
+    const env = new RetryTestEnvironment(async () => {
+      if (env.attempts > 1) return 'response';
+      env.online$.next(false);
+      throw TEST_NON_NETWORK_ERROR;
+    });
+    tick(RETRY_DELAY * MAX_DISCONNECTED_RETRIES * 2);
+    expect(env.attempts).toBe(1);
+    expect(env.error).toBeUndefined();
+
+    env.online$.next(true);
+    tick();
+    expect(env.result).toBe('response');
+    expect(env.attempts).toBe(2);
+  }));
+
+  it('retries after a delay when a network error arrives before the app notices it is offline', fakeAsync(() => {
+    const env = new RetryTestEnvironment(async () => {
+      if (env.attempts > 1) return 'response';
+      throw gatewayTimeout;
+    });
+    tick(RETRY_DELAY - 1);
+    expect(env.attempts).toBe(1);
+
+    tick(1);
+    expect(env.result).toBe('response');
+  }));
+
+  it('gives up when network errors continue while the app is online', fakeAsync(() => {
+    const env = new RetryTestEnvironment(() => Promise.reject(gatewayTimeout));
+    tick(RETRY_DELAY * MAX_DISCONNECTED_RETRIES - 1);
+    expect(env.error).toBeUndefined();
+
+    tick(1);
+    expect(env.error).toBe(gatewayTimeout);
+    expect(env.attempts).toBe(MAX_DISCONNECTED_RETRIES + 1);
+  }));
+
+  it('stops retrying and never settles once destroyed', fakeAsync(() => {
+    const env = new RetryTestEnvironment(() => Promise.reject(gatewayTimeout));
+    tick();
+    env.destroy();
+    tick(RETRY_DELAY * MAX_DISCONNECTED_RETRIES);
+    expect(env.attempts).toBe(1);
+    expect(env.result).toBeUndefined();
+    expect(env.error).toBeUndefined();
+  }));
+});
+
+class RetryTestEnvironment {
+  readonly online$ = new BehaviorSubject<boolean>(true);
+  attempts = 0;
+  result?: string;
+  error?: unknown;
+  private readonly destroyCallbacks: (() => void)[] = [];
+
+  constructor(operation: () => Promise<string>) {
+    const mockedOnlineStatusService = mock(OnlineStatusService);
+    when(mockedOnlineStatusService.isOnline).thenCall(() => this.online$.value);
+    when(mockedOnlineStatusService.onlineStatus$).thenReturn(this.online$);
+    const destroyRef: DestroyRef = {
+      destroyed: false,
+      onDestroy: callback => {
+        this.destroyCallbacks.push(callback);
+        return () => {};
+      }
+    };
+    // Start after construction so that an operation can refer to the environment it was passed to.
+    void Promise.resolve()
+      .then(() =>
+        retryWhileDisconnected(
+          () => {
+            this.attempts++;
+            return operation();
+          },
+          instance(mockedOnlineStatusService),
+          destroyRef
+        )
+      )
+      .then(
+        result => (this.result = result),
+        error => (this.error = error)
+      );
+  }
+
+  destroy(): void {
+    for (const callback of this.destroyCallbacks) callback();
+  }
+}

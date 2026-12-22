@@ -1,9 +1,10 @@
-import { Inject, Injectable } from '@angular/core';
-import { firstValueFrom, Observable, Subject } from 'rxjs';
-import { filter, take } from 'rxjs/operators';
+import { DestroyRef, Inject, Injectable } from '@angular/core';
+import { defer, firstValueFrom, Observable, Subject, throwError, timer } from 'rxjs';
+import { filter, retry, switchMap, take } from 'rxjs/operators';
 import { CONSOLE, ConsoleInterface } from './browser-globals';
-import { CommandErrorCode, CommandService } from './command.service';
+import { CommandErrorCode, CommandService, isNetworkError } from './command.service';
 import { OnlineStatusService } from './online-status.service';
+import { quietTakeUntilDestroyed } from './util/rxjs-util';
 
 export interface JsonRpcInvocable {
   onlineInvoke<T>(url: string, method: string, params: any): Promise<T | undefined>;
@@ -130,4 +131,43 @@ export class RetryingRequest<T> {
   private isNetworkError(error: unknown): boolean {
     return typeof error === 'object' && error?.['code'] === CommandErrorCode.Other;
   }
+}
+
+/** How many times retryWhileDisconnected() retries before it gives up and rejects. */
+export const MAX_DISCONNECTED_RETRIES = 10;
+
+/**
+ * Runs an online-only operation, retrying it if it fails for lack of a connection. Use this rather than RetryingRequest
+ * when the operation is more than a single RPC, such as a call to a service that caches or combines requests.
+ *
+ * Each retry waits RetryingRequest.retryMs and then until the app is online. Time spent offline is not limited, but the
+ * number of retries is, so that an unreachable server the app never regards as "offline" ends in an error.
+ *
+ * @returns A promise for the operation's result. It rejects with the operation's error if that was not caused by a lost
+ * connection, or if the retries run out. It never settles if destroyRef is destroyed first.
+ */
+export function retryWhileDisconnected<T>(
+  operation: () => Promise<T>,
+  onlineStatusService: OnlineStatusService,
+  destroyRef: DestroyRef
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    defer(operation)
+      .pipe(
+        retry({
+          count: MAX_DISCONNECTED_RETRIES,
+          delay: (error: unknown) => {
+            // A request can fail before the app notices it is offline, so also check the error itself.
+            if (onlineStatusService.isOnline && !isNetworkError(error)) return throwError(() => error);
+            return timer(RetryingRequest.retryMs).pipe(
+              switchMap(() => onlineStatusService.onlineStatus$),
+              filter(isOnline => isOnline),
+              take(1)
+            );
+          }
+        }),
+        quietTakeUntilDestroyed(destroyRef, { logWarnings: false })
+      )
+      .subscribe({ next: resolve, error: reject });
+  });
 }

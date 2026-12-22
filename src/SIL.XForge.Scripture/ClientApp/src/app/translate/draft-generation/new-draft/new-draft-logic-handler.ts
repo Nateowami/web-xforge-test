@@ -1,9 +1,10 @@
 import { DestroyRef } from '@angular/core';
 import { Canon } from '@sillsdev/scripture';
 import { mapValues } from 'lodash-es';
-import { BehaviorSubject, filter, firstValueFrom, skip, switchMap, take, timer } from 'rxjs';
+import { BehaviorSubject, firstValueFrom, skip } from 'rxjs';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
+import { retryWhileDisconnected } from 'xforge-common/retrying-request.service';
 import { filterNullish, quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { ChapterSet, VerboseScriptureRange } from '../../../shared/scripture-range';
 import { projectLabel } from '../../../shared/utils';
@@ -17,20 +18,6 @@ import { DraftProgressService } from './draft-progress.service';
  * Books smaller than this are only ever drafted in full.
  */
 const MIN_SOURCE_CHAPTERS_FOR_PARTIAL_DRAFTING = 12;
-
-/**
- * How long reload() waits before retrying a progress fetch that failed for lack of connectivity while the app still
- * reported itself online.
- */
-export const RELOAD_CONNECTIVITY_RETRY_DELAY_MS = 3000;
-
-/**
- * How many times in a row reload() retries after the server was unreachable while the app still reported itself
- * online, before it gives up and rethrows. About 30 seconds at RELOAD_CONNECTIVITY_RETRY_DELAY_MS, which is long enough
- * for the app to notice a lost connection. If it never does, the server itself is likely down, and the user is better
- * served by an error than by an endless spinner.
- */
-export const RELOAD_MAX_UNREACHABLE_RETRIES = 10;
 
 /**
  * Why a book that a user might expect to see was left out of the list offered for drafting. Every excluded book is
@@ -328,57 +315,17 @@ export class NewDraftLogicHandler {
    * pre-step. ProgressService notices which projects have synced since their cache entries were fetched and refetches
    * exactly those; unchanged projects are served from cache. Valid only before the user has made any selection (the
    * pre-step precedes Step 1), so it returns the selection state to its post-init baseline rather than trying to
-   * preserve stale selections.
-   *
-   * The progress fetch is online-only. If it fails because the app lost its connection, waits until the app is back
-   * online and tries again, since losing the network here is expected rather than an error. If the wizard is destroyed
-   * while waiting, the returned promise never settles, so nothing runs on behalf of a wizard that is gone. If the
-   * server stays unreachable while the app still reports itself online, gives up after RELOAD_MAX_UNREACHABLE_RETRIES
-   * attempts and rethrows.
+   * preserve stale selections. Losing the connection is expected here, since syncing can take a while, so the fetch is
+   * retried once back online.
    */
   async reload(): Promise<void> {
-    let unreachableRetries = 0;
-    let bundle: Awaited<ReturnType<typeof this.fetchProgressBundle>> | undefined;
-    while (bundle == null) {
-      try {
-        bundle = await this.fetchProgressBundle();
-      } catch (error) {
-        if (!this.onlineStatusService.isOnline) {
-          await this.untilOnline();
-          unreachableRetries = 0;
-        } else if (
-          unreachableRetries < RELOAD_MAX_UNREACHABLE_RETRIES &&
-          !(await this.onlineStatusService.checkOnline())
-        ) {
-          // The fetch can fail before the app notices it is offline: the browser's offline event, the websocket's
-          // disconnect and the service worker's 504 arrive by separate paths, and a lost connection may leave
-          // navigator.onLine true. A failed ping shows the server is unreachable, so this is a connectivity failure
-          // too. Wait before retrying so a connection the app still believes in is not retried in a tight loop.
-          unreachableRetries++;
-          await this.untilOnline(RELOAD_CONNECTIVITY_RETRY_DELAY_MS);
-        } else {
-          throw error;
-        }
-      }
-    }
+    const bundle = await retryWhileDisconnected(
+      () => this.fetchProgressBundle(),
+      this.onlineStatusService,
+      this.destroyRef
+    );
     this.applyDerivedRanges(bundle);
     this.resetSelectionState();
-  }
-
-  /**
-   * Resolves when the app is online, checked after the given delay. Never resolves if the wizard is destroyed first.
-   */
-  private untilOnline(delayMs: number = 0): Promise<void> {
-    return new Promise(resolve => {
-      timer(delayMs)
-        .pipe(
-          switchMap(() => this.onlineStatusService.onlineStatus$),
-          filter(isOnline => isOnline),
-          take(1),
-          quietTakeUntilDestroyed(this.destroyRef, { logWarnings: false })
-        )
-        .subscribe(() => resolve());
-    });
   }
 
   /** Returns all selection-derived state to its post-init baseline. */
