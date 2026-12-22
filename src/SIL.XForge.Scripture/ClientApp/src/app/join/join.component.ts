@@ -147,26 +147,35 @@ export class JoinComponent extends DataLoadingComponent {
     void this.authService.logIn({ returnUrl: this.locationService.pathname, signUp: false });
   }
 
+  /**
+   * Joins as the logged in user, then navigates away whatever the outcome.
+   *
+   * This doesn't consult the online flag, because the realtime connection can fail once while the app starts up even
+   * though the server answers. Only a join request that could not reach the server asks the user to connect.
+   */
   private async joinWithShareKey(shareKey: string): Promise<void> {
-    // if the link has sharing turned on, check if the current user needs to be added to the project
     try {
-      // It doesn't matter if they are logged in, but we do need to wait for authentication to complete
-      // If that fails the user will be redirected to auth0 to sign up
-      await this.authService.isLoggedIn;
-      const projectId = await this.projectService.onlineJoinWithShareKey(shareKey);
+      const projectId: string = await this.projectService.onlineJoinWithShareKey(shareKey);
       void this.router.navigateByUrl(`/projects/${projectId}`, { replaceUrl: true });
+      return;
     } catch (err) {
-      await this.handleJoiningError(err);
-      void this.router.navigateByUrl('/projects', { replaceUrl: true });
+      if (!isNetworkError(err)) {
+        await this.handleJoiningError(err);
+      } else if (await this.askToConnect()) {
+        // Reconnecting enabled the anonymous user's form, which must not be submitted again during the retry
+        this.status = 'joining';
+        return await this.joinWithShareKey(shareKey);
+      }
     }
+    void this.router.navigateByUrl('/projects', { replaceUrl: true });
   }
 
   private async initialize(shareKey: string, locale: string): Promise<void> {
     this.loadingStarted();
     const isLoggedIn: boolean = await this.authService.isLoggedIn;
     if (isLoggedIn) {
-      // Joining navigates away whatever the outcome, so the page stays in its loading state
-      await this.joinLoggedIn(shareKey);
+      // Joining navigates away, so the page stays in its loading state
+      await this.joinWithShareKey(shareKey);
       return;
     }
     this.i18nService.setLocale(locale);
@@ -198,21 +207,10 @@ export class JoinComponent extends DataLoadingComponent {
   }
 
   /**
-   * Joins without consulting the online flag, because the realtime connection can fail once while the app starts up
-   * even though the server answers. Only a join request that could not reach the server asks the user to connect.
+   * Asks the user to connect to the internet, until the connection comes back or the user closes the dialog.
+   * @returns Whether the connection came back.
    */
-  private async joinLoggedIn(shareKey: string): Promise<void> {
-    try {
-      const projectId = await this.projectService.onlineJoinWithShareKey(shareKey);
-      void this.router.navigateByUrl(`/projects/${projectId}`, { replaceUrl: true });
-      return;
-    } catch (err) {
-      if (!isNetworkError(err)) {
-        await this.handleJoiningError(err);
-        void this.router.navigateByUrl('/projects', { replaceUrl: true });
-        return;
-      }
-    }
+  private async askToConnect(): Promise<boolean> {
     const dialog: GenericDialogRef<void> = this.dialogService.openMessage('join.please_connect_to_use_link');
     const reconnected: boolean = await firstValueFrom(
       race(
@@ -225,12 +223,10 @@ export class JoinComponent extends DataLoadingComponent {
         from(dialog.result).pipe(map(() => false))
       )
     );
-    if (!reconnected) {
-      void this.router.navigateByUrl('/projects', { replaceUrl: true });
-      return;
+    if (reconnected) {
+      dialog.dialogRef.close();
     }
-    dialog.dialogRef.close();
-    await this.joinWithShareKey(shareKey);
+    return reconnected;
   }
 
   /** Enables the anonymous user's form only while online. */
