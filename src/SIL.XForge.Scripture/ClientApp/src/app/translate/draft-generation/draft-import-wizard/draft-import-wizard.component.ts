@@ -235,11 +235,10 @@ export class DraftImportWizardComponent implements OnInit {
         // SF project exists, just add user to it
         try {
           await this.projectService.onlineAddCurrentUser(this.targetProjectId);
-          this.markProjectConnected(paratextProject, this.targetProjectId);
         } catch (error) {
           if (error instanceof CommandError && error.code === CommandErrorCode.NotFound) {
             // The project was deleted, so just connect to it
-            await this.connectToNewProject(paratextId);
+            await this.connectToNewProject(paratextProject);
             return;
           } else {
             throw error;
@@ -248,12 +247,21 @@ export class DraftImportWizardComponent implements OnInit {
 
         // Reload project data after connection
         const projectDoc = await this.projectService.get(this.targetProjectId);
+        paratextProject.isConnected = true;
+
+        // Until the project's sync finishes, its texts may be missing, and the overwrite check would not see them. As for
+        // a new project, updateConnectStatus() handles the sync finishing.
+        if ((projectDoc.data?.sync.queuedCount ?? 0) > 0) {
+          this.targetProjectDoc$.next(projectDoc);
+          return;
+        }
+
         await this.loadTargetProjectAndValidate(projectDoc);
 
         this.isConnecting = false;
         this.stepper?.next();
       } else {
-        await this.connectToNewProject(paratextId);
+        await this.connectToNewProject(paratextProject);
       }
     } catch (error) {
       this.connectionError =
@@ -264,20 +272,21 @@ export class DraftImportWizardComponent implements OnInit {
     }
   }
 
-  async connectToNewProject(paratextId: string): Promise<void> {
+  private async connectToNewProject(paratextProject: ParatextProject): Promise<void> {
     // Create SF project for this Paratext project
     this.targetProjectId = await this.projectService.onlineCreate({
-      paratextId: paratextId,
+      paratextId: paratextProject.paratextId,
       sourceParatextId: null,
       checkingEnabled: false
     });
-    const paratextProject = this.projects.find(p => p.paratextId === paratextId);
-    if (paratextProject != null) this.markProjectConnected(paratextProject, this.targetProjectId);
+    // Recorded even if loading the project fails below, as connecting it again must join it, not create it a second time
+    paratextProject.projectId = this.targetProjectId;
 
     // updateConnectStatus() will handle the sync finishing and move to the next step after "connecting"
     this.stepper?.next();
 
     const projectDoc = await this.projectService.get(this.targetProjectId);
+    paratextProject.isConnected = true;
     this.targetProjectDoc$.next(projectDoc);
   }
 
@@ -288,12 +297,6 @@ export class DraftImportWizardComponent implements OnInit {
   backToProjectSelection(): void {
     if (this.stepper == null) return;
     this.stepper.selectedIndex = 0;
-  }
-
-  /** Records the connection in the project list, so selecting the project again does not ask to connect it again. */
-  private markProjectConnected(paratextProject: ParatextProject, projectId: string): void {
-    paratextProject.projectId = projectId;
-    paratextProject.isConnected = true;
   }
 
   retryProjectConnection(): void {
@@ -321,8 +324,12 @@ export class DraftImportWizardComponent implements OnInit {
   }
 
   onStepSelectionChange(event: StepperSelectionEvent): void {
-    // Once the selected project is connected, returning to project selection removes the connection steps
-    if (event.selectedIndex === 0 && this.selectedParatextProject?.isConnected) this.needsConnection = false;
+    if (event.selectedIndex === 0) {
+      // Once the selected project is connected, returning to project selection removes the connection steps
+      if (this.selectedParatextProject?.isConnected) this.needsConnection = false;
+      // An error from a failed connection would keep the connect button disabled
+      this.connectionError = undefined;
+    }
     if (event.selectedStep === this.importStep && !this.importStepTriggered) {
       this.importStepTriggered = true;
       void this.startImport();
