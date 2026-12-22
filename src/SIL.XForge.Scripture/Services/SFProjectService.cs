@@ -547,8 +547,8 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
         }
 
         // Archived questions count, as they show the team has been using community checking.
-        // The dates in realtime docs are stored as ISO 8601 strings, so they sort correctly, but cannot be compared
-        // with a DateTime in a query.
+        // Realtime docs store dates as ISO 8601 strings, which sort correctly but cannot be compared with a DateTime in a
+        // query, so the query finds the oldest question and its age is checked afterward.
         Question? oldestQuestion = await RealtimeService
             .QuerySnapshots<Question>()
             .Where(q => q.ProjectRef == projectId)
