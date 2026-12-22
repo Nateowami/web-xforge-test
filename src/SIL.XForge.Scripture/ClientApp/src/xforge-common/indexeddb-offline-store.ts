@@ -33,6 +33,7 @@ function getKeyRange(filter: PrimitiveType | ObjectFilter): IDBKeyRange | undefi
 
 type IndexPath = string | { [x: string]: number | string } | [string, unknown];
 
+/** Converts index paths to IndexedDB key paths, keyed by index name. */
 function getIndexKeyPaths(indexPaths: IndexPath[] = []): Map<string, string | string[]> {
   const keyPaths = new Map<string, string | string[]>();
   for (const path of indexPaths) {
@@ -52,9 +53,9 @@ function getIndexKeyPaths(indexPaths: IndexPath[] = []): Map<string, string | st
 }
 
 /**
- * Makes the indexes of the object store match the specified index paths. Missing indexes are created, and indexes
- * that are no longer specified, or whose key path has changed, are removed. This can only be called during a version
- * change transaction.
+ * Makes the indexes of the object store match the specified index paths. Missing indexes are created, indexes whose key
+ * path has changed are recreated, and indexes that are not specified are removed. This can only be called during a
+ * version change transaction.
  */
 function updateIndexes(objectStore: IDBObjectStore, indexPaths?: IndexPath[]): void {
   const keyPaths = getIndexKeyPaths(indexPaths);
