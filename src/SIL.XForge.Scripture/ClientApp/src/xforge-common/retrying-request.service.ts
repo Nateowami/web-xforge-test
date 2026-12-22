@@ -1,5 +1,5 @@
 import { DestroyRef, Inject, Injectable } from '@angular/core';
-import { defer, firstValueFrom, Observable, Subject, throwError, timer } from 'rxjs';
+import { defer, firstValueFrom, from, Observable, Subject, throwError, timer } from 'rxjs';
 import { filter, retry, switchMap, take } from 'rxjs/operators';
 import { CONSOLE, ConsoleInterface } from './browser-globals';
 import { CommandErrorCode, CommandService, isNetworkError } from './command.service';
@@ -136,6 +136,14 @@ export class RetryingRequest<T> {
 /** How many times retryWhileDisconnected() retries before it gives up and rejects. */
 export const MAX_DISCONNECTED_RETRIES = 10;
 
+/** Whether an operation failed because the server could not be reached, rather than because of the operation itself. */
+async function isConnectionLost(error: unknown, onlineStatusService: OnlineStatusService): Promise<boolean> {
+  if (!onlineStatusService.isOnline) return true;
+  // A request can fail before the app notices it is offline. The service worker reports that as a 504, but so does a
+  // proxy when the server is too slow to respond, so ping the server to tell them apart.
+  return isNetworkError(error) && !(await onlineStatusService.checkOnline());
+}
+
 /**
  * Runs an online-only operation, retrying it if it fails for lack of a connection. Use this rather than RetryingRequest
  * when the operation is more than a single RPC, such as a call to a service that caches or combines requests.
@@ -156,15 +164,13 @@ export function retryWhileDisconnected<T>(
       .pipe(
         retry({
           count: MAX_DISCONNECTED_RETRIES,
-          delay: (error: unknown) => {
-            // A request can fail before the app notices it is offline, so also check the error itself.
-            if (onlineStatusService.isOnline && !isNetworkError(error)) return throwError(() => error);
-            return timer(RetryingRequest.retryMs).pipe(
+          delay: (error: unknown) =>
+            from(isConnectionLost(error, onlineStatusService)).pipe(
+              switchMap(connectionLost => (connectionLost ? timer(RetryingRequest.retryMs) : throwError(() => error))),
               switchMap(() => onlineStatusService.onlineStatus$),
               filter(isOnline => isOnline),
               take(1)
-            );
-          }
+            )
         }),
         quietTakeUntilDestroyed(destroyRef, { logWarnings: false })
       )
