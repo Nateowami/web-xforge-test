@@ -1,6 +1,6 @@
 import { Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRouteSnapshot, Params, RedirectCommand, Router, RouterStateSnapshot } from '@angular/router';
+import { ActivatedRouteSnapshot, Params, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { createTestUser } from 'realtime-server/lib/esm/common/models/user-test-data';
 import { SystemRole } from 'realtime-server/lib/esm/common/models/system-role';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
@@ -230,6 +230,17 @@ describe('RouterGuard canActivate', () => {
     expect(await env.canActivate(TranslateAuthGuard)).toBe(true);
   });
 
+  it('redirects a user removed while the app was closed, whose cached user doc still lists the project', async () => {
+    const env = new CanActivateTestEnvironment({ memberOf: ['project01'], profileError: READ_DENIED_ERROR });
+    expectRedirect(await env.canActivate(TranslateAuthGuard), '/projects');
+    expect(await firstValueFrom(TestBed.inject(SyncAuthGuard).allowTransition('project01'))).toBe(false);
+  });
+
+  it('does not hide other errors reading the project', async () => {
+    const env = new CanActivateTestEnvironment({ memberOf: ['project01'], profileError: new Error('other') });
+    await expectAsync(env.canActivate(TranslateAuthGuard)).toBeRejectedWithError('other');
+  });
+
   it('does not show navigation to a project the user is not on', async () => {
     new CanActivateTestEnvironment({ memberOf: [] });
     expect(await firstValueFrom(TestBed.inject(SyncAuthGuard).allowTransition('project01'))).toBe(false);
@@ -265,6 +276,19 @@ describe('ProjectAuthGuard', () => {
     const env = new ProjectAuthTestEnvironment({ memberOf: [], memberOfOnServer: ['project01'] });
     expect(await env.canActivate()).toBe(true);
     expect(env.fetchCount).toBe(1);
+  });
+
+  it('redirects a user removed while the app was closed, whose cached user doc still lists the project', async () => {
+    const env = new ProjectAuthTestEnvironment({ memberOf: ['project01'], profileError: READ_DENIED_ERROR });
+    expectRedirect(await env.canActivate(), '/projects');
+  });
+
+  it('allows a user who is on the project without reading it when offline', async () => {
+    const env = new ProjectAuthTestEnvironment({ memberOf: ['project01'] });
+    (TestBed.inject(OnlineStatusService) as TestOnlineStatusService).setIsOnline(false);
+    expect(await env.canActivate()).toBe(true);
+    // Offline, reading a project that is not in IndexedDB never finishes
+    verify(mockedProjectService.getProfile(anything())).never();
   });
 
   it('redirects without fetching the user doc when offline', async () => {
@@ -331,13 +355,14 @@ function stubCurrentUser({
   return stub;
 }
 
-/** Expects a redirect to the URL that replaces the refused URL in the history. */
-function expectRedirect(result: boolean | RedirectCommand, url: string): void {
-  expect(result).toBeInstanceOf(RedirectCommand);
-  const redirect = result as RedirectCommand;
-  expect(TestBed.inject(Router).serializeUrl(redirect.redirectTo)).toEqual(url);
-  expect(redirect.navigationBehaviorOptions?.replaceUrl).toBe(true);
+/** Expects a redirect to the URL that leaves it to the router whether to replace the current history entry. */
+function expectRedirect(result: boolean | UrlTree, url: string): void {
+  expect(result).toBeInstanceOf(UrlTree);
+  expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toEqual(url);
 }
+
+/** The error ShareDB gives when the realtime server does not let the user read the project. */
+const READ_DENIED_ERROR = new Error('403: Permission denied (read), collection: sf_projects, docId: project01');
 
 class ProjectAuthTestEnvironment {
   private readonly currentUser: StubbedCurrentUser;
@@ -346,13 +371,20 @@ class ProjectAuthTestEnvironment {
     memberOf,
     memberOfOnServer = memberOf,
     loggedIn = true,
-    fetchHangs = false
+    fetchHangs = false,
+    profileError
   }: {
     memberOf: string[];
     memberOfOnServer?: string[];
     loggedIn?: boolean;
     fetchHangs?: boolean;
+    profileError?: Error;
   }) {
+    if (profileError != null) {
+      when(mockedProjectService.getProfile('project01')).thenReject(profileError);
+    } else {
+      when(mockedProjectService.getProfile('project01')).thenResolve({ id: 'project01' } as SFProjectProfileDoc);
+    }
     when(mockedAuthGuard.canActivate(anything(), anything())).thenReturn(of(loggedIn));
     this.currentUser = stubCurrentUser({ memberOf, memberOfOnServer, fetchHangs });
   }
@@ -361,7 +393,7 @@ class ProjectAuthTestEnvironment {
     return this.currentUser.fetchCount;
   }
 
-  canActivate(queryParams: Params = {}): Promise<boolean | RedirectCommand> {
+  canActivate(queryParams: Params = {}): Promise<boolean | UrlTree> {
     const snapshot = new ActivatedRouteSnapshot();
     snapshot.params = { projectId: 'project01' };
     snapshot.queryParams = queryParams;
@@ -376,7 +408,8 @@ class CanActivateTestEnvironment {
     role,
     servalAdmin = false,
     projectExists = true,
-    loggedIn = true
+    loggedIn = true,
+    profileError
   }: {
     memberOf: string[];
     memberOfOnServer?: string[];
@@ -384,6 +417,7 @@ class CanActivateTestEnvironment {
     servalAdmin?: boolean;
     projectExists?: boolean;
     loggedIn?: boolean;
+    profileError?: Error;
   }) {
     when(mockedAuthGuard.canActivate(anything(), anything())).thenReturn(of(loggedIn));
     when(mockedAuthGuard.allowTransition()).thenReturn(of(loggedIn));
@@ -394,9 +428,12 @@ class CanActivateTestEnvironment {
       id: 'project01',
       data: projectExists ? createTestProjectProfile({ userRoles: role == null ? {} : { user01: role } }) : undefined
     } as SFProjectProfileDoc);
+    if (profileError != null) {
+      when(mockedProjectService.getProfile('project01')).thenReject(profileError);
+    }
   }
 
-  canActivate(guardType: Type<RouterGuard>): Promise<boolean | RedirectCommand> {
+  canActivate(guardType: Type<RouterGuard>): Promise<boolean | UrlTree> {
     const snapshot = new ActivatedRouteSnapshot();
     snapshot.params = { projectId: 'project01' };
     return firstValueFrom(TestBed.inject(guardType).canActivate(snapshot, {} as RouterStateSnapshot));
