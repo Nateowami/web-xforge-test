@@ -33,7 +33,7 @@ export class InfoComponent implements OnInit {
   ngOnInit(): void {
     // A tooltip opened by tapping stays open until the next tap, and MatTooltip only follows the window and containers
     // marked cdkScrollable. Close the tooltip when anything containing this icon scrolls, so it is not left floating
-    // over unrelated content.
+    // over unrelated content. Scroll events on elements don't bubble, so the document only sees them when capturing.
     this.ngZone.runOutsideAngular(() =>
       fromEvent(this.document, 'scroll', { capture: true, passive: true })
         .pipe(
