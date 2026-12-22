@@ -230,7 +230,7 @@ describe('RouterGuard canActivate', () => {
     expect(await env.canActivate(TranslateAuthGuard)).toBe(true);
   });
 
-  it('redirects a user removed while the app was closed, whose cached user doc still lists the project', async () => {
+  it('redirects a user who is denied reading a project that their cached user doc lists', async () => {
     const env = new CanActivateTestEnvironment({ memberOf: ['project01'], readDenied: true });
     expectRedirect(await env.canActivate(TranslateAuthGuard), '/projects');
     expect(await firstValueFrom(TestBed.inject(SyncAuthGuard).allowTransition('project01'))).toBe(false);
@@ -273,7 +273,7 @@ describe('ProjectAuthGuard', () => {
     expect(env.fetchCount).toBe(1);
   });
 
-  it('redirects a user removed while the app was closed, whose cached user doc still lists the project', async () => {
+  it('redirects a user who is denied reading a project that their cached user doc lists', async () => {
     const env = new ProjectAuthTestEnvironment({ memberOf: ['project01'], readDenied: true });
     expectRedirect(await env.canActivate(), '/projects');
   });

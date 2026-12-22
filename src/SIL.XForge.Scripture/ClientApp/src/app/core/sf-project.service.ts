@@ -142,8 +142,13 @@ export class SFProjectService extends ProjectService<SFProject, SFProjectDoc> {
   }
 
   /**
-   * Gets the project profile, or undefined if the realtime server denies reading it. That happens when the user was
-   * removed from the project while the app was closed or offline, and the user doc from IndexedDB still lists it.
+   * Gets the project profile, or undefined if the realtime server denies reading it.
+   *
+   * This is not an access check. A profile that is in IndexedDB is returned without asking the server, and the server
+   * does not deny the subscription that follows either, because it only checks access when it sends a whole doc, not
+   * when it sends the ops since the cached version. So a user who was removed from the project while the app was closed
+   * or offline usually gets the outdated profile here, which still lists them. The op that removed them then arrives,
+   * and AppComponent tells them and sends them to My projects. Undefined is for when the profile is not cached.
    */
   async getProfileIfReadable(id: string): Promise<SFProjectProfileDoc | undefined> {
     try {
