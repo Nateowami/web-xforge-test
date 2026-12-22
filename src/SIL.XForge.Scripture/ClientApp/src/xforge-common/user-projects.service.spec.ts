@@ -25,15 +25,15 @@ describe('SFUserProjectsService', () => {
     ]
   }));
 
-  it('still lists the other projects when the user was removed from one the cached user doc lists', async () => {
+  it('still lists the other projects when the user is denied reading one the cached user doc lists', async () => {
     when(mockedAuthService.loggedInState$).thenReturn(
       of({ loggedIn: true, newlyLoggedIn: false, anonymousUser: false })
     );
     when(mockedUserService.getCurrentUser()).thenResolve({
-      data: createTestUser({ sites: { sf: { projects: ['removed', 'project01'] } } }),
+      data: createTestUser({ sites: { sf: { projects: ['denied', 'project01'] } } }),
       remoteChanges$: NEVER
     } as unknown as UserDoc);
-    when(mockedProjectService.getProfileIfReadable('removed')).thenResolve(undefined);
+    when(mockedProjectService.getProfileIfReadable('denied')).thenResolve(undefined);
     when(mockedProjectService.getProfileIfReadable('project01')).thenResolve({
       id: 'project01',
       data: createTestProjectProfile()
