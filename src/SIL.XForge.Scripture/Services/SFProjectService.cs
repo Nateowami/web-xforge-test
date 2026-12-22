@@ -1067,14 +1067,7 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
     }
 
     /// <summary> Determine if the specified project is an active source project. </summary>
-    public bool IsSourceProject(string projectId) =>
-        RealtimeService
-            .QuerySnapshots<SFProject>()
-            .Any(p =>
-                (p.TranslateConfig.Source != null && p.TranslateConfig.Source.ProjectRef == projectId)
-                || p.TranslateConfig.DraftConfig.DraftingSources.Any(s => s.ProjectRef == projectId)
-                || p.TranslateConfig.DraftConfig.TrainingSources.Any(s => s.ProjectRef == projectId)
-            );
+    public bool IsSourceProject(string projectId) => QueryProjectsReferencingSource(projectId).Any();
 
     public async Task<IEnumerable<TransceleratorQuestion>> TransceleratorQuestionsAsync(
         string curUserId,
@@ -1438,17 +1431,7 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
     public async Task UpdateProjectReferencesAsync(string projectId, ParatextSettings settings)
     {
         // Get the projects referencing the specified project id
-        string[] sourceProjectIds =
-        [
-            .. RealtimeService
-                .QuerySnapshots<SFProject>()
-                .Where(p =>
-                    (p.TranslateConfig.Source != null && p.TranslateConfig.Source.ProjectRef == projectId)
-                    || p.TranslateConfig.DraftConfig.DraftingSources.Any(s => s.ProjectRef == projectId)
-                    || p.TranslateConfig.DraftConfig.TrainingSources.Any(s => s.ProjectRef == projectId)
-                )
-                .Select(p => p.Id),
-        ];
+        string[] sourceProjectIds = GetProjectsWithReferenceToSource(projectId);
 
         // Connect without a username, as there is no guarantee a user will have access to all projects referencing this one.
         await using IConnection conn = await RealtimeService.ConnectAsync();
@@ -2674,17 +2657,20 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
         };
     }
 
+    /// <summary>
+    /// Queries the projects that use the specified project as their source, a drafting source, or a training source.
+    /// </summary>
+    private IQueryable<SFProject> QueryProjectsReferencingSource(string sourceProjectId) =>
+        RealtimeService
+            .QuerySnapshots<SFProject>()
+            .Where(p =>
+                (p.TranslateConfig.Source != null && p.TranslateConfig.Source.ProjectRef == sourceProjectId)
+                || p.TranslateConfig.DraftConfig.DraftingSources.Any(s => s.ProjectRef == sourceProjectId)
+                || p.TranslateConfig.DraftConfig.TrainingSources.Any(s => s.ProjectRef == sourceProjectId)
+            );
+
     private string[] GetProjectsWithReferenceToSource(string sourceProjectId) =>
-        [
-            .. RealtimeService
-                .QuerySnapshots<SFProject>()
-                .Where(p =>
-                    (p.TranslateConfig.Source != null && p.TranslateConfig.Source.ProjectRef == sourceProjectId)
-                    || p.TranslateConfig.DraftConfig.DraftingSources.Any(s => s.ProjectRef == sourceProjectId)
-                    || p.TranslateConfig.DraftConfig.TrainingSources.Any(s => s.ProjectRef == sourceProjectId)
-                )
-                .Select(p => p.Id),
-        ];
+        [.. QueryProjectsReferencingSource(sourceProjectId).Select(p => p.Id)];
 
     private static async Task RemoveSourceReferencesAsync(IConnection conn, string projectId, string sourceProjectId)
     {
