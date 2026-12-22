@@ -22,7 +22,8 @@ export class SFProjectUserConfigDoc extends ProjectDataDoc<SFProjectUserConfig> 
 
   /** The chapter the user last viewed in the given book in the Translate editor, if known. */
   lastChapterNum(bookNum: number): number | undefined {
-    // Fall back to the current location, for users who have not opened the book since chapters were remembered per book
+    // The current location can be in a book that has no entry, such as when it was recorded by Community Checking or
+    // before the config had lastChapterNumByBook
     return (
       this.data?.lastChapterNumByBook?.[bookNum] ??
       (this.data?.selectedBookNum === bookNum ? this.data.selectedChapterNum : undefined)
