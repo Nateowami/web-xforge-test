@@ -191,7 +191,6 @@ describe('RouterGuard canActivate', () => {
   it('redirects a user who is not on the project to my projects without reading the project', async () => {
     const env = new CanActivateTestEnvironment({ memberOf: [] });
     expectRedirect(await env.canActivate(UsersAuthGuard), '/projects');
-    // The realtime server denies the read, which would show an error dialog
     verify(mockedProjectService.getProfileIfReadable(anything())).never();
   });
 
@@ -340,7 +339,6 @@ function stubCurrentUser({
     onlineFetch: async () => {
       stub.fetchCount++;
       if (fetchHangs) {
-        // Like a fetch over a websocket that the server never answers
         await new Promise<void>(() => {});
       }
       userDoc.data = createTestUser({ sites: { sf: { projects: memberOfOnServer } } });
@@ -350,7 +348,7 @@ function stubCurrentUser({
   return stub;
 }
 
-/** Expects a redirect to the URL that leaves it to the router whether to replace the current history entry. */
+/** Expects a plain UrlTree to the URL, which leaves it to the router whether to replace the current history entry. */
 function expectRedirect(result: boolean | UrlTree, url: string): void {
   expect(result).toBeInstanceOf(UrlTree);
   expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toEqual(url);
