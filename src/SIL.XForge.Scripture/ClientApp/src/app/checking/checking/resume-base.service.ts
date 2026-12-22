@@ -111,8 +111,9 @@ export abstract class ResumeBaseService {
         op.set(puc => puc.selectedBookNum!, routeBookNum);
         op.set(puc => puc.selectedChapterNum!, newChapterNum);
         if (isNewLocation) {
-          // The segment belongs to the previous location, and the editor would select it in this one. Leave the checksum,
-          // since clearing it makes the editor in the user's other sessions reload and change chapter.
+          // The saved segment belongs to the previous location. Clear it so the editor does not select the segment with
+          // the same name here. Leave the checksum, since clearing it makes the editor in the user's other sessions
+          // reload and change chapter.
           op.set<string>(puc => puc.selectedSegment, '');
         }
         if (selectedTask === 'translate' && chapterNum != null) {
