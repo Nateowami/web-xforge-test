@@ -1,14 +1,11 @@
-import { Location } from '@angular/common';
-import { provideLocationMocks } from '@angular/common/testing';
-import { fakeAsync, TestBed, tick } from '@angular/core/testing';
-import { ActivationEnd, provideRouter, Router } from '@angular/router';
+import { TestBed } from '@angular/core/testing';
 import { Json0OpBuilder } from 'realtime-server/lib/esm/common/utils/json0-op-builder';
 import { LynxInsightFilter, LynxInsightType } from 'realtime-server/lib/esm/scriptureforge/models/lynx-insight';
 import { createTestProject } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { createTestProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config-test-data';
 import { TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
-import { BehaviorSubject, first, firstValueFrom, Subject } from 'rxjs';
+import { BehaviorSubject, firstValueFrom, Subject } from 'rxjs';
 import { anything, capture, instance, mock, resetCalls, verify, when } from 'ts-mockito';
 import { ActivatedBookChapterService, RouteBookChapter } from 'xforge-common/activated-book-chapter.service';
 import { ActivatedProjectUserConfigService } from 'xforge-common/activated-project-user-config.service';
@@ -79,8 +76,6 @@ describe('LynxInsightStateService', () => {
 
   configureTestingModule(() => ({
     providers: [
-      provideRouter([{ path: '', children: [] }]),
-      provideLocationMocks(),
       LynxInsightStateService,
       { provide: LynxInsightFilterService, useMock: mockInsightFilterService },
       { provide: ActivatedBookChapterService, useMock: mockActivatedBookChapterService },
@@ -256,20 +251,8 @@ describe('LynxInsightStateService', () => {
   });
 
   describe('chapter change', () => {
-    // Like ActivatedBookChapterService, change the chapter while the router activates the next route
-    function changeChapterOnNextNavigation(router: Router, chapter: number = 2): void {
-      router.events
-        .pipe(first(event => event instanceof ActivationEnd))
-        .subscribe(() => activatedBookChapter.next({ bookId: 'MAT', chapter }));
-    }
-
-    function getDisplayState(): LynxInsightDisplayState | undefined {
-      let state: LynxInsightDisplayState | undefined;
-      service.displayState$.pipe(first()).subscribe(s => (state = s));
-      return state;
-    }
-
     const clearedState: LynxInsightDisplayState = { activeInsightIds: [], cursorActiveInsightIds: [] };
+    const chapter2Insight: LynxInsight = testInsights[2];
 
     afterEach(() => activatedBookChapter.next({ bookId: 'MAT', chapter: 1 }));
 
@@ -278,95 +261,75 @@ describe('LynxInsightStateService', () => {
 
       activatedBookChapter.next({ bookId: 'MAT', chapter: 2 });
 
-      const state = await firstValueFrom(service.displayState$);
-      expect(state).toEqual(clearedState);
+      expect(await firstValueFrom(service.displayState$)).toEqual(clearedState);
     });
 
-    it('should show the linked insight once the editor has rendered the chapter insights', fakeAsync(() => {
-      const router: Router = TestBed.inject(Router);
-      changeChapterOnNextNavigation(router);
-      service.updateDisplayState({ activeInsightIds: ['test-2'], promptActive: true });
+    it('should show the pending insight once the editor has rendered its chapter insights', async () => {
+      service.setPendingInsight(chapter2Insight);
 
-      void router.navigate([], { state: service.getInsightLinkState(testInsights[2]) });
-      tick();
+      // The editor may render the insights of the previous chapter again before the chapter changes
+      service.showPendingInsight([testInsights[0], testInsights[1]]);
+      expect(await firstValueFrom(service.displayState$)).toEqual(clearedState);
+
       // The overlay anchors to the rendered insight, so nothing is shown before then
-      expect(getDisplayState()).toEqual(clearedState);
+      activatedBookChapter.next({ bookId: 'MAT', chapter: 2 });
+      expect(await firstValueFrom(service.displayState$)).toEqual(clearedState);
 
-      service.showLinkedInsight([testInsights[2]]);
-      expect(getDisplayState()).toEqual({
-        activeInsightIds: ['test-3'],
+      service.showPendingInsight([chapter2Insight]);
+      expect(await firstValueFrom(service.displayState$)).toEqual({
+        activeInsightIds: [chapter2Insight.id],
         promptActive: false,
         actionOverlayActive: true,
         cursorActiveInsightIds: []
       });
+    });
 
-      // Rendering the chapter insights again (e.g. after an edit) does not reopen the overlay once it is closed
+    it('should show the pending insight only once', async () => {
+      service.setPendingInsight(chapter2Insight);
+      activatedBookChapter.next({ bookId: 'MAT', chapter: 2 });
+      service.showPendingInsight([chapter2Insight]);
       service.clearDisplayState();
-      service.showLinkedInsight([testInsights[2]]);
-      expect(getDisplayState()).toEqual(clearedState);
-    }));
 
-    it('should show the linked insight when its chapter becomes active after the navigation', fakeAsync(() => {
-      const router: Router = TestBed.inject(Router);
-      void router.navigate([], { state: service.getInsightLinkState(testInsights[2]) });
-      tick();
+      // The chapter insights are rendered again, e.g. after an edit
+      service.showPendingInsight([chapter2Insight]);
 
-      // The editor may render the insights of the chapter the link was followed from first
-      service.showLinkedInsight([testInsights[0]]);
-      expect(getDisplayState()).toEqual(clearedState);
+      expect(await firstValueFrom(service.displayState$)).toEqual(clearedState);
+    });
 
-      // ActivatedBookChapterService may emit the chapter late, e.g. once the project doc has loaded
-      activatedBookChapter.next({ bookId: 'MAT', chapter: 2 });
-      service.showLinkedInsight([testInsights[2]]);
-      expect(getDisplayState()?.activeInsightIds).toEqual(['test-3']);
-    }));
+    for (const other of [
+      { bookId: 'MAT', chapter: 3 },
+      { bookId: 'LUK', chapter: 2 }
+    ]) {
+      it(`should forget the pending insight when ${other.bookId} ${other.chapter} is opened instead`, async () => {
+        service.setPendingInsight(chapter2Insight);
 
-    it('should not show a linked insight that is not among the chapter insights', fakeAsync(() => {
-      const router: Router = TestBed.inject(Router);
-      changeChapterOnNextNavigation(router);
-      const removedInsight: LynxInsight = createMockInsight('info', 'removed-insight', 40, 2);
-      void router.navigate([], { state: service.getInsightLinkState(removedInsight) });
-      tick();
+        activatedBookChapter.next(other);
+        activatedBookChapter.next({ bookId: 'MAT', chapter: 2 });
+        service.showPendingInsight([chapter2Insight]);
 
-      service.showLinkedInsight([testInsights[2]]);
+        expect(await firstValueFrom(service.displayState$)).toEqual(clearedState);
+      });
+    }
 
-      expect(getDisplayState()).toEqual(clearedState);
-    }));
+    it('should not show a pending insight that was cleared', async () => {
+      service.setPendingInsight(chapter2Insight);
+      service.clearPendingInsight(chapter2Insight);
 
-    it('should forget a linked insight when another navigation starts before it is shown', fakeAsync(() => {
-      const router: Router = TestBed.inject(Router);
-      void router.navigate([], { state: service.getInsightLinkState(testInsights[2]) });
-      tick();
-      void router.navigateByUrl('/?chapter=3');
-      tick();
+      service.showPendingInsight([chapter2Insight]);
 
-      activatedBookChapter.next({ bookId: 'MAT', chapter: 2 });
-      service.showLinkedInsight([testInsights[2]]);
+      expect(await firstValueFrom(service.displayState$)).toEqual(clearedState);
+    });
 
-      expect(getDisplayState()).toEqual(clearedState);
-    }));
+    it('should keep the pending insight when an earlier one is cleared', async () => {
+      // Selecting a second insight cancels the navigation to the first, which then clears the first
+      service.setPendingInsight(testInsights[3]);
+      service.setPendingInsight(chapter2Insight);
+      service.clearPendingInsight(testInsights[3]);
 
-    it('should not show the linked insight when going back to its chapter', fakeAsync(() => {
-      const router: Router = TestBed.inject(Router);
-      // The app does this on bootstrap, so that the router follows the browser's back and forward
-      router.setUpLocationChangeListener();
-      changeChapterOnNextNavigation(router);
-      void router.navigate([], { state: service.getInsightLinkState(testInsights[2]) });
-      tick();
-      service.showLinkedInsight([testInsights[2]]);
-      changeChapterOnNextNavigation(router, 3);
-      void router.navigateByUrl('/?chapter=3');
-      tick();
+      service.showPendingInsight([chapter2Insight]);
 
-      // The browser history keeps the navigation state, and restores it on back and forward
-      changeChapterOnNextNavigation(router);
-      TestBed.inject(Location).back();
-      tick();
-      service.showLinkedInsight([testInsights[2]]);
-
-      expect(router.url).toBe('/');
-      expect(getDisplayState()).toEqual(clearedState);
-    }));
+      expect((await firstValueFrom(service.displayState$)).activeInsightIds).toEqual([chapter2Insight.id]);
+    });
   });
 
   describe('panel visibility', () => {
