@@ -150,7 +150,6 @@ for (const guardType of [SettingsAuthGuard, UsersAuthGuard]) {
   });
 }
 
-// These two guards send a denied user to the project overview
 const redirectingGuards: [string, Type<TranslateAuthGuard | CheckingAuthGuard>][] = [
   ['TranslateAuthGuard', TranslateAuthGuard],
   ['CheckingAuthGuard', CheckingAuthGuard]
