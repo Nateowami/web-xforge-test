@@ -448,8 +448,8 @@ export class SettingsComponent extends DataLoadingComponent implements OnInit {
         // When 'assessments' is unchecked, auto-disable children
         this.lynxPunctuationCheckerEnabled.setValue(false, { emitEvent: false });
         this.updateSetting({ ...newValue, lynxPunctuationCheckerEnabled: false }, 'lynxPunctuationCheckerEnabled');
-        // Only save the allowed-character checker if it was on, so that a no-op save does not leave a status
-        // on it that shows when assessments are enabled again
+        // Skip the save if the checker is already off. Any save gives the setting a "saved" check mark, which would
+        // appear next to the unchecked box when assessments are re-enabled.
         if (newValue.lynxAllowedCharacterCheckerEnabled) {
           this.lynxAllowedCharacterCheckerEnabled.setValue(false, { emitEvent: false });
           this.updateSetting(
