@@ -81,10 +81,10 @@ describe('DateRangePickerComponent', () => {
       expect(env.errorText).toBeNull();
 
       env.typeInto(env.startInput, '');
-      // Still composing
       expect(env.errorText).toBeNull();
+
+      // Moving between the start and end inputs does not count as leaving the control
       env.moveFocus(env.startInput, env.endInput);
-      // Moving between the start and end inputs is still composing
       expect(env.component.dateRangeForm.controls.start.touched).toBe(true);
       expect(env.component.isIncompleteRangeLeft).toBe(false);
       expect(env.errorText).toBeNull();
@@ -132,7 +132,7 @@ describe('DateRangePickerComponent', () => {
       const env = new TestEnvironment({ startWithEmptyRange: false });
       env.picker.open();
       env.fixture.detectChanges();
-      // Picking a start date in the calendar leaves the end date empty and marks the inputs touched
+      // Simulate picking a start date in the calendar, which leaves the end date empty
       env.component.dateRangeForm.setValue({ start: env.daysAgo(3), end: null });
       env.component.dateRangeForm.markAllAsTouched();
       env.fixture.detectChanges();
