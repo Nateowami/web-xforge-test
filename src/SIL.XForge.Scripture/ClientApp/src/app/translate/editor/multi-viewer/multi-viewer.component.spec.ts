@@ -86,7 +86,7 @@ describe('MultiViewerComponent', () => {
     const overflowButton = fixture.debugElement.query(By.css('button[mat-mini-fab]'));
     expect(overflowButton.nativeElement.textContent.replace(/\s/g, '')).toEqual('+3');
     expect(overflowButton.injector.get(MatTooltip).message).toEqual('3 other viewers');
-    // The menu lists every viewer, so its heading still counts all of them
+    // The menu lists every viewer, so its heading counts all of them
     expect(component.otherViewersLabel).toEqual('5 other viewers');
   });
 
