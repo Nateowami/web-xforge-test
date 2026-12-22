@@ -54,6 +54,7 @@ import {
 import { AuthService } from 'xforge-common/auth.service';
 import { DialogService } from 'xforge-common/dialog.service';
 import { FileService } from 'xforge-common/file.service';
+import { MemoryRealtimeDocAdapter } from 'xforge-common/memory-realtime-remote-store';
 import { createStorageFileData, FileOfflineData, FileType } from 'xforge-common/models/file-offline-data';
 import { RealtimeQuery } from 'xforge-common/models/realtime-query';
 import { Snapshot } from 'xforge-common/models/snapshot';
@@ -600,6 +601,80 @@ describe('CheckingComponent', () => {
       verify(mockedDialogService.message('checking.text_has_been_deleted')).once();
       expect(env.location.path()).toEqual('/projects/project01/checking');
       env.waitForSliderUpdate();
+    }));
+
+    it('does not say the book was deleted when the user is removed from the project', fakeAsync(() => {
+      const onlineFetch = spyOn(SFProjectDoc.prototype, 'onlineFetch').and.resolveTo();
+      const env = new TestEnvironment({ user: CHECKER_USER, projectBookRoute: 'JHN', projectChapterRoute: 1 });
+      env.waitForSliderUpdate();
+      const projectDoc: SFProjectProfileDoc = env.component.projectDoc!;
+
+      env.updateProjectRemotely(op => op.unset<string>(p => p.userRoles[CHECKER_USER.id]));
+      expect(env.component.projectDoc).toBeUndefined();
+      // ShareDB notifies remoteChanges$ and changes$ in subscription order, so the page can be unbound from the project
+      // before changes$ emits. The in-memory adapter always emits changes$ first, so emit it again.
+      (projectDoc.adapter as MemoryRealtimeDocAdapter).emitChange();
+      env.testOnlineStatusService.setIsOnline(false);
+      env.testOnlineStatusService.setIsOnline(true);
+      tick();
+      expect(onlineFetch).not.toHaveBeenCalled();
+      verify(mockedDialogService.message(anything())).never();
+      env.waitForSliderUpdate();
+    }));
+
+    it('does not say the book was deleted when the user is removed while the server is being asked about it', fakeAsync(() => {
+      let finishFetch: () => void = () => {};
+      spyOn(SFProjectDoc.prototype, 'onlineFetch').and.returnValue(
+        new Promise<void>(resolve => (finishFetch = resolve))
+      );
+      const env = new TestEnvironment({ user: CHECKER_USER, projectBookRoute: 'GEN', projectChapterRoute: 1 });
+      tick();
+
+      env.updateProjectRemotely(op => op.unset<string>(p => p.userRoles[CHECKER_USER.id]));
+      expect(env.component.projectDoc).toBeUndefined();
+      finishFetch();
+      env.waitForSliderUpdate();
+      verify(mockedDialogService.message(anything())).never();
+    }));
+
+    it('does not say a book missing from the offline copy was deleted when an unrelated change arrives first', fakeAsync(() => {
+      const env = new TestEnvironment({
+        user: CHECKER_USER,
+        projectBookRoute: 'GEN',
+        projectChapterRoute: 1,
+        hasConnection: false
+      });
+      env.waitForSliderUpdate();
+
+      // On reconnect, the changes made while offline arrive one at a time
+      env.updateProjectRemotely(op => op.inc(p => p.sync.queuedCount));
+      verify(mockedDialogService.message(anything())).never();
+      env.updateProjectRemotely(op =>
+        op.add(p => p.texts, {
+          bookNum: 1,
+          hasSource: false,
+          chapters: [{ number: 1, lastVerse: 31, isValid: true, permissions: {} }],
+          permissions: {}
+        })
+      );
+      verify(mockedDialogService.message(anything())).never();
+      expect(env.component.books).toEqual([1, 40, 43]);
+      expect(env.component.chapters).toEqual([1]);
+      env.waitForSliderUpdate();
+    }));
+
+    it('leaves the page without a message when offline and the route is to a missing book with no chapter', fakeAsync(() => {
+      const env = new TestEnvironment({
+        user: CHECKER_USER,
+        projectBookRoute: 'GEN',
+        projectChapterRoute: undefined,
+        hasConnection: false
+      });
+      env.waitForSliderUpdate();
+
+      verify(mockedDialogService.message(anything())).never();
+      expect(env.location.path()).toEqual('/projects/project01/checking');
+      expect(env.component.book).toBeUndefined();
     }));
 
     it('opens the first chapter of a book when the chapter the user last viewed in it has been removed', fakeAsync(() => {
