@@ -93,8 +93,8 @@ describe('ServalAdministrationComponent', () => {
 
     /** Runs change detection and timers until neither the URL nor the selected tab changes in a round. */
     private settle(): void {
-      // The tab group reports a selection change asynchronously, which can start another navigation, which changes
-      // the selected tab again. So the number of rounds needed depends on the component, not on a fixed count.
+      // One round may not be enough: the tab group reports a selection change asynchronously, which can start a
+      // navigation, which can change the selected tab again.
       const maxRounds = 10;
       for (let round = 0; round < maxRounds; round++) {
         const before: string = this.state;
