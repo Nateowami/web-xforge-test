@@ -14,7 +14,8 @@ namespace SIL.XForge.Scripture.Services;
 
 /// <summary>
 /// Base class for SignalR notification hubs, providing shared project subscription and
-/// permission checking to ensure only users with Paratext roles on the project, and Serval admins, receive notifications.
+/// permission checking to ensure only users with Paratext roles on the project, and Serval admins,
+/// receive notifications.
 /// </summary>
 [Authorize]
 public abstract class NotificationHubBase<T>(IRealtimeService realtimeService) : Hub<T>
