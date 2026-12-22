@@ -27,11 +27,14 @@ import { DeltaOperation } from 'rich-text';
 import {
   asyncScheduler,
   BehaviorSubject,
+  catchError,
   combineLatest,
   distinctUntilChanged,
   EMPTY,
+  exhaustMap,
   filter,
   from,
+  interval,
   map,
   merge,
   Observable,
@@ -70,14 +73,17 @@ import {
   DraftApplyState,
   DraftApplyStatus
 } from '../../draft-generation/draft-import-wizard/draft-import-wizard.component';
-import { DraftNotificationService } from '../../draft-generation/draft-notification.service';
+import { DraftNotificationService, isDraftApplyFinished } from '../../draft-generation/draft-notification.service';
 import { DraftOptionsService } from '../../draft-generation/draft-options.service';
 import { DraftPreviewBooksComponent } from '../../draft-generation/draft-preview-books/draft-preview-books.component';
 import { hasLowConfidence } from '../../draft-generation/draft-utils';
 import { DraftingEngineService } from '../../draft-generation/drafting-engine/drafting-engine.service';
 import { HistoryRevisionFormatPipe } from '../editor-history/history-chooser/history-revision-format.pipe';
 
-type DraftCheckState = 'draft-unknown' | 'draft-present' | 'draft-empty' | 'draft-applying';
+type DraftCheckState = 'draft-unknown' | 'draft-present' | 'draft-empty';
+
+/** How often to ask the server whether a draft has finished applying, in case the notification of this is missed. */
+export const APPLY_STATUS_CHECK_INTERVAL_MS = 10_000;
 
 @Component({
   selector: 'app-editor-draft',
@@ -125,8 +131,9 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges, OnDestroy
   canSelectDraft = false;
   isDraftApplied = false;
   userAppliedDraft = false;
+  draftCheckState: DraftCheckState = 'draft-unknown';
 
-  private _draftCheckState: DraftCheckState = 'draft-unknown';
+  private _isApplyingDraft = false;
   private selectedRevisionSubject = new BehaviorSubject<Revision | undefined>(undefined);
   private selectedRevision$ = this.selectedRevisionSubject.asObservable();
 
@@ -182,13 +189,17 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges, OnDestroy
       .subscribe(projectId => this.refreshBuildHistory(projectId));
   }
 
-  get draftCheckState(): DraftCheckState {
-    return this._draftCheckState;
+  /**
+   * Whether a draft is being applied. This is separate from draftCheckState because the displayed draft can be reloaded
+   * while a draft is being applied. Applying it changes the project and the chapter text, which both cause a reload.
+   */
+  get isApplyingDraft(): boolean {
+    return this._isApplyingDraft;
   }
 
-  set draftCheckState(value: DraftCheckState) {
-    this.applyInProgress.emit(value === 'draft-applying');
-    this._draftCheckState = value;
+  private set isApplyingDraft(value: boolean) {
+    this._isApplyingDraft = value;
+    this.applyInProgress.emit(value);
   }
 
   get bookId(): string {
@@ -434,20 +445,22 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges, OnDestroy
     const draftTimestamp: Date = new Date(this.selectedRevision.timestamp);
 
     // Set this before waiting for anything, so that the user cannot navigate while the request is being made
-    this.draftCheckState = 'draft-applying';
+    this.isApplyingDraft = true;
 
-    // Listen for progress until the draft has been applied
-    const draftApplyProgress: Subscription = this.draftNotificationService
-      .draftApplyProgress$(projectId)
-      .pipe(
-        filter(() => this.isCurrentChapter(appliedTextDocId)),
-        quietTakeUntilDestroyed(this.destroyRef)
+    let jobId: string | undefined;
+    const draftApplyProgress: Subscription = merge(
+      // If the connection fails, whenListening below also fails, and that is where the error is handled
+      this.draftNotificationService.draftApplyProgress$(projectId).pipe(catchError(() => EMPTY)),
+      interval(APPLY_STATUS_CHECK_INTERVAL_MS).pipe(
+        exhaustMap(() => (jobId == null ? EMPTY : this.getFinishedApplyState(jobId)))
       )
-      .subscribe(draftApplyState => this.updateDraftApplyState(projectId, draftApplyState));
+    )
+      .pipe(filter(isDraftApplyFinished), take(1), quietTakeUntilDestroyed(this.destroyRef))
+      .subscribe(draftApplyState => this.finishApplyingDraft(appliedTextDocId, draftApplyState));
 
     try {
       await this.draftNotificationService.whenListening(projectId);
-      await this.projectService.onlineApplyPreTranslationToProject(
+      jobId = await this.projectService.onlineApplyPreTranslationToProject(
         projectId,
         scriptureRange,
         projectId,
@@ -455,9 +468,7 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges, OnDestroy
       );
     } catch (err) {
       draftApplyProgress.unsubscribe();
-      if (this.isCurrentChapter(appliedTextDocId)) {
-        this.draftCheckState = 'draft-present';
-      }
+      this.isApplyingDraft = false;
       if (err instanceof CommandError && err.code === CommandErrorCode.Forbidden) {
         this.noticeService.showError(this.i18n.translateStatic('editor_draft_tab.permission_error'));
       } else {
@@ -472,31 +483,22 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges, OnDestroy
     }
   }
 
-  /**
-   * Handler for SignalR notifications when applying a draft.
-   *
-   * @param projectId The project identifier.
-   * @param draftApplyState The draft apply state from the backend.
-   */
-  updateDraftApplyState(projectId: string, draftApplyState: DraftApplyState): void {
-    if (projectId !== this.textDocId?.projectId) return;
-    if (
-      (draftApplyState.status === DraftApplyStatus.Failed || draftApplyState.status === DraftApplyStatus.Successful) &&
-      draftApplyState.bookNum === 0 &&
-      draftApplyState.chapterNum === 0
-    ) {
-      this.draftCheckState = 'draft-present';
-      this.isDraftApplied = draftApplyState.status === DraftApplyStatus.Successful;
-      this.userAppliedDraft = this.isDraftApplied;
-      void this.textDocService.notifyChanges(this.textDocId);
-    } else {
-      // Ensure that the UI reflects that a draft is being applied
-      this.draftCheckState = 'draft-applying';
-    }
+  private finishApplyingDraft(appliedTextDocId: TextDocId, finalState: DraftApplyState): void {
+    this.isApplyingDraft = false;
+    // The browser's back button may have been used to go to another chapter
+    if (this.textDocId?.toString() !== appliedTextDocId.toString()) return;
+    this.isDraftApplied = finalState.status === DraftApplyStatus.Successful;
+    this.userAppliedDraft = this.isDraftApplied;
+    void this.textDocService.notifyChanges(appliedTextDocId);
   }
 
-  private isCurrentChapter(textDocId: TextDocId): boolean {
-    return this.textDocId?.toString() === textDocId.toString();
+  /** Emits the final state of the job that is applying a draft, or nothing if it is running or cannot be checked. */
+  private getFinishedApplyState(jobId: string): Observable<DraftApplyState> {
+    return from(this.projectService.onlineGetApplyPreTranslationStatus(jobId)).pipe(
+      map(status => status?.state),
+      filterNullish(),
+      catchError(() => EMPTY)
+    );
   }
 
   private refreshBuildHistory(projectId: string): void {
