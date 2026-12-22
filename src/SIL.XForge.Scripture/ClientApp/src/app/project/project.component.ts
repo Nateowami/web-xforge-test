@@ -7,6 +7,7 @@ import { lastValueFrom } from 'rxjs';
 import { distinctUntilChanged, filter, first, map } from 'rxjs/operators';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { NoticeService } from 'xforge-common/notice.service';
+import { isReadDeniedError } from 'xforge-common/realtime-remote-store';
 import { UserService } from 'xforge-common/user.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { ResumeCheckingService } from '../checking/checking/resume-checking.service';
@@ -33,7 +34,7 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
     super(noticeService, 'ProjectComponent');
   }
 
-  /** ProjectAuthGuard has already checked that the user is on the project. */
+  /** ProjectAuthGuard has already checked that the user is on the project and can read it. */
   ngOnInit(): void {
     this.route.params
       .pipe(
@@ -83,9 +84,16 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
         this.navigateToTranslate(projectId, project, projectUserConfig);
       } else if (task === 'checking') {
         await this.navigateToChecking(projectId);
-      } else {
+      } else if (project.checkingConfig.checkingEnabled || !(this.userService.currentUserId in project.userRoles)) {
         this.navigateToMyProjects();
       }
+      // Otherwise the user can only do community checking, which is disabled. AppComponent explains that for as long as
+      // the project is active, so stay on this page.
+    } catch (error) {
+      if (!isReadDeniedError(error)) {
+        throw error;
+      }
+      this.navigateToMyProjects();
     } finally {
       this.loadingFinished();
     }
