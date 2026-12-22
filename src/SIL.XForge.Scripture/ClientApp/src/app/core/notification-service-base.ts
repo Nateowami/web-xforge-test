@@ -146,10 +146,10 @@ export abstract class NotificationServiceBase {
     try {
       await this.connection.invoke('subscribeToProject', projectId);
     } catch (err: any) {
-      // Suppress errors caused by connection closing. When the connection is lost, SignalR rejects the pending
-      // invocation with whatever closed it (e.g. "Server timeout elapsed without receiving a message from the
-      // server."), and has left the Connected state by the time the rejection is handled. The app may still regard
-      // itself as online, so do not rely on that. An error returned by the server leaves the connection Connected.
+      // Suppress errors caused by the connection closing. SignalR rejects the pending invocation with whatever closed
+      // the connection (e.g. a server timeout), so the message varies, but by then it has left the Connected state. An
+      // error returned by the server leaves it Connected. Don't check appOnline here, as it can lag behind a lost
+      // connection.
       if (
         !this.isConnected ||
         err.message === "Cannot send data if the connection is not in the 'Connected' State." ||
