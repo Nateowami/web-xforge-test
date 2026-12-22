@@ -2956,8 +2956,8 @@ describe('CheckingComponent', () => {
       tick();
       env.fixture.detectChanges();
 
-      // The remote insert must have refreshed the list and kept the same question active, which is what re-sends
-      // the active question's verse to the scripture panel.
+      // Confirm the insert refreshed the question list and kept the same question active. Without that refresh, the
+      // highlight would have no reason to move and the checks below would prove nothing.
       expect(env.questions.length).toEqual(questionCountBefore + 1);
       expect(env.component.questionsList!.activeQuestionDoc?.id).toBe(activeQuestionId);
       expect(env.component.isAudioPlaying()).toBe(true);
