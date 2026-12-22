@@ -4,7 +4,7 @@
     <ng-template matStepperIcon="edit" let-index="index">{{ index + 1 }}</ng-template>
 
     <!-- Step 1: Project Selection -->
-    <mat-step [stepControl]="projectSelectionForm" [completed]="projectSelectionForm.valid">
+    <mat-step [stepControl]="projectSelectionForm" [completed]="projectSelectionForm.valid" [editable]="!isConnecting">
       <ng-template matStepLabel>{{ t("select_project") }}</ng-template>
 
       <h1>{{ t("select_project") }}</h1>
@@ -19,7 +19,7 @@
           <app-project-select
             [projects]="projects"
             [placeholder]="t('choose_project')"
-            [isDisabled]="!isAppOnline || projects.length === 0 || isConnecting || isImporting || projectLoadingFailed"
+            [isDisabled]="!isAppOnline || projects.length === 0 || isImporting || projectLoadingFailed"
             (projectSelect)="projectSelected($event.paratextId)"
             [value]="projectUserConfigDoc?.data?.selectedDraftTargetParatextId"
             formControlName="targetParatextId"

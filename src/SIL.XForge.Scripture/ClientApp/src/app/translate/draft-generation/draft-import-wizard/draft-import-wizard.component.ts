@@ -251,7 +251,7 @@ export class DraftImportWizardComponent implements OnInit {
         await this.loadTargetProjectAndValidate(projectDoc);
 
         this.isConnecting = false;
-        if (!this.dropConnectionStepsAtProjectSelection(this.stepper?.selectedIndex)) this.stepper?.next();
+        this.stepper?.next();
       } else {
         await this.connectToNewProject(paratextId);
       }
@@ -296,19 +296,6 @@ export class DraftImportWizardComponent implements OnInit {
     paratextProject.isConnected = true;
   }
 
-  /**
-   * Removes the connection steps if the stepper is at project selection and the selected project has finished
-   * connecting. Returns whether it removed them.
-   *
-   * While connecting, the steps must stay: the "connecting" step's sync progress is what ends the connection (see
-   * updateConnectStatus()). If the user goes back to project selection before that, this runs again once it ends.
-   */
-  private dropConnectionStepsAtProjectSelection(selectedIndex: number | undefined): boolean {
-    if (selectedIndex !== 0 || this.isConnecting || this.selectedParatextProject?.isConnected !== true) return false;
-    this.needsConnection = false;
-    return true;
-  }
-
   retryProjectConnection(): void {
     void this.connectToProject(true);
   }
@@ -322,7 +309,6 @@ export class DraftImportWizardComponent implements OnInit {
       }
       void this.loadTargetProjectAndValidate(projectDoc).finally(() => {
         this.isConnecting = false;
-        this.dropConnectionStepsAtProjectSelection(this.stepper?.selectedIndex);
       });
     }
   }
@@ -335,8 +321,8 @@ export class DraftImportWizardComponent implements OnInit {
   }
 
   onStepSelectionChange(event: StepperSelectionEvent): void {
-    // However the user got back to project selection, a project connected since does not need the connection steps
-    this.dropConnectionStepsAtProjectSelection(event.selectedIndex);
+    // Once the selected project is connected, returning to project selection removes the connection steps
+    if (event.selectedIndex === 0 && this.selectedParatextProject?.isConnected) this.needsConnection = false;
     if (event.selectedStep === this.importStep && !this.importStepTriggered) {
       this.importStepTriggered = true;
       void this.startImport();
