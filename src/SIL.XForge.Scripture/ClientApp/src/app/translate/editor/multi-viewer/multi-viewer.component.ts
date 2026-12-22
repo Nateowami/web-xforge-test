@@ -40,14 +40,14 @@ export class MultiViewerComponent implements OnInit {
     return this.viewers.length > this.maxAvatars ? slice(this.viewers, 0, this.maxAvatars - 1) : this.viewers;
   }
 
-  /** The number of viewers that do not have their own avatar, and are summarized by the "+N" button. */
+  /** The N in the "+N" overflow button: viewers without an avatar. Only valid when there are more than `maxAvatars`. */
   get hiddenViewerCount(): number {
     return this.viewers.length - this.maxAvatars + 1;
   }
 
   /**
-   * Tooltip for the overflow button. While the menu is closed the button shows "+N" and stands for the viewers without
-   * an avatar. While it is open no avatars are shown and the menu lists every viewer, so the tooltip matches its heading.
+   * Counts the viewers without an avatar. While the menu is open, that is every viewer, because the menu replaces the
+   * avatars.
    */
   get overflowButtonTooltip(): string {
     if (this.isMenuOpen) return this.otherViewersLabel;
