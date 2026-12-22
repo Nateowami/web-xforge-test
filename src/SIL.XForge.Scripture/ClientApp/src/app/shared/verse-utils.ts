@@ -38,10 +38,10 @@ export function getVerseStrFromSegmentRef(segmentRef: string): string | undefine
 }
 
 /**
- * Gets the segments, from segment refs in text order, that fall within a given verse reference. The chapter of the
- * segments is not checked. A segment is considered to be in the reference if (1) its ref is in the format verse_c_v or
- * verse_c_v-w, and that ref is within the given verse reference, or (2) its ref is not in that format, but the first
- * preceding segment with a ref in that format is within the given verse reference.
+ * Gets the segments, from segment refs in text order, that overlap a given verse reference. The chapter of the
+ * segments is not checked. A segment is considered to overlap the reference if (1) its ref is in the format verse_c_v
+ * or verse_c_v-w, and any of those verses is in the given verse reference, or (2) its ref is not in that format, but
+ * the first preceding segment with a ref in that format overlaps the given verse reference.
  * For example, the result for MAT 1:1 can be as follows: [verse_1_1, verse_1_1/p_1, s_1]
  */
 export function getSegmentsInVerses(segmentRefs: Iterable<string>, verseRef: VerseRef): string[] {
@@ -59,9 +59,7 @@ export function getSegmentsInVerses(segmentRefs: Iterable<string>, verseRef: Ver
       matchStartNum = Number.parseInt(verseParts[0]);
       matchLastNum = Number.parseInt(verseParts[verseParts.length - 1]);
     }
-    const matchStartsWithin: boolean = matchStartNum >= startVerseNum && matchStartNum <= lastVerseNum;
-    const matchEndsWithin: boolean = matchLastNum >= startVerseNum && matchLastNum <= lastVerseNum;
-    if (matchStartsWithin || matchEndsWithin) {
+    if (matchStartNum <= lastVerseNum && matchLastNum >= startVerseNum) {
       segmentsInVerseRef.push(segment);
     }
   }
