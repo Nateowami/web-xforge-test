@@ -96,8 +96,8 @@ export class HistoryChooserComponent implements AfterViewInit, OnChanges {
   @Input() chapter?: number;
   @Input() showDiff = true;
   /**
-   * Updated with each selected revision. The revision it holds when the history is first loaded is selected, if it
-   * exists, rather than the latest revision.
+   * Updated with each selected revision. On the first load, the revision it already holds is selected if it exists,
+   * rather than the latest revision.
    */
   @Input() revisionState: RevisionState = {};
   @Output() showDiffChange = new EventEmitter<boolean>();
@@ -118,7 +118,7 @@ export class HistoryChooserComponent implements AfterViewInit, OnChanges {
   ]).pipe(map(([isLoading, isOnline]) => isLoading || !isOnline));
 
   private inputChanged$ = new Subject<void>();
-  /** The revision to select instead of the latest, until the history is first loaded. */
+  /** The revision to select on the first load, instead of the latest. Cleared when that load starts. */
   private revisionTimestampToRestore?: string;
   private bookId = '';
   private projectDoc: SFProjectProfileDoc | undefined;
@@ -196,8 +196,8 @@ export class HistoryChooserComponent implements AfterViewInit, OnChanges {
 
   async loadHistory(): Promise<void> {
     if (this.projectId != null && this.bookNum != null && this.chapter != null) {
-      // Taken before any await: a load started later, while this one is pending, is for another chapter. Revision
-      // timestamps are per book, so it must not restore this chapter's revision.
+      // Clear the field before the first await, so that a load for another chapter that starts while this one is
+      // pending doesn't use it. Revision timestamps are per book, so it could match a revision in the other chapter.
       const revisionTimestampToRestore: string | undefined = this.revisionTimestampToRestore;
       this.revisionTimestampToRestore = undefined;
       this.loading$.next(true);
