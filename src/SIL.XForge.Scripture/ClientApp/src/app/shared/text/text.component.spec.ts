@@ -460,6 +460,7 @@ describe('TextComponent', () => {
 
     env.component.highlight(['verse_2_3']);
     tick();
+    // The label goes on the first segment of verse 3's paragraph, which is the blank last segment of verse 2
     expect(labelledSegments()).toEqual(['verse_2_2/li2_2']);
 
     // Selecting an earlier verse moves the label rather than adding a second one
