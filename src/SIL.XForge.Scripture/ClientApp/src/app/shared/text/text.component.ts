@@ -696,8 +696,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     fromEvent(this.window, 'resize')
       .pipe(quietTakeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.setHighlightMarkerPosition());
-    // Listen on the editor root rather than on each note element, so that notes rendered after the text doc is bound,
-    // such as in contents set by setContents() (drafts, history) or re-created by an edit, can also be clicked.
+    // Listen on the editor root rather than on each note element, because note elements can be added at any time, such as
+    // by setContents() (drafts, history) or when Quill re-renders a note.
     fromEvent<MouseEvent>(this._editor.root, 'click')
       .pipe(quietTakeUntilDestroyed(this.destroyRef))
       .subscribe(event => this.showClickedNote(event));
