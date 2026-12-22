@@ -907,7 +907,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     }
 
     if (segment !== prevSegment) {
-      // Set even a matching segment ref: a text whose chapter has changed still reports its previous segment's ref
+      // Don't skip texts whose segment ref already matches: after a chapter change, a text still reports its old ref
       for (const text of this.parallelTexts) {
         text.setSegment(this.target.segmentRef);
       }
@@ -2282,9 +2282,9 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
   }
 
   /**
-   * Gives the parallel texts that lack it the target's segment, so they highlight it and can be aligned with it. Their
-   * segment is set here rather than through a binding so that the scroll sync that follows can use it. Returns whether
-   * any text was given the segment.
+   * Sets the target's segment on each parallel text that has a different one, so the text highlights it and can be
+   * aligned with it. This is not done through a binding because the scroll sync that follows needs the segment to be
+   * set already. Returns whether the segment was set on any text.
    */
   private followTargetSegment(): boolean {
     if (this.target == null) {
@@ -2308,16 +2308,15 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
   }
 
   /**
-   * Scrolls the parallel texts so their segment is beside the target's segment. Unlike syncScroll, this does not need
-   * the target to be focused: clicking a tab header takes the focus from the target.
+   * Scrolls the parallel texts so their segment is beside the target's segment, or just into view if the target is
+   * hidden. Unlike syncScroll, this does not need the target to be focused: clicking a tab header takes the focus from
+   * the target.
    */
   private alignParallelTexts(): void {
     if (this.target == null || this.target.segment == null || this.target.editor == null) {
       return;
     }
     if (this.isTargetHidden) {
-      // A target in a hidden tab, such as when a resource tab is selected in the single pane layout, has no position
-      // to align with
       for (const text of this.parallelTexts) {
         this.scrollSegmentIntoView(text);
       }
@@ -2331,7 +2330,10 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     }
   }
 
-  /** Whether the target is in a tab that is not shown, so it has no position on the screen. */
+  /**
+   * Whether the target is in a tab that is not shown, such as when a resource tab is selected in the single pane
+   * layout. A hidden target has no position to align other texts with.
+   */
   private get isTargetHidden(): boolean {
     return this.target?.editor != null && this.target.editor.root.clientHeight === 0;
   }
@@ -2360,6 +2362,10 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     }
   }
 
+  /**
+   * Scrolls a parallel text so its segment is level with the target selection, adjusted where needed to keep the
+   * segment visible.
+   */
   private syncScrollText(text: TextComponent, targetSelectionBounds: DOMRect | Bounds): void {
     const scrollContainer: HTMLElement | undefined = text.editor?.root;
     if (text.segment == null || text.editor == null || scrollContainer == null) {
