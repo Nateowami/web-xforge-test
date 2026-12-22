@@ -235,8 +235,8 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
 
   /**
    * The verse to highlight in the scripture panel: the verse the chapter audio is playing while the audio player is
-   * open, otherwise the active question's verse. This is the panel's only source for its active verse, so refreshes of
-   * the question list cannot pull the highlight away from the audio.
+   * open, otherwise the active question's verse. The active question's verse can be set again at any time by a refresh
+   * of the question list, so it must not affect the highlight while the player is open.
    */
   get scripturePanelActiveVerse(): VerseRef | undefined {
     return this.showScriptureAudioPlayer ? this.audioVerseRef : this.activeQuestionVerseRef;
