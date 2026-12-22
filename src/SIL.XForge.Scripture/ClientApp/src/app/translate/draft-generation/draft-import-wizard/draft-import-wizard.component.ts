@@ -530,7 +530,7 @@ export class DraftImportWizardComponent implements OnInit {
     try {
       await this.applyProjectSelection(paratextId, selection);
     } finally {
-      // A newer selection owns the flag now, and may still be loading its own project
+      // If a newer selection has started, leave the flag set: that selection clears it when it finishes
       if (selection === this.projectSelectionCount) this.isLoadingProject = false;
     }
   }
