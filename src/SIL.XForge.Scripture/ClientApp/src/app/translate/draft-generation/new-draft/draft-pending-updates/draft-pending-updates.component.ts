@@ -172,7 +172,7 @@ export class DraftPendingUpdatesComponent implements OnInit {
     this.continue.emit(this.syncedProjectIds());
   }
 
-  /** Whether the row is still waiting for a sync to be started, as opposed to one having run and failed. */
+  /** Whether the row still needs a sync to be requested. Excludes failed rows, which are only retried individually. */
   private needsSync(row: PendingProjectRow): boolean {
     return row.syncState === 'pending' || row.syncState === 'unreachable';
   }
@@ -185,6 +185,7 @@ export class DraftPendingUpdatesComponent implements OnInit {
     // A sync someone else started may have taken over the row while the ping was in flight.
     if (row.syncState !== 'syncing' || row.wasSyncing) return;
     row.syncState = reachable ? 'failed' : 'unreachable';
+    // The request failed, so a sync later seen running on this row is not treated as one the user started.
     row.userInitiated = false;
   }
 
