@@ -184,9 +184,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
   private defaultQuestionsQuery?: RealtimeQuery<QuestionDoc>;
   private defaultQuestionsQuerySub?: Subscription;
   private nextQuestionOutOfScope?: RealtimeQuery<QuestionDoc>;
-  private nextQuestionOutOfScopeSub?: Subscription;
   private prevQuestionOutOfScope?: RealtimeQuery<QuestionDoc>;
-  private prevQuestionOutOfScopeSub?: Subscription;
 
   private _book?: number;
   private _isDrawerPermanent: boolean = true;
@@ -819,7 +817,6 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
           verseNum: 1
         };
 
-        this.prevQuestionOutOfScopeSub?.unsubscribe();
         this.prevQuestionOutOfScope?.dispose();
         const prevInScope = await this.getAdjacentQuestionInScope(qDoc, 'prev');
         if (prevInScope != null) {
@@ -836,15 +833,11 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
             this.destroyRef
           );
           this.prevQuestionOutOfScope = prevQuestionQuery;
-          // 'docs$' emits the local (IndexedDB) results, then again when the server results arrive, so this works
-          // offline and if the connection drops before the server answers. Unlike 'ready$', which is server-only.
-          this.prevQuestionOutOfScopeSub = prevQuestionQuery.docs$.subscribe(docs => {
-            this.prevQuestion$ = of(docs[0]);
-            this.changeDetector.markForCheck();
-          });
+          // 'docs$' emits local results first, then server results. 'ready$' never emits true while offline.
+          this.prevQuestion$ = prevQuestionQuery.docs$.pipe(map(docs => docs[0]));
+          this.changeDetector.markForCheck();
         }
 
-        this.nextQuestionOutOfScopeSub?.unsubscribe();
         this.nextQuestionOutOfScope?.dispose();
         const nextInScope = await this.getAdjacentQuestionInScope(qDoc, 'next');
         if (nextInScope != null) {
@@ -861,12 +854,9 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
             this.destroyRef
           );
           this.nextQuestionOutOfScope = nextQuestionQuery;
-          // 'docs$' emits the local (IndexedDB) results, then again when the server results arrive, so this works
-          // offline and if the connection drops before the server answers. Unlike 'ready$', which is server-only.
-          this.nextQuestionOutOfScopeSub = nextQuestionQuery.docs$.subscribe(docs => {
-            this.nextQuestion$ = of(docs[0]);
-            this.changeDetector.markForCheck();
-          });
+          // 'docs$' emits local results first, then server results. 'ready$' never emits true while offline.
+          this.nextQuestion$ = nextQuestionQuery.docs$.pipe(map(docs => docs[0]));
+          this.changeDetector.markForCheck();
         }
       });
 
@@ -1794,9 +1784,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
     this.textAudioSub?.unsubscribe();
     this.defaultQuestionsQuery?.dispose();
     this.defaultQuestionsQuerySub?.unsubscribe();
-    this.prevQuestionOutOfScopeSub?.unsubscribe();
     this.prevQuestionOutOfScope?.dispose();
-    this.nextQuestionOutOfScopeSub?.unsubscribe();
     this.nextQuestionOutOfScope?.dispose();
   }
 }
