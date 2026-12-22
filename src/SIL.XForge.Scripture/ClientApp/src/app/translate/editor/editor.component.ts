@@ -902,15 +902,22 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
         this.resetCommenterVerseSelection();
       }
 
+      const bookNum: number | undefined = this.text?.bookNum;
+      const chapterNum: number | undefined = this.chapter;
       if (
         this.projectUserConfigDoc?.data != null &&
-        this.text != null &&
+        bookNum != null &&
+        chapterNum != null &&
         this.target.segmentRef !== '' &&
-        (this.projectUserConfigDoc.data.selectedBookNum !== this.text.bookNum ||
-          this.projectUserConfigDoc.data.selectedChapterNum !== this.chapter ||
+        (this.projectUserConfigDoc.data.selectedBookNum !== bookNum ||
+          this.projectUserConfigDoc.data.selectedChapterNum !== chapterNum ||
           this.projectUserConfigDoc.data.selectedSegment !== this.target.segmentRef)
       ) {
         await this.projectUserConfigDoc.submitJson0Op(op => {
+          // A segment ref does not name its book, so store where the segment is along with it. The stored book and
+          // chapter can be for another location, such as after a page load or when another tab is open.
+          op.set(puc => puc.selectedBookNum!, bookNum);
+          op.set(puc => puc.selectedChapterNum!, chapterNum);
           op.set(puc => puc.selectedSegment, this.target!.segmentRef);
           op.set(puc => puc.selectedSegmentChecksum!, this.target!.segmentChecksum);
         });
