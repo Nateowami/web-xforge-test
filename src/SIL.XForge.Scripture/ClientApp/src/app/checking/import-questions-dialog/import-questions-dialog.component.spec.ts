@@ -444,7 +444,9 @@ describe('ImportQuestionsDialogComponent', () => {
     expect(env.headerText).toBe('These rows in the CSV file were invalid and will be skipped.');
     const invalidRows = env.tableRows;
     expect(invalidRows.length).toBe(2);
+    expect(invalidRows[0].querySelector('td:nth-child(1)')?.textContent).toBe('3');
     expect(env.getColumnTwoText(invalidRows[0])).toEqual('MAT 2:1 This chapter is not in the project');
+    expect(invalidRows[0].querySelector('td:nth-child(3)')?.textContent).toBe('Question for MAT 2:1');
     expect(env.getColumnTwoText(invalidRows[1])).toEqual('MAT 121:2 This chapter is not in the project');
 
     env.click(env.continueImportButton);
