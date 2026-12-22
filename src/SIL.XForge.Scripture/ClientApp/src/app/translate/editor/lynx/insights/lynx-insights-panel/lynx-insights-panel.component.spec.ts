@@ -254,25 +254,21 @@ describe('LynxInsightsPanelComponent', () => {
       const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
 
       const node = createTestNode('Test insight', 'warning', differentBookInsight);
-      const linkState = { lynxInsight: { id: differentBookInsight.id, bookNum: 41, chapterNum: 2 } };
-      when(mockLynxInsightStateService.getInsightLinkState(differentBookInsight)).thenReturn(linkState);
 
       env.component.onLeafNodeClick(node);
       tick();
 
-      verify(
-        mockRouter.navigate(
-          deepEqual(['/projects', 'project1', 'translate', 'MRK', 2]),
-          deepEqual({ state: linkState })
-        )
-      ).once();
-      // The state service shows the insight from the link, as the navigation may recreate the editor
+      const navigation = mockRouter.navigate(deepEqual(['/projects', 'project1', 'translate', 'MRK', 2]));
+      verify(navigation).once();
+      // The insight is pending by the time the chapter opens, and is shown once the editor has rendered it
+      verify(mockLynxInsightStateService.setPendingInsight(differentBookInsight)).calledBefore(navigation);
+      verify(mockLynxInsightStateService.clearPendingInsight(anything())).never();
       verify(mockLynxInsightStateService.updateDisplayState(anything())).never();
     }));
 
     it('should not show an insight in another chapter when the navigation to it fails', fakeAsync(() => {
       const env = new TestEnvironment({ insights: [testInsight1, testInsight2] });
-      when(mockRouter.navigate(anything(), anything())).thenResolve(false);
+      when(mockRouter.navigate(anything())).thenResolve(false);
       const differentChapterInsight = createTestInsight(
         'insight-different-chapter',
         'warning',
@@ -283,7 +279,8 @@ describe('LynxInsightsPanelComponent', () => {
       env.component.onLeafNodeClick(createTestNode('Test insight', 'warning', differentChapterInsight));
       tick();
 
-      verify(mockRouter.navigate(anything(), anything())).once();
+      verify(mockRouter.navigate(anything())).once();
+      verify(mockLynxInsightStateService.clearPendingInsight(differentChapterInsight)).once();
       // Its range is in another chapter, so showing it would put the cursor at the wrong place in this one
       verify(mockLynxInsightStateService.updateDisplayState(anything())).never();
     }));
@@ -298,7 +295,7 @@ describe('LynxInsightsPanelComponent', () => {
       tick();
 
       // Showing it without navigating would apply its range to text that is not of its chapter
-      verify(mockRouter.navigate(deepEqual(['/projects', 'project1', 'translate', 'MAT', 1]), anything())).once();
+      verify(mockRouter.navigate(deepEqual(['/projects', 'project1', 'translate', 'MAT', 1]))).once();
       verify(mockLynxInsightStateService.updateDisplayState(anything())).never();
     }));
 
@@ -308,7 +305,7 @@ describe('LynxInsightsPanelComponent', () => {
       env.component.onLeafNodeClick(createTestNode('Test insight', 'warning', testInsight1));
       tick();
 
-      verify(mockRouter.navigate(anything(), anything())).never();
+      verify(mockRouter.navigate(anything())).never();
       verify(
         mockLynxInsightStateService.updateDisplayState(
           deepEqual({ activeInsightIds: [testInsight1.id], promptActive: false, actionOverlayActive: true })
@@ -942,7 +939,7 @@ class TestEnvironment {
     when(mockSFProjectService.getText(anything())).thenResolve(instance(mockTextDoc));
     when(mockTextDoc.getSegmentText(anything())).thenReturn('Sample text content for testing');
 
-    when(mockRouter.navigate(anything(), anything())).thenResolve(true);
+    when(mockRouter.navigate(anything())).thenResolve(true);
     when(mockI18nService.translate(anything())).thenReturn(of('Translated text'));
     when(mockI18nService.localizeBook(anything())).thenReturn('Book');
     when(mockI18nService.translateStatic(anything())).thenReturn('Loading...');
