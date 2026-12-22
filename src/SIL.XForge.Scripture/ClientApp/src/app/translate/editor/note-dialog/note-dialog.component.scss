@@ -36,7 +36,7 @@ h1 {
     padding: 6px;
     border-radius: 4px;
     font-family: var(--project-font);
-    // Unitless so the spacing scales with the project font size; the dialog's line height is in px
+    // Unitless so line spacing scales with the project font size, unlike Material's fixed dialog line height
     line-height: 1.5;
     flex: 1;
     // Break long unbreakable runs (URLs, or scripts without word spaces) rather than overflow
