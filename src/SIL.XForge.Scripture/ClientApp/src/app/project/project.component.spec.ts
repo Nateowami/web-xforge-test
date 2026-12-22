@@ -173,8 +173,8 @@ describe('ProjectComponent', () => {
   it('navigates to my projects when the realtime server denies reading the project', fakeAsync(() => {
     const env = new TestEnvironment();
     env.setProjectData({ memberProjectIdSuffixes: [1] });
-    spyOn(TestBed.inject(SFProjectService), 'getUserConfig').and.rejectWith(
-      new Error('403: Permission denied (read), collection: sf_project_user_configs, docId: project1:user01')
+    spyOn(TestBed.inject(SFProjectService), 'getProfile').and.rejectWith(
+      new Error('403: Permission denied (read), collection: sf_projects, docId: project1')
     );
     env.fixture.detectChanges();
     tick();

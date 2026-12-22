@@ -8,6 +8,7 @@ import { CommandService } from 'xforge-common/command.service';
 import { RealtimeService } from 'xforge-common/realtime.service';
 import { configureTestingModule } from 'xforge-common/test-utils';
 import { DEFAULT_DRAFTING_ENGINE_AVAILABILITY } from '../translate/draft-generation/drafting-engine/drafting-engine';
+import { SFProjectProfileDoc } from './models/sf-project-profile-doc';
 import { SFProjectService } from './sf-project.service';
 
 const mockedCommandService = mock(CommandService);
@@ -22,6 +23,29 @@ describe('SFProjectService', () => {
       provideHttpClientTesting()
     ]
   }));
+
+  describe('getProfileIfReadable', () => {
+    it('gets the project profile', async () => {
+      const env = new TestEnvironment();
+      const projectDoc = { id: 'project01' } as SFProjectProfileDoc;
+      when(mockedRealtimeService.subscribe(SFProjectProfileDoc.COLLECTION, 'project01')).thenResolve(projectDoc);
+      expect(await env.service.getProfileIfReadable('project01')).toBe(projectDoc);
+    });
+
+    it('gives undefined when the realtime server denies the read', async () => {
+      const env = new TestEnvironment();
+      when(mockedRealtimeService.subscribe(SFProjectProfileDoc.COLLECTION, 'project01')).thenReject(
+        new Error('403: Permission denied (read), collection: sf_projects, docId: project01')
+      );
+      expect(await env.service.getProfileIfReadable('project01')).toBeUndefined();
+    });
+
+    it('does not hide other errors', async () => {
+      const env = new TestEnvironment();
+      when(mockedRealtimeService.subscribe(SFProjectProfileDoc.COLLECTION, 'project01')).thenReject(new Error('other'));
+      await expectAsync(env.service.getProfileIfReadable('project01')).toBeRejectedWithError('other');
+    });
+  });
 
   describe('hasDraft', () => {
     it('should return true if the book is in the drafted scripture range', fakeAsync(() => {
