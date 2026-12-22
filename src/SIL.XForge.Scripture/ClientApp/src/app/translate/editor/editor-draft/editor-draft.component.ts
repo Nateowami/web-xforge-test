@@ -20,20 +20,16 @@ import {
   combineLatest,
   distinctUntilChanged,
   EMPTY,
-  exhaustMap,
   filter,
   from,
-  interval,
   map,
   merge,
   Observable,
   observeOn,
   of,
   startWith,
-  Subscription,
   switchMap,
   take,
-  takeWhile,
   tap,
   throttleTime
 } from 'rxjs';
@@ -57,15 +53,14 @@ import { BuildStates } from '../../../machine-api/build-states';
 import { NoticeComponent } from '../../../shared/notice/notice.component';
 import { TextComponent } from '../../../shared/text/text.component';
 import { DisplayConfidenceComponent } from '../../draft-generation/build-confidences/display-confidence.component';
+import { DraftApplyOutcomeUnknownError, DraftApplyService } from '../../draft-generation/draft-apply.service';
 import { DraftGenerationService } from '../../draft-generation/draft-generation.service';
 import { DraftHandlingService } from '../../draft-generation/draft-handling.service';
 import {
-  DRAFT_APPLY_STATUS_POLL_INTERVAL_MS,
-  DraftApplyJobStatus,
   DraftApplyState,
-  DraftApplyStatus
+  DraftApplyStatus,
+  isDraftApplyFinished
 } from '../../draft-generation/draft-import-wizard/draft-import-wizard.component';
-import { DraftNotificationService } from '../../draft-generation/draft-notification.service';
 import { DraftOptionsService } from '../../draft-generation/draft-options.service';
 import { DraftPreviewBooksComponent } from '../../draft-generation/draft-preview-books/draft-preview-books.component';
 import { hasLowConfidence } from '../../draft-generation/draft-utils';
@@ -150,9 +145,9 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     private readonly activatedProjectService: ActivatedProjectService,
     private readonly destroyRef: DestroyRef,
     private readonly dialogService: DialogService,
+    private readonly draftApplyService: DraftApplyService,
     private readonly draftGenerationService: DraftGenerationService,
     private readonly draftHandlingService: DraftHandlingService,
-    private readonly draftNotificationService: DraftNotificationService,
     private readonly draftOptionsService: DraftOptionsService,
     protected readonly draftingEngines: DraftingEngineService,
     private readonly errorReportingService: ErrorReportingService,
@@ -414,48 +409,21 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
       }
     }
 
-    // Listen for progress until the draft has been applied
     const projectId: string = this.textDocId.projectId;
     const scriptureRange: string = Canon.bookNumberToId(this.textDocId.bookNum) + ' ' + this.textDocId.chapterNum;
-    let statusPolling: Subscription | undefined;
-    const draftApplyProgress: Subscription = this.draftNotificationService
-      .draftApplyProgress$(projectId)
+    const timestamp = new Date(this.selectedRevision.timestamp);
+
+    // Set this before starting, as it can take a while to find out that SignalR cannot connect
+    this.draftCheckState = 'draft-applying';
+    this.draftApplyService
+      .applyDraft$(projectId, () =>
+        this.projectService.onlineApplyPreTranslationToProject(projectId, scriptureRange, projectId, timestamp)
+      )
       .pipe(quietTakeUntilDestroyed(this.destroyRef))
-      .subscribe(draftApplyState => {
-        // SignalR can connect after all, in which case its final notification makes asking the server unnecessary
-        if (isFinalDraftApplyState(draftApplyState)) statusPolling?.unsubscribe();
-        this.updateDraftApplyState(projectId, draftApplyState);
+      .subscribe({
+        next: ({ state }) => this.updateDraftApplyState(projectId, state),
+        error: (err: unknown) => this.handleApplyDraftError(err)
       });
-
-    const hasProgressUpdates: boolean = await this.draftNotificationService.whenListening(projectId);
-
-    try {
-      const jobId: string = await this.projectService.onlineApplyPreTranslationToProject(
-        this.textDocId.projectId,
-        scriptureRange,
-        this.textDocId.projectId,
-        new Date(this.selectedRevision.timestamp)
-      );
-      this.draftCheckState = 'draft-applying';
-      if (!hasProgressUpdates) {
-        // SignalR could not connect, so the final notification may never arrive. Ask the server until the job finishes.
-        statusPolling = this.pollDraftApplyStatus(projectId, jobId);
-        draftApplyProgress.add(statusPolling);
-      }
-    } catch (err) {
-      draftApplyProgress.unsubscribe();
-      if (err instanceof CommandError && err.code === CommandErrorCode.Forbidden) {
-        this.noticeService.showError(this.i18n.translateStatic('editor_draft_tab.permission_error'));
-      } else {
-        this.noticeService.showError(this.i18n.translateStatic('editor_draft_tab.error_applying_draft'));
-        if (!isNetworkError(err)) {
-          this.errorReportingService.silentError(
-            'Error applying a draft to a chapter',
-            ErrorReportingService.normalizeError(err)
-          );
-        }
-      }
-    }
   }
 
   /**
@@ -466,7 +434,7 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
    */
   updateDraftApplyState(projectId: string, draftApplyState: DraftApplyState): void {
     if (projectId !== this.textDocId?.projectId) return;
-    if (isFinalDraftApplyState(draftApplyState)) {
+    if (isDraftApplyFinished(draftApplyState)) {
       this.draftCheckState = 'draft-present';
       this.isDraftApplied = draftApplyState.status === DraftApplyStatus.Successful;
       this.userAppliedDraft = this.isDraftApplied;
@@ -477,52 +445,23 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     }
   }
 
-  /**
-   * Asks the server whether applying the draft has finished, until it has, then handles the outcome the same way as
-   * the final SignalR notification.
-   *
-   * @param projectId The project identifier.
-   * @param jobId The identifier of the background job applying the draft.
-   */
-  private pollDraftApplyStatus(projectId: string, jobId: string): Subscription {
-    // Do not stop when the state leaves draft-applying: when the job saves the chapter, the project doc changes and the
-    // draft is reloaded as draft-present, before the outcome is known
-    return interval(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS)
-      .pipe(
-        exhaustMap(() => from(this.getDraftApplyJobStatus(jobId))),
-        takeWhile(status => status?.finished !== true, true),
-        quietTakeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe(status => {
-        if (status?.finished !== true) return;
-        if (status.state != null) {
-          this.updateDraftApplyState(projectId, status.state);
-        } else {
-          // The status of the job cannot be retrieved. The chapter still updates when the job has applied the draft.
-          this.draftCheckState = 'draft-present';
-        }
-      });
-  }
+  private handleApplyDraftError(err: unknown): void {
+    // The state will have changed already if the user has since moved to another chapter
+    if (this.draftCheckState === 'draft-applying') this.draftCheckState = 'draft-present';
 
-  /**
-   * Gets the status of the job applying the draft.
-   *
-   * @param jobId The job identifier.
-   * @returns The status, or undefined if it could not be retrieved this time.
-   */
-  private async getDraftApplyJobStatus(jobId: string): Promise<DraftApplyJobStatus | undefined> {
-    try {
-      return await this.projectService.onlineGetApplyPreTranslationStatus(jobId);
-    } catch (err) {
-      if (
-        err instanceof CommandError &&
-        (err.code === CommandErrorCode.Forbidden || err.code === CommandErrorCode.NotFound)
-      ) {
-        // Asking again would fail the same way, so stop polling
-        return { finished: true, applied: [], failures: [] };
+    // The draft may have been applied, in which case the chapter updates in the editor, so there is no error to show
+    if (err instanceof DraftApplyOutcomeUnknownError) return;
+
+    if (err instanceof CommandError && err.code === CommandErrorCode.Forbidden) {
+      this.noticeService.showError(this.i18n.translateStatic('editor_draft_tab.permission_error'));
+    } else {
+      this.noticeService.showError(this.i18n.translateStatic('editor_draft_tab.error_applying_draft'));
+      if (!isNetworkError(err)) {
+        this.errorReportingService.silentError(
+          'Error applying a draft to a chapter',
+          ErrorReportingService.normalizeError(err)
+        );
       }
-      // Network errors and the like are retried the next time
-      return undefined;
     }
   }
 
@@ -614,13 +553,4 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     });
     return chapterDrafts.get(chapterNum) ?? [];
   }
-}
-
-/** Whether the state is the final notification for applying a draft, sent once the job has finished. */
-function isFinalDraftApplyState(draftApplyState: DraftApplyState): boolean {
-  return (
-    (draftApplyState.status === DraftApplyStatus.Failed || draftApplyState.status === DraftApplyStatus.Successful) &&
-    draftApplyState.bookNum === 0 &&
-    draftApplyState.chapterNum === 0
-  );
 }

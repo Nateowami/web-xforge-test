@@ -10,6 +10,7 @@ import { NEVER, of, Subject } from 'rxjs';
 import { anything, mock, reset, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { AuthService } from 'xforge-common/auth.service';
+import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { provideTestOnlineStatus } from 'xforge-common/test-online-status-providers';
 import { TestOnlineStatusService } from 'xforge-common/test-online-status.service';
@@ -32,13 +33,13 @@ import {
   ProgressService,
   ProjectProgress
 } from '../../../shared/progress-service/progress.service';
+import { DRAFT_APPLY_STATUS_POLL_INTERVAL_MS } from '../draft-apply.service';
 import { DraftNotificationService } from '../draft-notification.service';
 import {
   DraftApplyJobStatus,
   DraftApplyState,
   DraftApplyStatus,
-  DraftImportWizardComponent,
-  DRAFT_APPLY_STATUS_POLL_INTERVAL_MS
+  DraftImportWizardComponent
 } from './draft-import-wizard.component';
 
 const mockMatDialogRef = mock(MatDialogRef<DraftImportWizardComponent, boolean>);
@@ -288,10 +289,31 @@ describe('DraftImportWizardComponent', () => {
     verify(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).twice();
     expect(env.component.isImporting).toBe(false);
     expect(env.component.importComplete).toBe(true);
+  }));
 
-    // Polling stops once the import has finished
+  it('lets the user leave or retry if the outcome of the import cannot be determined', fakeAsync(() => {
+    configureDraft('GEN30-32', false);
+
+    const env = new TestEnvironment();
+    when(mockDraftNotificationService.whenListening(anything())).thenResolve(false);
+    when(
+      mockProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
+    ).thenResolve('job01');
+    when(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).thenReject(
+      new CommandError(CommandErrorCode.NotFound, 'The job does not exist.')
+    );
+    env.wait();
+    env.selectProject('paratext04');
+    env.clickNextButton(1);
+    expect(env.component.isImporting).toBe(true);
+
+    // SUT
     tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
-    verify(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).twice();
+    env.wait();
+    expect(env.component.isImporting).toBe(false);
+    expect(env.component.importComplete).toBe(false);
+    // Not found refers to the job, so this must not be reported as the project having been deleted
+    expect(env.component.importError).toContain('could not check whether it finished');
   }));
 
   it('scopes the overwrite confirmation to the drafted chapters', fakeAsync(() => {
@@ -608,10 +630,11 @@ class TestEnvironment {
   readonly projectsWithText = new Set<string>(['project04']);
   fixture: ComponentFixture<DraftImportWizardComponent>;
 
+  private readonly draftApplyProgress$ = new Subject<DraftApplyState>();
   private readonly realtimeService: TestRealtimeService = TestBed.inject<TestRealtimeService>(TestRealtimeService);
 
   constructor() {
-    when(mockDraftNotificationService.draftApplyProgress$(anything())).thenReturn(NEVER);
+    when(mockDraftNotificationService.draftApplyProgress$(anything())).thenReturn(this.draftApplyProgress$);
     when(mockDraftNotificationService.reconnected$(anything())).thenReturn(NEVER);
     when(mockProjectNotificationService.syncProgress$(anything())).thenReturn(NEVER);
     this.fixture = TestBed.createComponent(DraftImportWizardComponent);
@@ -763,12 +786,12 @@ class TestEnvironment {
     ).once();
 
     // Have the backend notify that the draft is imported
-    this.component.updateDraftApplyState('project01', {
+    this.draftApplyProgress$.next({
       bookNum: 0,
       chapterNum: 0,
       status: DraftApplyStatus.Successful,
       totalChapters: 0
-    } as DraftApplyState);
+    });
     this.wait();
   }
 

@@ -19,7 +19,7 @@ import {
 import { TranslocoModule } from '@ngneat/transloco';
 import { Canon } from '@sillsdev/scripture';
 import { TranslocoMarkupComponent } from 'ngx-transloco-markup';
-import { BehaviorSubject, filter, interval, Subscription } from 'rxjs';
+import { BehaviorSubject, filter } from 'rxjs';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { AuthService } from 'xforge-common/auth.service';
 import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
@@ -44,7 +44,7 @@ import { ChapterSet, VerboseScriptureRange } from '../../../shared/scripture-ran
 import { booksFromScriptureRange, projectLabel } from '../../../shared/utils';
 import { SyncProgressComponent } from '../../../sync/sync-progress/sync-progress.component';
 import { DisplayConfidenceComponent } from '../build-confidences/display-confidence.component';
-import { DraftNotificationService } from '../draft-notification.service';
+import { DraftApplyOutcomeUnknownError, DraftApplyService } from '../draft-apply.service';
 import { hasLowConfidence } from '../draft-utils';
 
 /**
@@ -89,12 +89,6 @@ export interface DraftApplyState {
   status: DraftApplyStatus;
 }
 
-/**
- * How often to ask the server whether applying a draft has finished, when SignalR could not connect and so the final
- * notification will not arrive.
- */
-export const DRAFT_APPLY_STATUS_POLL_INTERVAL_MS = 5000;
-
 /** The status of the background job that applies a draft. */
 export interface DraftApplyJobStatus {
   finished: boolean;
@@ -112,6 +106,15 @@ export enum DraftApplyStatus {
   Successful = 2,
   Warning = 3,
   Failed = 4
+}
+
+/** Whether the state is the final notification sent after applying a draft, whether it succeeded or failed. */
+export function isDraftApplyFinished(state: DraftApplyState): boolean {
+  return (
+    state.bookNum === 0 &&
+    state.chapterNum === 0 &&
+    (state.status === DraftApplyStatus.Successful || state.status === DraftApplyStatus.Failed)
+  );
 }
 
 /**
@@ -311,7 +314,7 @@ export class DraftImportWizardComponent implements OnInit {
   onStepSelectionChange(event: StepperSelectionEvent): void {
     if (event.selectedStep === this.importStep && !this.importStepTriggered) {
       this.importStepTriggered = true;
-      void this.startImport();
+      this.startImport();
     }
   }
 
@@ -353,7 +356,7 @@ export class DraftImportWizardComponent implements OnInit {
     @Inject(MatDialogRef) private readonly dialogRef: MatDialogRef<DraftImportWizardComponent, boolean>,
     readonly destroyRef: DestroyRef,
     private readonly paratextService: ParatextService,
-    private readonly draftNotificationService: DraftNotificationService,
+    private readonly draftApplyService: DraftApplyService,
     private readonly projectService: SFProjectService,
     private readonly progressService: ProgressService,
     private readonly textDocService: TextDocService,
@@ -742,7 +745,7 @@ export class DraftImportWizardComponent implements OnInit {
     }
   }
 
-  async startImport(): Promise<void> {
+  startImport(): void {
     this.importStepTriggered = true;
     if (this.targetProjectId == null || this.sourceProjectId == null) {
       this.importError = this.i18n.translateStatic('draft_import_wizard.project_context_unavailable');
@@ -773,53 +776,20 @@ export class DraftImportWizardComponent implements OnInit {
     }));
 
     try {
-      await this.performImport(booksToImport);
+      this.performImport(booksToImport);
     } catch (error) {
       this.importError = error instanceof Error ? error.message : 'Unknown error occurred';
       this.isImporting = false;
     }
   }
 
-  private async performImport(books: BookForImport[]): Promise<void> {
+  private performImport(books: BookForImport[]): void {
     if (this.targetProjectId == null || this.sourceProjectId == null) {
       throw new Error('Missing project context for import');
     }
 
-    // Listen for progress until the draft has been applied
     const sourceProjectId: string = this.sourceProjectId;
-    const draftApplyProgress: Subscription = this.draftNotificationService
-      .draftApplyProgress$(sourceProjectId)
-      .pipe(quietTakeUntilDestroyed(this.destroyRef))
-      .subscribe(draftApplyState => this.updateDraftApplyState(sourceProjectId, draftApplyState));
-
-    // Notifications sent while the connection was lost are not replayed, so the final notification could be missed.
-    // When the connection is back, ask the server how applying the draft ended.
-    let jobId: string | undefined;
-    let reconnectedBeforeJobStarted = false;
-    const checkJobStatus = async (): Promise<void> => {
-      if (jobId == null) {
-        reconnectedBeforeJobStarted = true;
-        return;
-      }
-      try {
-        const status: DraftApplyJobStatus | undefined =
-          await this.projectService.onlineGetApplyPreTranslationStatus(jobId);
-        // Ignore the status if the final notification arrived while the status was being retrieved
-        if (status?.finished === true && status.state != null && this.isImporting) {
-          draftApplyProgress.unsubscribe();
-          this.applyFinishedJobStatus(sourceProjectId, status);
-        }
-      } catch {
-        // The job status will be checked again the next time the connection is restored
-      }
-    };
-    draftApplyProgress.add(
-      this.draftNotificationService
-        .reconnected$(sourceProjectId)
-        .pipe(quietTakeUntilDestroyed(this.destroyRef))
-        .subscribe(() => void checkJobStatus())
-    );
-    const hasProgressUpdates: boolean = await this.draftNotificationService.whenListening(sourceProjectId);
+    const targetProjectId: string = this.targetProjectId;
 
     // Build a scripture range and timestamp to import. Scope to the chapters that were actually drafted for each
     // selected book, so a partial-book draft imports only its chapters instead of attempting (and failing) every
@@ -834,77 +804,75 @@ export class DraftImportWizardComponent implements OnInit {
       this.data.additionalInfo?.dateGenerated != null ? new Date(this.data.additionalInfo.dateGenerated) : new Date();
 
     // Apply the pre-translation draft to the project
-    try {
-      jobId = await this.projectService.onlineApplyPreTranslationToProject(
-        this.sourceProjectId,
-        scriptureRange,
-        this.targetProjectId,
-        timestamp
-      );
-      // The connection may have been restored before the job was started
-      if (reconnectedBeforeJobStarted) await checkJobStatus();
-      if (!hasProgressUpdates) {
-        // SignalR could not connect, so the final notification may never arrive. Ask the server until the job finishes.
-        draftApplyProgress.add(
-          interval(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS)
-            .pipe(quietTakeUntilDestroyed(this.destroyRef))
-            .subscribe(() => void checkJobStatus())
-        );
-      }
-    } catch (error) {
-      draftApplyProgress.unsubscribe();
-      if (error instanceof CommandError && error.code === CommandErrorCode.NotFound) {
-        this.importError = this.i18n.translateStatic('draft_import_wizard.project_deleted');
-        // Reload the projects
-        void this.loadProjects();
-      } else if (error instanceof CommandError && error.code === CommandErrorCode.Forbidden) {
-        this.importError = this.i18n.translateStatic('draft_import_wizard.permission_error');
-      } else {
-        this.importError = error instanceof Error ? error.message : 'Unknown error occurred';
-      }
-      this.isImporting = false;
+    this.draftApplyService
+      .applyDraft$(sourceProjectId, () =>
+        this.projectService.onlineApplyPreTranslationToProject(
+          sourceProjectId,
+          scriptureRange,
+          targetProjectId,
+          timestamp
+        )
+      )
+      .pipe(quietTakeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ state, jobStatus }) => {
+          if (jobStatus != null) this.replayMissedChapters(sourceProjectId, jobStatus);
+          this.updateDraftApplyState(sourceProjectId, state);
+        },
+        error: (error: unknown) => this.handleImportError(error)
+      });
+  }
+
+  private handleImportError(error: unknown): void {
+    if (error instanceof DraftApplyOutcomeUnknownError) {
+      this.importError = this.i18n.translateStatic('draft_import_wizard.import_outcome_unknown');
+    } else if (error instanceof CommandError && error.code === CommandErrorCode.NotFound) {
+      this.importError = this.i18n.translateStatic('draft_import_wizard.project_deleted');
+      // Reload the projects
+      void this.loadProjects();
+    } else if (error instanceof CommandError && error.code === CommandErrorCode.Forbidden) {
+      this.importError = this.i18n.translateStatic('draft_import_wizard.permission_error');
+    } else {
+      this.importError = error instanceof Error ? error.message : 'Unknown error occurred';
     }
+    this.isImporting = false;
   }
 
   /**
-   * Applies the outcome of a finished job when the notifications for it were missed.
+   * Replays the chapter notifications that could have been missed for a finished job, so that the completed and failed
+   * chapters are correct.
    *
    * @param projectId The project identifier.
    * @param status The status of the finished job.
    */
-  private applyFinishedJobStatus(projectId: string, status: DraftApplyJobStatus): void {
-    if (status.state == null) return;
+  private replayMissedChapters(projectId: string, status: DraftApplyJobStatus): void {
+    if (status.state?.status !== DraftApplyStatus.Successful) return;
 
-    // Replay the chapter notifications that were missed, so that the completed and failed chapters are correct
-    if (status.state.status === DraftApplyStatus.Successful) {
-      for (const progress of this.importProgress) {
-        for (const failure of status.failures) {
-          const [bookId, chapter] = failure.split(' ');
-          const chapterNum: number = chapter == null ? 0 : +chapter;
-          if (bookId === progress.bookId && !progress.failedChapters.some(c => c.chapterNum === chapterNum)) {
-            this.updateDraftApplyState(projectId, {
-              bookNum: progress.bookNum,
-              chapterNum,
-              totalChapters: 0,
-              status: DraftApplyStatus.Failed
-            });
-          }
+    for (const progress of this.importProgress) {
+      for (const failure of status.failures) {
+        const [bookId, chapter] = failure.split(' ');
+        const chapterNum: number = chapter == null ? 0 : +chapter;
+        if (bookId === progress.bookId && !progress.failedChapters.some(c => c.chapterNum === chapterNum)) {
+          this.updateDraftApplyState(projectId, {
+            bookNum: progress.bookNum,
+            chapterNum,
+            totalChapters: 0,
+            status: DraftApplyStatus.Failed
+          });
         }
-        for (const applied of status.applied) {
-          const [bookId, chapter] = applied.split(' ');
-          if (bookId === progress.bookId && chapter != null) {
-            this.updateDraftApplyState(projectId, {
-              bookNum: progress.bookNum,
-              chapterNum: +chapter,
-              totalChapters: 0,
-              status: DraftApplyStatus.Successful
-            });
-          }
+      }
+      for (const applied of status.applied) {
+        const [bookId, chapter] = applied.split(' ');
+        if (bookId === progress.bookId && chapter != null) {
+          this.updateDraftApplyState(projectId, {
+            bookNum: progress.bookNum,
+            chapterNum: +chapter,
+            totalChapters: 0,
+            status: DraftApplyStatus.Successful
+          });
         }
       }
     }
-
-    this.updateDraftApplyState(projectId, status.state);
   }
 
   /**
@@ -983,7 +951,7 @@ export class DraftImportWizardComponent implements OnInit {
 
   retryImport(): void {
     this.resetImportState();
-    void this.startImport();
+    this.startImport();
   }
 
   async selectSync(): Promise<void> {
