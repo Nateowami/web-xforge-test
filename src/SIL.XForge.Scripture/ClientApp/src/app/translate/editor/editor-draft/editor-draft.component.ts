@@ -101,8 +101,8 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   @Input() fontSize?: string;
   @Input() timestamp?: Date;
   /**
-   * Emits the draft revision being displayed, both when it is first chosen and when the user selects another, or
-   * `undefined` when the chapter has no draft revisions.
+   * Emits the draft revision being displayed, or `undefined` when the chapter has no draft revisions. Emits the same
+   * revision again when the locale changes.
    */
   @Output() revisionSelect = new EventEmitter<Revision | undefined>();
 
