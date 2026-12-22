@@ -3,6 +3,7 @@ import {
   AfterViewInit,
   Component,
   DestroyRef,
+  ElementRef,
   EventEmitter,
   Input,
   OnChanges,
@@ -20,6 +21,7 @@ import { MatTooltip } from '@angular/material/tooltip';
 import { Router } from '@angular/router';
 import { TranslocoModule } from '@ngneat/transloco';
 import { Canon, VerseRef } from '@sillsdev/scripture';
+import { isEqual } from 'lodash-es';
 import { TranslocoMarkupModule } from 'ngx-transloco-markup';
 import { Delta } from 'quill';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
@@ -119,6 +121,7 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   @Output() applyInProgress: EventEmitter<boolean> = new EventEmitter();
 
   @ViewChild(TextComponent) draftText!: TextComponent;
+  @ViewChild('toolbar') private toolbar?: ElementRef<HTMLElement>;
 
   inputChanged$ = new BehaviorSubject<TextDocId | undefined>(this.textDocId);
   selectedRevision: Revision | undefined;
@@ -271,6 +274,9 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     return this._draftRevisions;
   }
 
+  /** The sticky toolbar covers the top of the draft when the tab is scrolled. */
+  protected readonly getToolbarHeight = (): number => this.toolbar?.nativeElement.getBoundingClientRect().height ?? 0;
+
   ngOnChanges(changes: SimpleChanges): void {
     const isDraftChanged: boolean =
       changes.projectId != null || changes.bookNum != null || changes.chapter != null || changes.timestamp != null;
@@ -385,13 +391,18 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
         }
         this.draftCheckState = 'draft-present';
         this.canSelectDraft = true;
-        this.draftDelta = new Delta(draftOps);
         this.targetDelta = new Delta(targetOps);
 
-        // Set the draft editor with the pre-translation segments
-        this.draftText.setContents(this.draftDelta, 'api');
-        this.draftText.applyEditorStyles();
-        this.highlightTargetVerse();
+        // This also runs when the target text or project changes, which usually leaves the draft as it was. Setting the
+        // same draft again would lose its highlight, and highlighting again would scroll it back to the target's verse
+        // while the user is reading another part of the draft.
+        if (!isEqual(this.draftDelta?.ops, draftOps)) {
+          this.draftDelta = new Delta(draftOps);
+          // Set the draft editor with the pre-translation segments
+          this.draftText.setContents(this.draftDelta, 'api');
+          this.draftText.applyEditorStyles();
+          this.highlightTargetVerse();
+        }
 
         this.isDraftApplied =
           this.targetProject?.texts.find(t => t.bookNum === this.bookNum)?.chapters.find(c => c.number === this.chapter)
