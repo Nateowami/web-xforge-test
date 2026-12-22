@@ -161,7 +161,7 @@ export class QuestionDialogComponent implements OnInit {
         this.scriptureEnd.setValue(endVerseRef.toString());
       }
       this.updateSelection();
-      // A question imported from a file can have a reference that is not in the text, so show that before any edits
+      // A saved question can have a reference that is not in the project's text, so show that before any edits
       this.showScriptureReferenceErrors();
     } else if (this.data.defaultVerse != null && this.data.defaultVerse.bookNum > 0) {
       const { startVerseRef, endVerseRef } = toStartAndEndVerseRefs(this.data.defaultVerse);
