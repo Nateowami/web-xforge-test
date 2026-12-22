@@ -72,7 +72,7 @@ describe('OwnerComponent', () => {
     env.fixture.detectChanges();
     expect(env.userName).toBe('User 01');
 
-    // Make user02's profile arrive after user01's, so without the guard the stale user02 would be shown last
+    // Delay user02's profile so that it arrives after user01's
     const userService: UserService = TestBed.inject(UserService);
     const getProfile = userService.getProfile.bind(userService);
     spyOn(userService, 'getProfile').and.callFake(async (id: string) => {
