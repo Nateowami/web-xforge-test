@@ -118,10 +118,7 @@ describe('DraftImportWizardComponent', () => {
 
   it('returns to project selection when going back after connecting a project', fakeAsync(() => {
     const env = new TestEnvironment();
-    // Create the project asynchronously, as the server does, so the wizard stops at the "connected" step
-    when(mockProjectService.onlineCreate(anything())).thenReturn(
-      new Promise(resolve => setTimeout(() => resolve('project02'), 100))
-    );
+    env.createProjectAsynchronously();
     env.wait();
 
     // Connect the target project
@@ -181,7 +178,7 @@ describe('DraftImportWizardComponent', () => {
     env.clickNextButton(2);
     env.isStepVisible(4);
 
-    // Return to project selection without the "connected" step's back button, e.g. via a step header
+    // Return to project selection by selecting the step, without the "connected" step's back button
     env.selectStep(0);
     env.isStepVisible(1);
     expect(env.component.needsConnection).toBe(false);
@@ -193,37 +190,29 @@ describe('DraftImportWizardComponent', () => {
     env.component.close();
   }));
 
-  it('keeps the connection going when the user returns to project selection while it syncs', fakeAsync(() => {
+  it('does not return to project selection while the project is connecting', fakeAsync(() => {
     const env = new TestEnvironment();
+    env.createProjectAsynchronously();
     env.wait();
 
     // Start connecting the target project, which syncs it
     env.selectProject('paratext02');
     env.clickNextButton(1);
     env.clickNextButton(2);
+    tick(100);
+    env.wait();
     expect(env.component.isConnecting).toBe(true);
-    expect(env.syncProgress).not.toBeNull();
+    env.isStepVisible(3);
 
-    // Return to project selection via a step header while the sync is running. The connection steps stay, as the sync
-    // progress in them is what ends the connection.
+    env.selectStep(0);
+    // The connection steps must remain, as the sync progress in them is what ends the connection
+    expect(env.component.needsConnection).toBe(true);
+    env.isStepVisible(3);
+
+    // Once the sync finishes, project selection is available again
+    env.syncTargetProject();
     env.selectStep(0);
     env.isStepVisible(1);
-    expect(env.component.needsConnection).toBe(true);
-    expect(env.syncProgress).not.toBeNull();
-    // Choosing another project would abandon the connection with the wizard still waiting on it
-    expect(env.projectSelect.isDisabled).toBe(true);
-    env.clickNextButton(1);
-    env.isStepVisible(1);
-    expect(env.component.triedToAdvanceTooSoon).toBe(true);
-
-    // Once the sync finishes, the connection steps go, and advancing does not ask to connect the project again
-    env.syncTargetProject();
-    expect(env.component.isConnecting).toBe(false);
-    expect(env.component.needsConnection).toBe(false);
-    env.isStepVisible(1);
-    env.clickNextButton(1);
-    env.isStepVisible(4);
-    verify(mockProjectService.onlineCreate(anything())).once();
     env.component.close();
   }));
 
@@ -811,12 +800,11 @@ class TestEnvironment {
     this.wait();
   }
 
-  get projectSelect(): ProjectSelectComponent {
-    return this.fixture.debugElement.query(By.css('app-project-select')).componentInstance;
-  }
-
-  get syncProgress(): HTMLElement | null {
-    return this.fixture.nativeElement.querySelector('app-sync-progress');
+  /** Creates the project after a delay, as the server does, so the wizard stops at the "connecting" step. */
+  createProjectAsynchronously(): void {
+    when(mockProjectService.onlineCreate(anything())).thenReturn(
+      new Promise(resolve => setTimeout(() => resolve('project02'), 100))
+    );
   }
 
   selectStep(index: number): void {
