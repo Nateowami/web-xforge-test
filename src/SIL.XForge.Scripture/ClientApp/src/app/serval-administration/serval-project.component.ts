@@ -317,13 +317,13 @@ export class ServalProjectComponent extends DataLoadingComponent implements OnIn
       this.activatedProjectService.projectId$.pipe(
         filterNullish(),
         distinctUntilChanged(),
-        // Drop the previous project's link, even if offline. Going offline alone keeps the link.
+        // Clear the link here, before the online filter, so a project change while offline doesn't leave a stale link
         tap(() => this.setOnboardingRequest(undefined))
       ),
       this.onlineStatusService.onlineStatus$.pipe(distinctUntilChanged())
     ])
       .pipe(
-        // The lookup needs the server, so load it (again) whenever the page is online
+        // The lookup needs the server, so wait until online. Reconnecting repeats it to refresh the request's status.
         filter(([, isOnline]) => isOnline),
         switchMap(([projectId]) => this.fetchOnboardingRequest(projectId)),
         quietTakeUntilDestroyed(this.destroyRef)
