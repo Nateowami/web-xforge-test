@@ -1,6 +1,6 @@
 import { DestroyRef } from '@angular/core';
 
-/** This class is a helper for tests: a DestroyRef that a test can destroy, e.g. to simulate the user leaving a page. */
+/** A DestroyRef that a test can destroy, e.g. to simulate the user leaving a page. */
 export class TestDestroyRef implements DestroyRef {
   destroyed = false;
   private readonly callbacks = new Set<() => void>();
