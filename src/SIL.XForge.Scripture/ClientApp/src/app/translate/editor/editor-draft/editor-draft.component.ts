@@ -409,24 +409,35 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
       }
     }
 
+    // The user may navigate to another chapter before the draft has finished applying, so keep the details of the draft
+    // being applied, rather than reading them from the component after waiting
+    const appliedTextDocId: TextDocId = this.textDocId;
+    const projectId: string = appliedTextDocId.projectId;
+    const scriptureRange: string = Canon.bookNumberToId(appliedTextDocId.bookNum) + ' ' + appliedTextDocId.chapterNum;
+    const draftTimestamp: Date = new Date(this.selectedRevision.timestamp);
+
     // Listen for progress until the draft has been applied
-    const projectId: string = this.textDocId.projectId;
-    const scriptureRange: string = Canon.bookNumberToId(this.textDocId.bookNum) + ' ' + this.textDocId.chapterNum;
     const draftApplyProgress: Subscription = this.draftNotificationService
       .draftApplyProgress$(projectId)
-      .pipe(quietTakeUntilDestroyed(this.destroyRef))
+      .pipe(
+        // The progress must not change the state of another chapter that the user has navigated to
+        filter(() => this.isCurrentChapter(appliedTextDocId)),
+        quietTakeUntilDestroyed(this.destroyRef)
+      )
       .subscribe(draftApplyState => this.updateDraftApplyState(projectId, draftApplyState));
 
     await this.draftNotificationService.whenListening(projectId);
 
     try {
       await this.projectService.onlineApplyPreTranslationToProject(
-        this.textDocId.projectId,
+        projectId,
         scriptureRange,
-        this.textDocId.projectId,
-        new Date(this.selectedRevision.timestamp)
+        projectId,
+        draftTimestamp
       );
-      this.draftCheckState = 'draft-applying';
+      if (this.isCurrentChapter(appliedTextDocId)) {
+        this.draftCheckState = 'draft-applying';
+      }
     } catch (err) {
       draftApplyProgress.unsubscribe();
       if (err instanceof CommandError && err.code === CommandErrorCode.Forbidden) {
@@ -464,6 +475,10 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
       // Ensure that the UI reflects that a draft is being applied
       this.draftCheckState = 'draft-applying';
     }
+  }
+
+  private isCurrentChapter(textDocId: TextDocId): boolean {
+    return this.textDocId?.toString() === textDocId.toString();
   }
 
   private refreshBuildHistory(projectId: string): void {
