@@ -445,6 +445,27 @@ describe('EditorComponent', () => {
       env.dispose();
     }));
 
+    it('stores the book and chapter of the selected segment', fakeAsync(() => {
+      const env = new TestEnvironment();
+      // The stored location is in Matthew, but the user opens Luke
+      env.setProjectUserConfig({ selectedBookNum: 40, selectedChapterNum: 2, selectedSegment: 'verse_2_1' });
+      env.routeWithParams({ projectId: 'project01', bookId: 'LUK', chapter: '1' });
+      env.wait();
+      expect(env.component.target!.segmentRef).toBe('');
+      expect(env.getProjectUserConfigDoc().data!.selectedBookNum).toBe(40);
+
+      const range = env.component.target!.getSegmentRange('verse_1_1');
+      // SUT
+      env.targetEditor.setSelection(range!.index, 0, 'user');
+      env.wait();
+      const userConfig: SFProjectUserConfig = env.getProjectUserConfigDoc().data!;
+      expect(userConfig.selectedBookNum).toBe(42);
+      expect(userConfig.selectedChapterNum).toBe(1);
+      expect(userConfig.selectedSegment).toBe('verse_1_1');
+
+      env.dispose();
+    }));
+
     it('select blank segment', fakeAsync(() => {
       const env = new TestEnvironment();
       env.setProjectUserConfig({ selectedBookNum: 40, selectedChapterNum: 1, selectedSegment: 'verse_1_1' });
