@@ -266,6 +266,7 @@
       "checking_projects": "Checking project status...",
       "connect": "Connect",
       "offline_message": "Draft generation is not available offline.",
+      "server_unreachable": "Could not reach the server",
       "sync": "Sync",
       "sync_all": "Sync all",
       "continue_anyway": "Continue anyway",

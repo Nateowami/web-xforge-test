@@ -28,6 +28,11 @@
                 } @else {
                   <span class="cant-sync"><mat-icon>warning</mat-icon>{{ t("cant_sync") }}</span>
                 }
+              } @else if (row.syncState === "unreachable") {
+                <span class="server-unreachable"><mat-icon>cloud_off</mat-icon>{{ t("server_unreachable") }}</span>
+                <button mat-stroked-button (click)="retrySyncProject(row)" [disabled]="!isOnline">
+                  {{ t("retry") }}
+                </button>
               } @else if (row.syncState === "pending") {
                 @if (!row.connected) {
                   <button mat-stroked-button (click)="connectProjectAsync(row)" [disabled]="!isOnline">
@@ -49,7 +54,7 @@
         </div>
       }
     </div>
-    @if (showOfflineMessage) {
+    @if (!isOnline) {
       <p class="offline-text">{{ t("offline_message") }}</p>
     }
 
