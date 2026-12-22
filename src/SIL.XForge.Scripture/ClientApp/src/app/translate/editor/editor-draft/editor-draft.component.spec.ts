@@ -35,13 +35,10 @@ import { BuildDto, ServalBuildDiagnostic, ServalDiagnosticCode } from '../../../
 import { BuildStates } from '../../../machine-api/build-states';
 import { provideQuillRegistrations } from '../../../shared/text/quill-editor-registration/quill-providers';
 import { EDITOR_READY_TIMEOUT } from '../../../shared/text/text.component';
+import { DRAFT_APPLY_STATUS_POLL_INTERVAL_MS } from '../../draft-generation/draft-apply.service';
 import { DraftGenerationService } from '../../draft-generation/draft-generation.service';
 import { DraftHandlingService } from '../../draft-generation/draft-handling.service';
-import {
-  DRAFT_APPLY_STATUS_POLL_INTERVAL_MS,
-  DraftApplyState,
-  DraftApplyStatus
-} from '../../draft-generation/draft-import-wizard/draft-import-wizard.component';
+import { DraftApplyStatus } from '../../draft-generation/draft-import-wizard/draft-import-wizard.component';
 import { DraftNotificationService } from '../../draft-generation/draft-notification.service';
 import { HistoryRevisionFormatPipe } from '../editor-history/history-chooser/history-revision-format.pipe';
 import { EditorDraftComponent } from './editor-draft.component';
@@ -122,6 +119,7 @@ describe('EditorDraftComponent', () => {
     buildNotification$ = new Subject<unknown>();
     when(mockProjectNotificationService.buildProgress$('targetProjectId')).thenReturn(buildNotification$);
     when(mockDraftNotificationService.draftApplyProgress$('targetProjectId')).thenReturn(NEVER);
+    when(mockDraftNotificationService.reconnected$('targetProjectId')).thenReturn(NEVER);
     when(mockDraftNotificationService.whenListening(anything())).thenResolve(true);
 
     fixture = TestBed.createComponent(EditorDraftComponent);
@@ -775,14 +773,10 @@ describe('EditorDraftComponent', () => {
       expect(component.isDraftApplied).toBe(true);
       expect(component.userAppliedDraft).toBe(true);
       verify(mockTextDocService.notifyChanges(anything())).once();
-
-      // Polling stops once the draft has been applied
-      tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
-      verify(mockSFProjectService.onlineGetApplyPreTranslationStatus('job01')).twice();
       flush();
     }));
 
-    it('should stop asking the server if SignalR connects later and sends the final notification', fakeAsync(() => {
+    it('should allow the draft to be applied again if the server cannot say how applying it ended', fakeAsync(() => {
       const testProjectDoc: SFProjectProfileDoc = {
         data: createTestProjectProfile()
       } as SFProjectProfileDoc;
@@ -795,27 +789,23 @@ describe('EditorDraftComponent', () => {
       fixture.detectChanges();
       tick(EDITOR_READY_TIMEOUT);
 
-      const draftApplyProgress$ = new Subject<DraftApplyState>();
-      when(mockDraftNotificationService.draftApplyProgress$('targetProjectId')).thenReturn(draftApplyProgress$);
       when(mockDraftNotificationService.whenListening(anything())).thenResolve(false);
       when(
         mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
       ).thenResolve('job01');
-      when(mockSFProjectService.onlineGetApplyPreTranslationStatus('job01')).thenResolve({
-        finished: false,
-        applied: [],
-        failures: []
-      });
+      when(mockSFProjectService.onlineGetApplyPreTranslationStatus('job01')).thenReject(
+        new CommandError(CommandErrorCode.NotFound, 'The job does not exist.')
+      );
       component.applyDraft();
       tick();
       expect(component.draftCheckState).toBe('draft-applying');
 
-      draftApplyProgress$.next({ bookNum: 0, chapterNum: 0, totalChapters: 0, status: DraftApplyStatus.Successful });
+      // SUT
+      tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
       expect(component.draftCheckState).toBe('draft-present');
-      expect(component.userAppliedDraft).toBe(true);
-
-      tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS * 2);
-      verify(mockSFProjectService.onlineGetApplyPreTranslationStatus(anything())).never();
+      expect(component.isDraftApplied).toBe(false);
+      // The draft may have been applied, so this is not reported as an error
+      verify(mockNoticeService.showError(anything())).never();
       flush();
     }));
 
@@ -849,6 +839,7 @@ describe('EditorDraftComponent', () => {
       verify(mockNoticeService.showError(anything())).once();
       verify(mockErrorReportingService.silentError(anything())).never();
       expect(component.isDraftApplied).toBe(false);
+      expect(component.draftCheckState).toBe('draft-present');
 
       // Reset calls for next test
       resetCalls(mockSFProjectService);
