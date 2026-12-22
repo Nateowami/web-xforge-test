@@ -376,8 +376,7 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
             if (wasOnProject && !isOnProject) {
               void this.onRemovedFromProject(this._selectedProjectDoc.id);
               wasOnProject = false;
-              // Skip checkAppAccess: if the guards deny, showProjectDeletedDialog redirects, and if they allow, the
-              // user is meant to stay where they are
+              // Skip checkAppAccess, as it could redirect. onRemovedFromProject decides whether the user stays or goes.
               return;
             }
             wasOnProject = isOnProject;
@@ -504,15 +503,15 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
   }
 
   private async onRemovedFromProject(projectId: string): Promise<void> {
-    // Take this project's subscriptions now, as the selected project can change while the guards run
+    // Capture this project's subscriptions now, as another project could be selected while the guards run
     const projectSubs: (Subscription | undefined)[] = [this.selectedProjectChangedSub, this.selectedProjectDeleteSub];
     const isOnProjectPage = (): boolean => this.currentLeafRoute().params['projectId'] === projectId;
-    // A site role can still let the user see this page, such as a Serval admin on the project's settings. The guards
-    // only answer for this project's page, so if the user has already moved on they are not asked.
+    // A site-wide role can still let the user see this page, such as a Serval admin on the project's settings. If the
+    // user has already left the project's pages, the current route's guards say nothing about this project.
     if (isOnProjectPage() && (await this.currentRouteGuardsAllow(projectId))) return;
     // Stop listening to the project so that its later changes, or deleting it locally, do not show the notice again
     for (const sub of projectSubs) sub?.unsubscribe();
-    // A user who has already left the project does not need telling, and would be sent away from where they are now
+    // Showing the dialog also redirects to My Projects, which would interrupt a user who has already left the project
     if (isOnProjectPage()) void this.showProjectDeletedDialog();
     void this.projectService.localDelete(projectId);
   }
@@ -523,10 +522,10 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
     return route;
   }
 
-  /** Asks the current route's guards again, so the routes stay the one place that says who can see what. */
+  /** Whether the current route's guards would still let the user open the page. */
   private async currentRouteGuardsAllow(projectId: string): Promise<boolean> {
     // AuthGuard only checks that the user is logged in, so on its own (the project overview) it says nothing about
-    // whether the user can see the project. The router types guards loosely, but the app's are all AccessGuard classes.
+    // whether the user can see the project. The type predicate is safe, as all the app's guards are AccessGuards.
     const guardClasses: ProviderToken<AccessGuard>[] = (this.currentLeafRoute().routeConfig?.canActivate ?? []).filter(
       (guard): guard is ProviderToken<AccessGuard> => guard !== AuthGuard
     );
