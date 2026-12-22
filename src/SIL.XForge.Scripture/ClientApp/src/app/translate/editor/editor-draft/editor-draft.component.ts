@@ -415,7 +415,7 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     const scriptureRange: string = Canon.bookNumberToId(textDocId.bookNum) + ' ' + textDocId.chapterNum;
     const timestamp = new Date(this.selectedRevision.timestamp);
 
-    // Set this before starting, as it can take a while to find out that SignalR cannot connect
+    // Disable the button straight away, as the job can take several seconds to start if SignalR cannot connect
     this.draftCheckState = 'draft-applying';
     this.draftApplyService
       .applyDraft$(projectId, () =>
