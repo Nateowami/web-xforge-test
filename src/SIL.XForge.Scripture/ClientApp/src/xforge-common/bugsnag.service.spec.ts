@@ -110,6 +110,8 @@ class TestEnvironment {
       autoDetectErrors: false,
       autoTrackSessions: false,
       enabledBreadcrumbTypes: [],
+      // Otherwise Bugsnag permanently wraps the browser's timers, which affects fakeAsync in later specs
+      trackInlineScripts: false,
       logger: null,
       maxEvents
     });
