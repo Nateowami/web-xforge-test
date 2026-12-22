@@ -251,51 +251,10 @@ describe('DraftImportWizardComponent', () => {
     verify(mockMatDialogRef.close(true)).once();
   }));
 
-  it('asks the server how the import is going when SignalR cannot connect', fakeAsync(() => {
-    configureDraft('GEN30-32', false);
-
-    const env = new TestEnvironment();
-    // No SignalR notifications will arrive for the import
-    when(mockDraftNotificationService.whenListening(anything())).thenResolve(false);
-    when(
-      mockProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
-    ).thenResolve('job01');
-    when(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).thenResolve({
-      finished: false,
-      applied: [],
-      failures: []
-    });
-    env.wait();
-
-    env.selectProject('paratext04');
-    env.clickNextButton(1);
-    verify(
-      mockProjectService.onlineApplyPreTranslationToProject('project01', 'GEN30-32', anything(), anything())
-    ).once();
-    expect(env.component.isImporting).toBe(true);
-
-    tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
-    verify(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).once();
-    expect(env.component.isImporting).toBe(true);
-
-    when(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).thenResolve({
-      finished: true,
-      state: { bookNum: 0, chapterNum: 0, totalChapters: 0, status: DraftApplyStatus.Successful },
-      applied: ['GEN 30', 'GEN 31', 'GEN 32'],
-      failures: []
-    });
-    tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
-    env.wait();
-    verify(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).twice();
-    expect(env.component.isImporting).toBe(false);
-    expect(env.component.importComplete).toBe(true);
-  }));
-
   it('lets the user leave or retry if the outcome of the import cannot be determined', fakeAsync(() => {
     configureDraft('GEN30-32', false);
 
     const env = new TestEnvironment();
-    when(mockDraftNotificationService.whenListening(anything())).thenResolve(false);
     when(
       mockProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
     ).thenResolve('job01');
@@ -344,7 +303,7 @@ describe('DraftImportWizardComponent', () => {
     verify(mockMatDialogRef.close(true)).once();
   }));
 
-  describe('when the connection is restored', () => {
+  describe('when notifications are missed', () => {
     const finalState = (status: DraftApplyStatus, message?: string): DraftApplyState => ({
       bookNum: 0,
       chapterNum: 0,
@@ -353,12 +312,10 @@ describe('DraftImportWizardComponent', () => {
       message
     });
 
-    /** Starts importing, with the connection to be restored by calling `next` on the returned subject. */
-    function startImport(jobStatus: DraftApplyJobStatus): { env: TestEnvironment; reconnected$: Subject<void> } {
+    /** Starts importing, with the server giving the specified status when asked how the import is going. */
+    function startImport(jobStatus: DraftApplyJobStatus): TestEnvironment {
       configureDraft('GEN30-32', false);
       const env = new TestEnvironment();
-      const reconnected$ = new Subject<void>();
-      when(mockDraftNotificationService.reconnected$(anything())).thenReturn(reconnected$);
       when(
         mockProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
       ).thenResolve('job01');
@@ -368,18 +325,18 @@ describe('DraftImportWizardComponent', () => {
       env.selectProject('paratext04');
       env.clickNextButton(1);
       expect(env.component.isImporting).toBe(true);
-      return { env, reconnected$ };
+      return env;
     }
 
-    it('completes the import if the draft was applied while disconnected', fakeAsync(() => {
-      const { env, reconnected$ } = startImport({
+    it('completes the import if the draft was applied without the final notification arriving', fakeAsync(() => {
+      const env = startImport({
         finished: true,
         state: finalState(DraftApplyStatus.Successful),
         applied: [],
         failures: []
       });
 
-      reconnected$.next();
+      tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
       env.wait();
 
       verify(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).once();
@@ -388,15 +345,15 @@ describe('DraftImportWizardComponent', () => {
       expect(env.component.importError).toBeUndefined();
     }));
 
-    it('reports the error if applying the draft failed while disconnected', fakeAsync(() => {
-      const { env, reconnected$ } = startImport({
+    it('reports the error if applying the draft failed without the final notification arriving', fakeAsync(() => {
+      const env = startImport({
         finished: true,
         state: finalState(DraftApplyStatus.Failed, 'Something went wrong'),
         applied: [],
         failures: []
       });
 
-      reconnected$.next();
+      tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
       env.wait();
 
       expect(env.component.isImporting).toBe(false);
@@ -404,15 +361,15 @@ describe('DraftImportWizardComponent', () => {
       expect(env.component.importError).toBe('Something went wrong');
     }));
 
-    it('reports the chapters that failed if applying the draft partially failed while disconnected', fakeAsync(() => {
-      const { env, reconnected$ } = startImport({
+    it('reports the chapters that failed if applying the draft partially failed without the final notification arriving', fakeAsync(() => {
+      const env = startImport({
         finished: true,
         state: finalState(DraftApplyStatus.Successful),
         applied: ['GEN 31', 'GEN 32'],
         failures: ['GEN 30']
       });
 
-      reconnected$.next();
+      tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
       env.wait();
 
       expect(env.component.isImporting).toBe(false);
@@ -423,9 +380,9 @@ describe('DraftImportWizardComponent', () => {
     }));
 
     it('keeps waiting if the draft is still being applied', fakeAsync(() => {
-      const { env, reconnected$ } = startImport({ finished: false, applied: [], failures: [] });
+      const env = startImport({ finished: false, applied: [], failures: [] });
 
-      reconnected$.next();
+      tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
       env.wait();
 
       verify(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).once();
@@ -439,7 +396,7 @@ describe('DraftImportWizardComponent', () => {
     }));
 
     it('does not check the job status if the final notification was received', fakeAsync(() => {
-      const { env, reconnected$ } = startImport({
+      const env = startImport({
         finished: true,
         state: finalState(DraftApplyStatus.Failed),
         applied: [],
@@ -447,7 +404,7 @@ describe('DraftImportWizardComponent', () => {
       });
 
       env.importDraft();
-      reconnected$.next();
+      tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
       env.wait();
 
       expect(env.component.importComplete).toBe(true);
@@ -635,7 +592,6 @@ class TestEnvironment {
 
   constructor() {
     when(mockDraftNotificationService.draftApplyProgress$(anything())).thenReturn(this.draftApplyProgress$);
-    when(mockDraftNotificationService.reconnected$(anything())).thenReturn(NEVER);
     when(mockProjectNotificationService.syncProgress$(anything())).thenReturn(NEVER);
     this.fixture = TestBed.createComponent(DraftImportWizardComponent);
     this.component = this.fixture.componentInstance;
@@ -716,7 +672,7 @@ class TestEnvironment {
       this.realtimeService.subscribe(SFProjectProfileDoc.COLLECTION, id)
     );
     when(mockTextDocService.userHasGeneralEditRight(anything())).thenReturn(true);
-    when(mockDraftNotificationService.whenListening(anything())).thenResolve(true);
+    when(mockDraftNotificationService.whenListening(anything())).thenResolve();
     this.realtimeService.addSnapshot<SFProjectUserConfig>(SFProjectUserConfigDoc.COLLECTION, {
       id: 'project01:user01',
       data: { selectedDraftTargetParatextId: 'paratext02' } as SFProjectUserConfig

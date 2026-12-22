@@ -119,8 +119,7 @@ describe('EditorDraftComponent', () => {
     buildNotification$ = new Subject<unknown>();
     when(mockProjectNotificationService.buildProgress$('targetProjectId')).thenReturn(buildNotification$);
     when(mockDraftNotificationService.draftApplyProgress$('targetProjectId')).thenReturn(NEVER);
-    when(mockDraftNotificationService.reconnected$('targetProjectId')).thenReturn(NEVER);
-    when(mockDraftNotificationService.whenListening(anything())).thenResolve(true);
+    when(mockDraftNotificationService.whenListening(anything())).thenResolve();
 
     fixture = TestBed.createComponent(EditorDraftComponent);
     component = fixture.componentInstance;
@@ -719,7 +718,7 @@ describe('EditorDraftComponent', () => {
       flush();
     }));
 
-    it('should ask the server whether the draft has been applied if SignalR cannot connect', fakeAsync(() => {
+    it('should ask the server whether the draft has been applied if no notifications arrive', fakeAsync(() => {
       const testProjectDoc: SFProjectProfileDoc = {
         data: createTestProjectProfile()
       } as SFProjectProfileDoc;
@@ -732,8 +731,6 @@ describe('EditorDraftComponent', () => {
       fixture.detectChanges();
       tick(EDITOR_READY_TIMEOUT);
 
-      // No SignalR notifications will arrive for the apply
-      when(mockDraftNotificationService.whenListening(anything())).thenResolve(false);
       when(
         mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
       ).thenResolve('job01');
@@ -789,7 +786,6 @@ describe('EditorDraftComponent', () => {
       fixture.detectChanges();
       tick(EDITOR_READY_TIMEOUT);
 
-      when(mockDraftNotificationService.whenListening(anything())).thenResolve(false);
       when(
         mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
       ).thenResolve('job01');
