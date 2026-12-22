@@ -5,8 +5,8 @@ import { TypeRegistry } from './type-registry';
 
 /**
  * Whether the offline store holds changes that have not yet been sent to the server, and so would be lost if the
- * offline store were deleted. Pending ops are written to the offline store as soon as they are submitted, so this
- * includes changes to docs that are not currently loaded.
+ * offline store were deleted. Ops are written to the offline store as soon as they are submitted, so there is no need
+ * to also check the docs in memory.
  */
 export async function hasUnsentOfflineChanges(
   offlineStore: OfflineStore,
