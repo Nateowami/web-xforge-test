@@ -56,7 +56,7 @@ describe('NewDraftProjectWatcher', () => {
     env.watcher.armSyncWatch([SOURCE_ID]);
     tick();
 
-    // The own request marks the draft in progress and syncs the target, then fails and clears the flag
+    // This user's request marks the draft in progress and syncs the target, then fails, and the flag is cleared
     env.watcher.setOwnBuildRequestInFlight(true);
     env.target.setDraftInProgress(true);
     env.target.startSync();
