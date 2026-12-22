@@ -1,6 +1,5 @@
 import { Injectable } from '@angular/core';
 import {
-  combineLatest,
   defer,
   EMPTY,
   exhaustMap,
@@ -13,7 +12,6 @@ import {
   Observable,
   of,
   race,
-  startWith,
   switchMap,
   takeWhile,
   timer
@@ -27,14 +25,11 @@ import {
 } from './draft-import-wizard/draft-import-wizard.component';
 import { DraftNotificationService } from './draft-notification.service';
 
-/** How often to ask the server whether applying a draft has finished, when notifications are not available. */
-export const DRAFT_APPLY_STATUS_POLL_INTERVAL_MS = 5000;
-
 /**
- * How often to ask when notifications are expected. The SignalR connection can be lost without this being detected, so
- * the final notification may never arrive.
+ * How often to ask the server whether applying a draft has finished. Notifications can be unavailable, or lost without
+ * this being detected, so the final notification may never arrive.
  */
-export const DRAFT_APPLY_STATUS_BACKUP_POLL_INTERVAL_MS = 30000;
+export const DRAFT_APPLY_STATUS_POLL_INTERVAL_MS = 5000;
 
 /**
  * How long to wait for notifications to be available before starting to apply the draft without them. If a firewall
@@ -54,13 +49,6 @@ export interface DraftApplyUpdate {
 
 /** Applying a draft was started, but the server will not say how it ended. The draft may have been applied. */
 export class DraftApplyOutcomeUnknownError extends Error {}
-
-/** A background job that is applying a draft. */
-interface DraftApplyJob {
-  id: string;
-  /** Whether the server's notifications were available when the job was started. The connection can still be lost. */
-  hasNotifications: boolean;
-}
 
 /**
  * Starts applying a draft to a project, and follows it until it has finished. Progress comes from notifications, with
@@ -86,39 +74,24 @@ export class DraftApplyService {
     const notifications$: Observable<DraftApplyUpdate> = this.draftNotificationService
       .draftApplyProgress$(projectId)
       .pipe(map(state => ({ state })));
-    const reconnected$: Observable<boolean> = this.draftNotificationService.reconnected$(projectId).pipe(
-      map(() => true),
-      startWith(false)
-    );
-    const job$: Observable<DraftApplyJob> = defer(() => this.startJob(projectId, startJob));
-
-    // combineLatest remembers a reconnection that happens before the job has started
-    const missedOutcome$: Observable<DraftApplyUpdate> = combineLatest([reconnected$, job$]).pipe(
-      switchMap(([reconnected, job]) =>
-        merge(
-          reconnected ? of(undefined) : EMPTY,
-          interval(
-            job.hasNotifications ? DRAFT_APPLY_STATUS_BACKUP_POLL_INTERVAL_MS : DRAFT_APPLY_STATUS_POLL_INTERVAL_MS
-          )
-        ).pipe(exhaustMap(() => this.getJobStatus(job.id)))
+    const outcome$: Observable<DraftApplyUpdate> = defer(() => this.startJob(projectId, startJob)).pipe(
+      switchMap(jobId =>
+        interval(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS).pipe(exhaustMap(() => this.getJobStatus(jobId)))
       ),
       // The state is only set once the job has finished
-      mergeMap(jobStatus => (jobStatus?.state == null ? EMPTY : of({ state: jobStatus.state, jobStatus })))
+      mergeMap(jobStatus => (jobStatus?.state == null ? EMPTY : of({ state: jobStatus.state, jobStatus: jobStatus })))
     );
 
     // Notifications are subscribed to first, so that none are missed. Whichever source has the final state first wins.
-    return merge(notifications$, missedOutcome$).pipe(takeWhile(update => !isDraftApplyFinished(update.state), true));
+    return merge(notifications$, outcome$).pipe(takeWhile(update => !isDraftApplyFinished(update.state), true));
   }
 
   /** Starts the job once listening for notifications, or without them if that takes too long. */
-  private async startJob(projectId: string, startJob: () => Promise<string>): Promise<DraftApplyJob> {
-    const hasNotifications: boolean = await firstValueFrom(
-      race(
-        from(this.draftNotificationService.whenListening(projectId)),
-        timer(DRAFT_APPLY_LISTENING_TIMEOUT_MS).pipe(map(() => false))
-      )
+  private async startJob(projectId: string, startJob: () => Promise<string>): Promise<string> {
+    await firstValueFrom(
+      race(from(this.draftNotificationService.whenListening(projectId)), timer(DRAFT_APPLY_LISTENING_TIMEOUT_MS))
     );
-    return { id: await startJob(), hasNotifications };
+    return await startJob();
   }
 
   /** Gets the status of the job, or undefined if it could not be retrieved this time. */
