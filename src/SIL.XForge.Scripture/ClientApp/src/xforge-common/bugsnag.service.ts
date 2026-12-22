@@ -12,7 +12,7 @@ import { NodeConfig } from '@bugsnag/node';
  */
 export type DeliveryOutcome = 'delivered' | 'unreachable' | 'rejected' | 'cancelled';
 
-/** Tells the caller of BugsnagService.notify what became of its error, so that it can keep reports that failed. */
+/** The result of BugsnagService.notify. */
 export interface DeliveryResult {
   outcome: DeliveryOutcome;
   /** The event Bugsnag created for the error. Only missing when Bugsnag is not started. */
@@ -29,10 +29,10 @@ export interface DeliveryResult {
 })
 export class BugsnagService {
   /**
-   * Bugsnag's browser delivery only passes on the HTTP status in its error message. When there was no response, the
-   * status is 0, or 504 if Angular's service worker is active, as it handles requests to every site and answers with
-   * that itself when one fails. Anything that cannot be identified as unreachable is treated as rejected, so that it is
-   * not retried forever.
+   * Works out why delivery failed from the HTTP status, which Bugsnag's browser client only provides in its error
+   * message. When there was no response, the status is 0, or 504 if Angular's service worker is active, because it
+   * intercepts requests to every site and answers with a 504 when one fails. Any other failure is treated as rejected,
+   * so that it is not retried forever.
    */
   private static failureOutcome(error: unknown): 'unreachable' | 'rejected' {
     const status = /Request failed with status (\d+)/.exec(String((error as Error | undefined)?.message))?.[1];
