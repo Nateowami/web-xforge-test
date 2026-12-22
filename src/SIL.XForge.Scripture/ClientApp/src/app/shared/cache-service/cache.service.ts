@@ -54,8 +54,8 @@ export class CacheService {
     try {
       await this.projectService.getText(textDocId);
     } catch (error) {
-      // The user can lose access to a text while it is loading, such as when they are removed from the project. The
-      // permission check above will skip the remaining texts once the change reaches this client, so skip this one.
+      // The user can lose access to a text while it is loading, such as when they are removed from the project. Only
+      // this text needs skipping here: once the change reaches this client, the permission check above skips the rest.
       if (!isReadDeniedError(error)) throw error;
     }
   }
