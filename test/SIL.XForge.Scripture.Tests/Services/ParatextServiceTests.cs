@@ -7734,9 +7734,9 @@ public class ParatextServiceTests
         }
 
         /// <summary>
-        /// Sets up a project with a Paratext commit to Ruth dated 10 minutes after a sync created a chapter. If the
-        /// Paratext user's clock is ahead, this is the commit the chapter was created from, but the history lists the
-        /// commit before it instead (MockHgRunner changes the last verse of Ruth 1 in every revision).
+        /// Sets up a project with a Paratext commit to Ruth dated 10 minutes after <paramref name="created"/>, the time
+        /// to use for a chapter's creation by sync. This is the commit the chapter was created from, misdated because
+        /// the Paratext user's clock is ahead. The history lists only the commit before it.
         /// </summary>
         public SFProject SetupProjectWithCommitAfterCreation(out UserSecret userSecret, out DateTime created)
         {
@@ -7759,6 +7759,7 @@ public class ParatextServiceTests
                     UserEscaped = "pt_username",
                 }
             );
+            // Every revision has a different last verse, so every commit changes Ruth
             ProjectHgRunner.SetStandardOutput(RuthBookUsfm, true);
             return project;
         }
