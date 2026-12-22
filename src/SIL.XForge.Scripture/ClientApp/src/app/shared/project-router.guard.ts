@@ -1,26 +1,43 @@
 import { inject, Injectable } from '@angular/core';
-import { ActivatedRouteSnapshot, CanDeactivate, RedirectCommand, Router, RouterStateSnapshot } from '@angular/router';
+import { ActivatedRouteSnapshot, CanDeactivate, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { Operation } from 'realtime-server/lib/esm/common/models/project-rights';
 import { SF_PROJECT_RIGHTS, SFProjectDomain } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-rights';
 import { from, Observable, of } from 'rxjs';
 import { map, switchMap } from 'rxjs/operators';
 import { AuthGuard } from 'xforge-common/auth.guard';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
+import { isReadDeniedError } from 'xforge-common/realtime-remote-store';
 import { UserService } from 'xforge-common/user.service';
 import { SFProjectProfileDoc } from '../core/models/sf-project-profile-doc';
 import { PermissionsService } from '../core/permissions.service';
 import { SFProjectService } from '../core/sf-project.service';
 
-/** Replaces the refused URL in the history, so that going back does not return to it. */
-function redirectTo(router: Router, commands: string[]): RedirectCommand {
-  return new RedirectCommand(router.createUrlTree(commands), { replaceUrl: true });
+/**
+ * Gets the project profile, or undefined if the realtime server denies reading it. That happens when the user was
+ * removed from the project while the app was closed or offline, and the user doc from IndexedDB still lists it.
+ */
+async function getProfileUnlessDenied(
+  projectService: SFProjectService,
+  projectId: string
+): Promise<SFProjectProfileDoc | undefined> {
+  try {
+    return await projectService.getProfile(projectId);
+  } catch (error) {
+    if (isReadDeniedError(error)) {
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 /**
- * Whether the current user is on a project, according to the server when possible. The current user doc is read from
- * IndexedDB before the server answers, so it can miss a project the user was added to while the app was closed, or one
- * they have just joined or connected (which opens the project as soon as the server has added the user). So when the
- * local user doc does not list the project and the app is online, the user doc is fetched before deciding.
+ * Whether the current user is on a project, according to their user doc. The user doc is read from IndexedDB before the
+ * server answers, so it can miss a project the user was added to while the app was closed, or one they have just joined
+ * or connected (which opens the project as soon as the server has added the user). So when the local user doc does not
+ * list the project and the app is online, the user doc is fetched before deciding.
+ *
+ * A project that the local user doc does list is not checked with the server, so that opening a project does not wait
+ * for a request. The user may since have been removed from it, so callers must handle being denied reading the project.
  */
 @Injectable({
   providedIn: 'root'
@@ -74,9 +91,12 @@ export abstract class RouterGuard {
    * bookmarked URL) leaves a blank page, and so does going Back to a page that is no longer accessible. In-app links
    * only lead to pages the user may open, so redirecting them too costs nothing. Users who cannot read the project go
    * to My projects, and users who are on the project but may not open this page go to the project, which forwards them
-   * to a page they can use, or to My projects if there is none.
+   * to a page they can use, if there is one.
+   *
+   * The redirects are plain URL trees because the router then replaces the refused URL in the history when the browser
+   * is already on it (first navigation, Back), and keeps the page the user came from when following an in-app link.
    */
-  canActivate(next: ActivatedRouteSnapshot, state: RouterStateSnapshot): Observable<boolean | RedirectCommand> {
+  canActivate(next: ActivatedRouteSnapshot, state: RouterStateSnapshot): Observable<boolean | UrlTree> {
     const projectId = 'projectId' in next.params ? next.params['projectId'] : '';
     return this.authGuard
       .canActivate(next, state)
@@ -98,12 +118,12 @@ export abstract class RouterGuard {
 
   abstract check(project: SFProjectProfileDoc): boolean;
 
-  private async checkProject(projectId: string): Promise<boolean | RedirectCommand> {
+  private async checkProject(projectId: string): Promise<boolean | UrlTree> {
     const projectDoc: SFProjectProfileDoc | undefined = await this.getReadableProfile(projectId);
     if (projectDoc?.data == null) {
-      return redirectTo(this.router, ['/projects']);
+      return this.router.createUrlTree(['/projects']);
     }
-    return this.check(projectDoc) || redirectTo(this.router, ['/projects', projectId]);
+    return this.check(projectDoc) || this.router.createUrlTree(['/projects', projectId]);
   }
 
   /**
@@ -115,7 +135,7 @@ export abstract class RouterGuard {
       this.permissionsService.isServalAdmin ||
       this.permissionsService.isSystemAdmin ||
       (await this.membershipChecker.isUserOnProject(projectId));
-    return canRead ? await this.projectService.getProfile(projectId) : undefined;
+    return canRead ? await getProfileUnlessDenied(this.projectService, projectId) : undefined;
   }
 }
 
@@ -235,14 +255,16 @@ export class ProjectAuthGuard {
   constructor(
     private readonly authGuard: AuthGuard,
     private readonly membershipChecker: ProjectMembershipChecker,
+    private readonly projectService: SFProjectService,
+    private readonly onlineStatusService: OnlineStatusService,
     private readonly router: Router
   ) {}
 
-  canActivate(next: ActivatedRouteSnapshot, state: RouterStateSnapshot): Observable<boolean | RedirectCommand> {
+  canActivate(next: ActivatedRouteSnapshot, state: RouterStateSnapshot): Observable<boolean | UrlTree> {
     const shareKey: string | undefined = next.queryParams['shareKey'];
     if (next.queryParams['sharing'] === 'true' && shareKey != null && shareKey !== '') {
       // Old sharing links. The join page logs the user in if needed.
-      return of(redirectTo(this.router, ['/join', shareKey]));
+      return of(this.router.createUrlTree(['/join', shareKey]));
     }
     const projectId: string = next.params['projectId'];
     return this.authGuard
@@ -250,8 +272,21 @@ export class ProjectAuthGuard {
       .pipe(switchMap(isLoggedIn => (isLoggedIn ? from(this.checkUserOnProject(projectId)) : of(false))));
   }
 
-  private async checkUserOnProject(projectId: string): Promise<boolean | RedirectCommand> {
-    return (await this.membershipChecker.isUserOnProject(projectId)) || redirectTo(this.router, ['/projects']);
+  private async checkUserOnProject(projectId: string): Promise<boolean | UrlTree> {
+    return (await this.canOpenProject(projectId)) || this.router.createUrlTree(['/projects']);
+  }
+
+  private async canOpenProject(projectId: string): Promise<boolean> {
+    if (!(await this.membershipChecker.isUserOnProject(projectId))) {
+      return false;
+    }
+    // Offline, the server cannot deny the read, and reading a project that is not in IndexedDB would never finish
+    if (!this.onlineStatusService.isOnline) {
+      return true;
+    }
+    // Read here rather than only in ProjectComponent, because activating the route makes ActivatedProjectService read the
+    // project too, and a denied read there is shown to the user as an error
+    return (await getProfileUnlessDenied(this.projectService, projectId)) != null;
   }
 }
 
