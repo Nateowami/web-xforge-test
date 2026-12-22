@@ -11,7 +11,7 @@ import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { ParagraphBreakFormat, QuoteFormat } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
 import { BehaviorSubject, firstValueFrom, NEVER, of, Subject } from 'rxjs';
-import { anything, mock, resetCalls, verify, when } from 'ts-mockito';
+import { anything, deepEqual, mock, resetCalls, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { AuthService } from 'xforge-common/auth.service';
 import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
@@ -37,7 +37,10 @@ import { provideQuillRegistrations } from '../../../shared/text/quill-editor-reg
 import { EDITOR_READY_TIMEOUT } from '../../../shared/text/text.component';
 import { DraftGenerationService } from '../../draft-generation/draft-generation.service';
 import { DraftHandlingService } from '../../draft-generation/draft-handling.service';
-import { DraftApplyStatus } from '../../draft-generation/draft-import-wizard/draft-import-wizard.component';
+import {
+  DraftApplyState,
+  DraftApplyStatus
+} from '../../draft-generation/draft-import-wizard/draft-import-wizard.component';
 import { DraftNotificationService } from '../../draft-generation/draft-notification.service';
 import { HistoryRevisionFormatPipe } from '../editor-history/history-chooser/history-revision-format.pipe';
 import { EditorDraftComponent } from './editor-draft.component';
@@ -716,6 +719,59 @@ describe('EditorDraftComponent', () => {
       flush();
     }));
 
+    it('should not show the applied draft on another chapter if the user navigates before applying starts', fakeAsync(() => {
+      const env = new ApplyDraftTestEnvironment();
+      env.applyDraftThenNavigateBeforeListening();
+
+      // SUT
+      env.startListening();
+
+      expect(component.draftCheckState).toEqual('draft-empty');
+      env.progress$.next(env.inProgress);
+      expect(component.draftCheckState).toEqual('draft-empty');
+      env.progress$.next(env.successful);
+      expect(component.draftCheckState).toEqual('draft-empty');
+      expect(component.userAppliedDraft).toBe(false);
+      flush();
+    }));
+
+    it('should apply the selected draft of the original chapter if the user navigates before applying starts', fakeAsync(() => {
+      const env = new ApplyDraftTestEnvironment();
+      env.applyDraftThenNavigateBeforeListening();
+      expect(component.selectedRevision).toEqual(draftHistory[1]);
+
+      // SUT
+      env.startListening();
+
+      verify(
+        mockSFProjectService.onlineApplyPreTranslationToProject(
+          'targetProjectId',
+          'GEN 1',
+          'targetProjectId',
+          deepEqual(new Date(draftHistory[0].timestamp))
+        )
+      ).once();
+      verify(mockNoticeService.showError(anything())).never();
+      flush();
+    }));
+
+    it('should show progress again if the user returns to the chapter while the draft is applying', fakeAsync(() => {
+      const env = new ApplyDraftTestEnvironment();
+      env.applyDraftThenNavigateBeforeListening();
+      env.startListening();
+      env.goToChapter(1);
+      expect(component.draftCheckState).toEqual('draft-present');
+
+      // SUT
+      env.progress$.next(env.inProgress);
+      expect(component.draftCheckState).toEqual('draft-applying');
+      env.progress$.next(env.successful);
+
+      expect(component.draftCheckState).toEqual('draft-present');
+      expect(component.userAppliedDraft).toBe(true);
+      flush();
+    }));
+
     it('should show snackbar if applying a draft fails', fakeAsync(() => {
       const testProjectDoc: SFProjectProfileDoc = {
         data: createTestProjectProfile()
@@ -792,6 +848,71 @@ describe('EditorDraftComponent', () => {
       expect(component.isDraftApplied).toBe(false);
       flush();
     }));
+
+    /** Applies the draft of a chapter with a draft, when the next chapter has none, with control over the timing. */
+    class ApplyDraftTestEnvironment {
+      readonly progress$ = new Subject<DraftApplyState>();
+      readonly inProgress: DraftApplyState = {
+        bookNum: 1,
+        chapterNum: 0,
+        totalChapters: 1,
+        status: DraftApplyStatus.InProgress
+      };
+      readonly successful: DraftApplyState = {
+        bookNum: 0,
+        chapterNum: 0,
+        totalChapters: 0,
+        status: DraftApplyStatus.Successful
+      };
+      private resolveListening: () => void = () => {};
+
+      constructor() {
+        const projectDoc = { data: createTestProjectProfile() } as SFProjectProfileDoc;
+        when(mockActivatedProjectService.changes$).thenReturn(of(projectDoc));
+        when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), 1)).thenReturn(
+          of(draftHistory)
+        );
+        when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), 2)).thenReturn(
+          of([draftHistory[1]])
+        );
+        // The next chapter has a revision, because the book was drafted, but the draft has no content for the chapter
+        when(mockDraftHandlingService.getBookDraft(anything(), anything())).thenResolve(
+          new Map<string, any[]>([['1', draftDelta.ops]])
+        );
+        when(mockDraftHandlingService.opsHaveContent(anything())).thenCall((ops: unknown[]) => ops.length > 0);
+        when(mockDraftNotificationService.draftApplyProgress$('targetProjectId')).thenReturn(this.progress$);
+        when(mockDraftNotificationService.whenListening('targetProjectId')).thenReturn(
+          new Promise<void>(resolve => (this.resolveListening = resolve))
+        );
+        when(
+          mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
+        ).thenResolve();
+        spyOn<any>(component, 'getTargetOps').and.returnValue(of([]));
+        resetCalls(mockSFProjectService);
+        resetCalls(mockNoticeService);
+
+        fixture.detectChanges();
+        tick(EDITOR_READY_TIMEOUT);
+      }
+
+      applyDraftThenNavigateBeforeListening(): void {
+        void component.applyDraft();
+        tick();
+        this.goToChapter(2);
+        expect(component.draftCheckState).toEqual('draft-empty');
+      }
+
+      startListening(): void {
+        this.resolveListening();
+        tick();
+      }
+
+      goToChapter(chapter: number): void {
+        component.chapter = chapter;
+        component.ngOnChanges();
+        tick(EDITOR_READY_TIMEOUT);
+      }
+    }
   });
 
   describe('canConfigureFormatting', () => {
