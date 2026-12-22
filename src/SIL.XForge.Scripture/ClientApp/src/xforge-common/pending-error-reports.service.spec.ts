@@ -7,7 +7,12 @@ import { BugsnagService, DeliveryOutcome, DeliveryResult } from './bugsnag.servi
 import { ErrorReportingService, EventMetadata, UndeliveredReport } from './error-reporting.service';
 import { MemoryOfflineStore } from './memory-offline-store';
 import { OnlineStatusService } from './online-status.service';
-import { PENDING_ERROR_REPORTS, PendingErrorReport, PendingErrorReportsService } from './pending-error-reports.service';
+import {
+  PENDING_ERROR_REPORTS,
+  PendingErrorReport,
+  PendingErrorReportsService,
+  SEND_TIMEOUT_MS
+} from './pending-error-reports.service';
 
 describe('PendingErrorReportsService', () => {
   it('stores a report that could not be delivered and sends it as the original report once online', async () => {
@@ -122,6 +127,22 @@ describe('PendingErrorReportsService', () => {
     expect(env.notifyCount).toBe(2);
   });
 
+  it('keeps the reports and stops sending when a request stalls, so that they can be sent later', async () => {
+    const env = new TestEnvironment();
+    await env.failToDeliver(2);
+
+    env.stalled = true;
+    await env.comeOnlineUntilSendTimeout();
+    expect((await env.pendingReports).map(r => r.rejections)).toEqual([0, 0]);
+    expect(env.notifyCount).toBe(1);
+
+    // This only sends anything if the stalled request no longer holds the lock
+    env.stalled = false;
+    await env.comeOnline();
+    expect((await env.pendingReports).length).toBe(0);
+    expect(env.notifyCount).toBe(3);
+  });
+
   it('limits how many reports are stored when several fail at the same time in several tabs', async () => {
     const env = new TestEnvironment();
     // Another tab shares the stored reports. Here it also gets the same failures, so each is stored twice.
@@ -167,6 +188,8 @@ class TestEnvironment {
   /** The outcome of each call to notify, once the queue in outcomes is used up. */
   outcome: DeliveryOutcome = 'delivered';
   outcomes: DeliveryOutcome[] = [];
+  /** Whether calls to notify never report back. */
+  stalled = false;
   notifyCount = 0;
   now = new Date('2020-07-30T01:15:59.000Z');
   lastBreadcrumb = 'before the error';
@@ -177,6 +200,7 @@ class TestEnvironment {
     when(this.mockedBugsnagService.notify(anything(), anything())).thenCall(
       async (error: Error, onError: (event: Event) => void): Promise<DeliveryResult> => {
         this.notifyCount++;
+        if (this.stalled) return new Promise<DeliveryResult>(() => {});
         const outcome: DeliveryOutcome = this.outcomes.shift() ?? this.outcome;
         const event: Event = this.createEvent(error);
         if (outcome !== 'cancelled') {
@@ -238,6 +262,22 @@ class TestEnvironment {
   async comeOnline(): Promise<void> {
     this.online$.next(false);
     this.online$.next(true);
+    await this.settle();
+  }
+
+  /** Comes online with a stalled request, and skips ahead to when the service stops waiting for it. */
+  async comeOnlineUntilSendTimeout(): Promise<void> {
+    const previousNotifyCount: number = this.notifyCount;
+    jasmine.clock().install();
+    try {
+      this.online$.next(false);
+      this.online$.next(true);
+      // Web Locks are granted asynchronously, which the mock clock does not control
+      while (this.notifyCount === previousNotifyCount) await navigator.locks.query();
+      jasmine.clock().tick(SEND_TIMEOUT_MS);
+    } finally {
+      jasmine.clock().uninstall();
+    }
     await this.settle();
   }
 
