@@ -5,7 +5,7 @@ import { NodeConfig } from '@bugsnag/node';
 /**
  * What became of an error passed to Bugsnag:
  * - delivered: Bugsnag's server accepted it.
- * - unreachable: the request got no response, usually because the device is offline.
+ * - unreachable: Bugsnag's server did not respond, usually because the device is offline.
  * - rejected: Bugsnag's server responded with an error status.
  * - cancelled: Bugsnag decided not to send it, e.g. because it is not started or because of its limit of 10 events per
  *   page (reset on navigation), which failed deliveries also count towards.
@@ -29,12 +29,14 @@ export interface DeliveryResult {
 })
 export class BugsnagService {
   /**
-   * Bugsnag's browser delivery only passes on the HTTP status in its error message. Status 0 means there was no
-   * response. Anything that cannot be identified as unreachable is treated as rejected, so that it is not retried forever.
+   * Bugsnag's browser delivery only passes on the HTTP status in its error message. When there was no response, the
+   * status is 0, or 504 if Angular's service worker is active, as it handles requests to every site and answers with
+   * that itself when one fails. Anything that cannot be identified as unreachable is treated as rejected, so that it is
+   * not retried forever.
    */
   private static failureOutcome(error: unknown): 'unreachable' | 'rejected' {
     const status = /Request failed with status (\d+)/.exec(String((error as Error | undefined)?.message))?.[1];
-    return status === '0' ? 'unreachable' : 'rejected';
+    return status === '0' || status === '504' ? 'unreachable' : 'rejected';
   }
 
   start(apiKeyOrOpts: string | BrowserConfig | NodeConfig): Client {

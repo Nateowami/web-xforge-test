@@ -26,17 +26,21 @@ describe('BugsnagService', () => {
       expect(result.event!.getMetadata('tab', 'a')).toBe(1);
     });
 
-    it('reports a delivery that got no response as unreachable, with the reason', async () => {
-      const env = new TestEnvironment();
-      // The error Bugsnag's browser delivery gives when the device is offline
-      env.deliveryError = new Error('Request failed with status 0');
+    [
+      { status: 0, source: 'the browser, without a service worker' },
+      { status: 504, source: "Angular's service worker, which answers for a server it cannot reach" }
+    ].forEach(({ status, source }) =>
+      it(`reports a delivery that got no response as unreachable, given status ${status} from ${source}`, async () => {
+        const env = new TestEnvironment();
+        env.deliveryError = new Error(`Request failed with status ${status}`);
 
-      const result = await env.service.notify(new Error('some error'), () => {});
+        const result = await env.service.notify(new Error('some error'), () => {});
 
-      expect(result.outcome).toEqual('unreachable');
-      expect(result.error).toBe(env.deliveryError);
-      expect(result.event).toBe(env.sentEvents[0]);
-    });
+        expect(result.outcome).toEqual('unreachable');
+        expect(result.error).toBe(env.deliveryError);
+        expect(result.event).toBe(env.sentEvents[0]);
+      })
+    );
 
     it('reports a delivery that Bugsnag responded to with an error status as rejected', async () => {
       const env = new TestEnvironment();
