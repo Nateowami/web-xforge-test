@@ -40,7 +40,6 @@ import { UserService } from 'xforge-common/user.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { getBrowserEngine, objectId } from 'xforge-common/utils';
 import { environment } from '../../../environments/environment';
-import { isString } from '../../../type-utils';
 import { NoteThreadIcon } from '../../core/models/note-thread-doc';
 import { SFProjectProfileDoc } from '../../core/models/sf-project-profile-doc';
 import { TextDoc, TextDocId } from '../../core/models/text-doc';
@@ -1110,17 +1109,12 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     });
   }
 
+  /**
+   * Whether the segment is displayed as a blank. This checks the displayed segment rather than the view model's segment
+   * ranges, because a text that has no id has no segment ranges.
+   */
   isSegmentBlank(ref: string): boolean {
-    const segmentDelta: Delta | undefined = this.getSegmentContents(ref);
-    if (segmentDelta?.ops == null) {
-      return false;
-    }
-    for (const op of segmentDelta.ops) {
-      if (!isString(op.insert) && op.insert?.blank != null) {
-        return true;
-      }
-    }
-    return false;
+    return this.getSegmentElement(ref)?.querySelector('usx-blank') != null;
   }
 
   /** Is a given selection range valid for editing the current segment? */
