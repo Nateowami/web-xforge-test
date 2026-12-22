@@ -398,7 +398,6 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
         // while the user is reading another part of the draft.
         if (!isEqual(this.draftDelta?.ops, draftOps)) {
           this.draftDelta = new Delta(draftOps);
-          // Set the draft editor with the pre-translation segments
           this.draftText.setContents(this.draftDelta, 'api');
           this.draftText.applyEditorStyles();
           this.highlightTargetVerse();
@@ -503,8 +502,9 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   }
 
   /**
-   * Highlights the draft of the verse that is selected in the target text. The draft can split or combine verses
-   * differently to the target, so this highlights the draft segments that fall within the target segment's verses.
+   * Highlights the draft of the verse that is selected in the target text, or clears the highlight if the target is not
+   * focused or no verse is selected. The draft can combine verses differently from the target, so this highlights every
+   * draft segment that overlaps the target segment's verses.
    */
   private highlightTargetVerse(): void {
     // The draft text is not bound to a text doc, so it cannot work out the verse's segments itself
