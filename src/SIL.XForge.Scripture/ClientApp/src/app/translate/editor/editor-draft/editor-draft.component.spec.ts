@@ -5,6 +5,7 @@ import { MatProgressBar } from '@angular/material/progress-bar';
 import { MatSelect, MatSelectChange } from '@angular/material/select';
 import { MatTooltip } from '@angular/material/tooltip';
 import { Canon } from '@sillsdev/scripture';
+import { cloneDeep } from 'lodash-es';
 import { QuillService } from 'ngx-quill';
 import { TranslocoMarkupModule } from 'ngx-transloco-markup';
 import { Delta } from 'quill';
@@ -320,6 +321,61 @@ describe('EditorDraftComponent', () => {
       fixture.detectChanges();
       tick(EDITOR_READY_TIMEOUT);
       expect(highlightedSegments()).toEqual(['verse_1_1']);
+      flush();
+    }));
+
+    it('should not set or highlight the draft again when only the target text changes', fakeAsync(() => {
+      const targetOps$ = new BehaviorSubject(targetDelta.ops);
+      (component['getTargetOps'] as jasmine.Spy).and.returnValue(targetOps$);
+      // Each fetch of the draft returns new objects
+      when(mockDraftHandlingService.getBookDraft(anything(), anything())).thenCall(() =>
+        Promise.resolve(cloneDeep(bookDraftByChapters))
+      );
+      component.segmentRef = 'verse_1_1';
+      component.highlightSegment = true;
+      fixture.detectChanges();
+      tick(EDITOR_READY_TIMEOUT);
+      const setContentsSpy = spyOn(component.draftText, 'setContents').and.callThrough();
+      const highlightSpy = spyOn(component.draftText, 'highlight').and.callThrough();
+
+      // SUT
+      const editedTargetOps = [{ insert: 'Edited target text' }];
+      targetOps$.next(editedTargetOps);
+      tick(EDITOR_READY_TIMEOUT);
+      verify(mockDraftHandlingService.getBookDraft(anything(), anything())).twice();
+      expect(setContentsSpy).not.toHaveBeenCalled();
+      expect(highlightSpy).not.toHaveBeenCalled();
+      expect(highlightedSegments()).toEqual(['verse_1_1']);
+      // The target text is still kept up to date, as applying the draft checks it for content to overwrite
+      expect(component['targetDelta']!.ops).toEqual(editedTargetOps);
+
+      // A changed draft is shown and highlighted
+      const changedDraftOps = [
+        { insert: { verse: { number: '1', style: 'v' } } },
+        { attributes: { segment: 'verse_1_1', 'para-contents': true }, insert: 'Changed draft. ' },
+        { insert: '\n', attributes: { para: { style: 'p' } } }
+      ];
+      when(mockDraftHandlingService.getBookDraft(anything(), anything())).thenResolve(
+        new Map<string, any[]>([['1', changedDraftOps]])
+      );
+      targetOps$.next(targetDelta.ops);
+      tick(EDITOR_READY_TIMEOUT);
+      expect(setContentsSpy).toHaveBeenCalledTimes(1);
+      expect(component.draftText.editor!.getText()).toContain('Changed draft.');
+      expect(highlightedSegments()).toEqual(['verse_1_1']);
+      flush();
+    }));
+
+    it('should tell the text the height of the toolbar that covers it', fakeAsync(() => {
+      fixture.detectChanges();
+      expect(component.draftText.getCoveredTopHeight()).toBe(0);
+      tick(EDITOR_READY_TIMEOUT);
+      fixture.detectChanges();
+
+      const toolbar: HTMLElement = fixture.nativeElement.querySelector('.toolbar');
+      toolbar.style.height = '123px';
+      toolbar.style.boxSizing = 'border-box';
+      expect(component.draftText.getCoveredTopHeight()).toBeCloseTo(123, 0);
       flush();
     }));
 
