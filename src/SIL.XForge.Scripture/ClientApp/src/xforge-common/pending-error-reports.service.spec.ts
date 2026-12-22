@@ -28,7 +28,7 @@ describe('PendingErrorReportsService', () => {
     expect((await env.pendingReports).length).toBe(1);
     expect(env.sentEvents.length).toBe(0);
 
-    // Things changed while waiting to get back online
+    // Change the app's current state, which should not end up in the resent report
     env.now = new Date('2020-07-31T00:00:00.000Z');
     env.lastBreadcrumb = 'back online';
     // SUT
@@ -145,7 +145,7 @@ describe('PendingErrorReportsService', () => {
 
   it('limits how many reports are stored when several fail at the same time in several tabs', async () => {
     const env = new TestEnvironment();
-    // Another tab shares the stored reports. Here it also gets the same failures, so each is stored twice.
+    // A second tab, sharing the stored reports. It gets the same failures, so 8 reports compete for 5 places.
     env.createService();
     await env.failToDeliver(4);
 
@@ -185,8 +185,9 @@ class TestEnvironment {
   readonly online$ = new BehaviorSubject<boolean>(false);
   /** The events that Bugsnag would send, after the onError callback modified them. */
   readonly sentEvents: Event[] = [];
-  /** The outcome of each call to notify, once the queue in outcomes is used up. */
+  /** The outcome of calls to notify when none are queued in `outcomes`. */
   outcome: DeliveryOutcome = 'delivered';
+  /** The outcomes of the next calls to notify, in order. */
   outcomes: DeliveryOutcome[] = [];
   /** Whether calls to notify never report back. */
   stalled = false;
