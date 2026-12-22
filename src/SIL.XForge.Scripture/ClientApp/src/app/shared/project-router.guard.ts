@@ -6,29 +6,10 @@ import { from, Observable, of } from 'rxjs';
 import { map, switchMap } from 'rxjs/operators';
 import { AuthGuard } from 'xforge-common/auth.guard';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
-import { isReadDeniedError } from 'xforge-common/realtime-remote-store';
 import { UserService } from 'xforge-common/user.service';
 import { SFProjectProfileDoc } from '../core/models/sf-project-profile-doc';
 import { PermissionsService } from '../core/permissions.service';
 import { SFProjectService } from '../core/sf-project.service';
-
-/**
- * Gets the project profile, or undefined if the realtime server denies reading it. That happens when the user was
- * removed from the project while the app was closed or offline, and the user doc from IndexedDB still lists it.
- */
-async function getProfileUnlessDenied(
-  projectService: SFProjectService,
-  projectId: string
-): Promise<SFProjectProfileDoc | undefined> {
-  try {
-    return await projectService.getProfile(projectId);
-  } catch (error) {
-    if (isReadDeniedError(error)) {
-      return undefined;
-    }
-    throw error;
-  }
-}
 
 /**
  * Whether the current user is on a project, according to their user doc. The user doc is read from IndexedDB before the
@@ -77,13 +58,13 @@ export class ProjectMembershipChecker {
 }
 
 export abstract class RouterGuard {
+  protected readonly permissionsService = inject(PermissionsService);
   private readonly membershipChecker = inject(ProjectMembershipChecker);
+  private readonly router = inject(Router);
 
   constructor(
     protected readonly authGuard: AuthGuard,
-    protected readonly projectService: SFProjectService,
-    protected readonly permissionsService: PermissionsService,
-    protected readonly router: Router
+    protected readonly projectService: SFProjectService
   ) {}
 
   /**
@@ -135,7 +116,7 @@ export abstract class RouterGuard {
       this.permissionsService.isServalAdmin ||
       this.permissionsService.isSystemAdmin ||
       (await this.membershipChecker.isUserOnProject(projectId));
-    return canRead ? await getProfileUnlessDenied(this.projectService, projectId) : undefined;
+    return canRead ? await this.projectService.getProfileIfReadable(projectId) : undefined;
   }
 }
 
@@ -143,13 +124,8 @@ export abstract class RouterGuard {
   providedIn: 'root'
 })
 export class SettingsAuthGuard extends RouterGuard {
-  constructor(
-    authGuard: AuthGuard,
-    projectService: SFProjectService,
-    permissionsService: PermissionsService,
-    router: Router
-  ) {
-    super(authGuard, projectService, permissionsService, router);
+  constructor(authGuard: AuthGuard, projectService: SFProjectService) {
+    super(authGuard, projectService);
   }
 
   check(projectDoc: SFProjectProfileDoc): boolean {
@@ -166,13 +142,8 @@ export class UsersAuthGuard extends SettingsAuthGuard {}
   providedIn: 'root'
 })
 export class SyncAuthGuard extends RouterGuard {
-  constructor(
-    authGuard: AuthGuard,
-    projectService: SFProjectService,
-    permissionsService: PermissionsService,
-    router: Router
-  ) {
-    super(authGuard, projectService, permissionsService, router);
+  constructor(authGuard: AuthGuard, projectService: SFProjectService) {
+    super(authGuard, projectService);
   }
 
   check(projectDoc: SFProjectProfileDoc): boolean {
@@ -187,11 +158,9 @@ export class NmtDraftAuthGuard extends RouterGuard {
   constructor(
     authGuard: AuthGuard,
     projectService: SFProjectService,
-    permissionsService: PermissionsService,
-    router: Router,
     private userService: UserService
   ) {
-    super(authGuard, projectService, permissionsService, router);
+    super(authGuard, projectService);
   }
 
   check(projectDoc: SFProjectProfileDoc): boolean {
@@ -212,13 +181,8 @@ export class NmtDraftAuthGuard extends RouterGuard {
   providedIn: 'root'
 })
 export class CheckingAuthGuard extends RouterGuard {
-  constructor(
-    authGuard: AuthGuard,
-    projectService: SFProjectService,
-    permissionsService: PermissionsService,
-    router: Router
-  ) {
-    super(authGuard, projectService, permissionsService, router);
+  constructor(authGuard: AuthGuard, projectService: SFProjectService) {
+    super(authGuard, projectService);
   }
 
   check(projectDoc: SFProjectProfileDoc): boolean {
@@ -230,13 +194,8 @@ export class CheckingAuthGuard extends RouterGuard {
   providedIn: 'root'
 })
 export class TranslateAuthGuard extends RouterGuard {
-  constructor(
-    authGuard: AuthGuard,
-    projectService: SFProjectService,
-    permissionsService: PermissionsService,
-    router: Router
-  ) {
-    super(authGuard, projectService, permissionsService, router);
+  constructor(authGuard: AuthGuard, projectService: SFProjectService) {
+    super(authGuard, projectService);
   }
 
   check(projectDoc: SFProjectProfileDoc): boolean {
@@ -286,7 +245,7 @@ export class ProjectAuthGuard {
     }
     // Read here rather than only in ProjectComponent, because activating the route makes ActivatedProjectService read the
     // project too, and a denied read there is shown to the user as an error
-    return (await getProfileUnlessDenied(this.projectService, projectId)) != null;
+    return (await this.projectService.getProfileIfReadable(projectId)) != null;
   }
 }
 
@@ -298,13 +257,8 @@ export interface ConfirmOnLeave {
   providedIn: 'root'
 })
 export class DraftNavigationAuthGuard extends RouterGuard implements CanDeactivate<ConfirmOnLeave> {
-  constructor(
-    authGuard: AuthGuard,
-    projectService: SFProjectService,
-    permissionsService: PermissionsService,
-    router: Router
-  ) {
-    super(authGuard, projectService, permissionsService, router);
+  constructor(authGuard: AuthGuard, projectService: SFProjectService) {
+    super(authGuard, projectService);
   }
 
   async canDeactivate(component: ConfirmOnLeave): Promise<boolean> {
