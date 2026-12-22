@@ -18,7 +18,9 @@ import { SFProjectService } from '../core/sf-project.service';
  * list the project and the app is online, the user doc is fetched before deciding.
  *
  * A project that the local user doc does list is not checked with the server, so that opening a project does not wait
- * for a request. The user may since have been removed from it, so callers must handle being denied reading the project.
+ * for a request. The user may since have been removed from it. If the project profile is in IndexedDB, they are let in
+ * until the op that removed them arrives, when AppComponent sends them to My projects. If it is not, reading it is
+ * denied, which callers must handle.
  */
 @Injectable({
   providedIn: 'root'
@@ -108,8 +110,8 @@ export abstract class RouterGuard {
   }
 
   /**
-   * Gets the project profile, or undefined if the realtime server would deny reading it. Subscribing to a project the
-   * user cannot read fails with a permission error that is shown to the user, so it is not attempted.
+   * Gets the project profile, or undefined if the user is not on the project or is denied reading it. Subscribing to a
+   * project the user is known not to be on would only be denied, so it is not attempted.
    */
   private async getReadableProfile(projectId: string): Promise<SFProjectProfileDoc | undefined> {
     const canRead: boolean =
@@ -244,7 +246,8 @@ export class ProjectAuthGuard {
       return true;
     }
     // Read here rather than only in ProjectComponent, because activating the route makes ActivatedProjectService read the
-    // project too, and a denied read there is shown to the user as an error
+    // project too, and a denied read there is shown to the user as an error. A cached profile is not denied (see
+    // getProfileIfReadable).
     return (await this.projectService.getProfileIfReadable(projectId)) != null;
   }
 }
