@@ -282,7 +282,7 @@ describe('ResumeCheckingService', () => {
     expect(opsSets[1].value).toEqual(40);
   }));
 
-  /** Navigates to a checking route with the given params and returns the ops set on the user config. */
+  /** Navigates to a checking route with the given params and returns the ops submitted to the user config. */
   function navigateWithUserConfig(
     userConfig: Partial<SFProjectUserConfig>,
     params: Params
