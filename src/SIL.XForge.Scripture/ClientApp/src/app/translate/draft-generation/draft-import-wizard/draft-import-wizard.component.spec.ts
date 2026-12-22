@@ -17,6 +17,7 @@ import { provideTestRealtime } from 'xforge-common/test-realtime-providers';
 import { TestRealtimeService } from 'xforge-common/test-realtime.service';
 import { configureTestingModule, getTestTranslocoModule } from 'xforge-common/test-utils';
 import { ParatextProject } from '../../../core/models/paratext-project';
+import { SFProjectDoc } from '../../../core/models/sf-project-doc';
 import { SFProjectProfileDoc } from '../../../core/models/sf-project-profile-doc';
 import { SFProjectUserConfigDoc } from '../../../core/models/sf-project-user-config-doc';
 import { SF_TYPE_REGISTRY } from '../../../core/models/sf-type-registry';
@@ -143,16 +144,16 @@ describe('DraftImportWizardComponent', () => {
 
   it('returns to project selection when going back after joining an existing project', fakeAsync(() => {
     const env = new TestEnvironment();
+    env.joinProjectAsynchronously();
     env.wait();
 
     // Connect the target project, which already exists on Scripture Forge
     env.selectProject('paratext05');
     env.clickNextButton(1);
     env.clickNextButton(2);
+    tick(100);
+    env.wait();
     verify(mockProjectService.onlineAddCurrentUser('project05')).once();
-
-    // Joining an existing project goes straight on to book selection, so go back to the "connected" step first
-    env.clickNextButton(4, 'back');
 
     // Going back skips the connect step, as the user is now a member of the project
     env.clickNextButton(3, 'back');
@@ -170,12 +171,16 @@ describe('DraftImportWizardComponent', () => {
 
   it('removes the connection steps however the user returns to project selection after connecting', fakeAsync(() => {
     const env = new TestEnvironment();
+    env.joinProjectAsynchronously();
     env.wait();
 
-    // Connect the target project, which continues to book selection
+    // Connect the target project, and continue to book selection
     env.selectProject('paratext05');
     env.clickNextButton(1);
     env.clickNextButton(2);
+    tick(100);
+    env.wait();
+    env.clickNextButton(3);
     env.isStepVisible(4);
 
     // Return to project selection by selecting the step, without the "connected" step's back button
@@ -187,6 +192,98 @@ describe('DraftImportWizardComponent', () => {
     env.clickNextButton(1);
     env.isStepVisible(4);
     verify(mockProjectService.onlineAddCurrentUser(anything())).once();
+    env.component.close();
+  }));
+
+  it('connects a created project again after it failed to load', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.createProjectAsynchronously();
+    env.joinProjectAsynchronously();
+    env.wait();
+    when(mockProjectService.get('project02')).thenReject(new Error('offline'));
+
+    // The project is created, but then fails to load
+    env.selectProject('paratext02');
+    env.clickNextButton(1);
+    env.clickNextButton(2);
+    tick(100);
+    env.wait();
+    expect(env.component.connectionError).toBe('offline');
+
+    // Go back to project selection, by way of the connect step. The project still needs connecting.
+    env.clickPreviousButton();
+    env.isStepVisible(2);
+    env.clickPreviousButton();
+    env.isStepVisible(1);
+    expect(env.component.needsConnection).toBe(true);
+
+    // Connecting again joins the project that was created
+    env.loadProjectsSuccessfully();
+    env.clickNextButton(1);
+    env.clickNextButton(2);
+    tick(100);
+    env.wait();
+    verify(mockProjectService.onlineCreate(anything())).once();
+    verify(mockProjectService.onlineAddCurrentUser('project02')).once();
+    env.clickNextButton(3);
+    env.isStepVisible(4);
+    env.component.close();
+  }));
+
+  it('joins a created project that failed to load when it is selected again', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.createProjectAsynchronously();
+    env.joinProjectAsynchronously();
+    env.wait();
+    when(mockProjectService.get('project02')).thenReject(new Error('offline'));
+    env.selectProject('paratext02');
+    env.clickNextButton(1);
+    env.clickNextButton(2);
+    tick(100);
+    env.wait();
+    env.clickPreviousButton();
+    env.clickPreviousButton();
+
+    // Choose another project, and then the created project again
+    env.loadProjectsSuccessfully();
+    env.selectProject('paratext03');
+    env.selectProject('paratext02');
+    env.clickNextButton(1);
+    env.clickNextButton(2);
+    tick(100);
+    env.wait();
+
+    verify(mockProjectService.onlineCreate(anything())).once();
+    verify(mockProjectService.onlineAddCurrentUser('project02')).once();
+    env.isStepVisible(3);
+    expect(env.component.connectionError).toBeUndefined();
+    env.component.close();
+  }));
+
+  it('waits for a sync in progress to finish when joining a project', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.joinProjectAsynchronously();
+    env.wait();
+    const projectDoc = {
+      id: 'project05',
+      data: createTestProjectProfile({ sync: { queuedCount: 1 } }, 5),
+      remoteChanges$: NEVER
+    } as unknown as SFProjectDoc;
+    when(mockProjectService.get('project05')).thenResolve(projectDoc);
+
+    env.selectProject('paratext05');
+    env.clickNextButton(1);
+    env.clickNextButton(2);
+    tick(100);
+    env.wait();
+    expect(env.component.isConnecting).toBe(true);
+    verify(mockProgressService.getProgress('project05', anything())).never();
+
+    // The overwrite check runs on the text that the sync brought in
+    env.syncTargetProject();
+    expect(env.component.isConnecting).toBe(false);
+    expect(env.component.showOverwriteConfirmation).toBe(true);
+    env.isStepVisible(3);
     env.component.close();
   }));
 
@@ -687,7 +784,8 @@ class TestEnvironment {
         paratextId: 'paratext02',
         name: 'Project 02',
         shortName: 'P02',
-        isConnectable: true
+        isConnectable: true,
+        role: 'pt_administrator'
       } as ParatextProject,
       // Target project that is on Scripture Forge and does not have the books
       {
@@ -758,9 +856,7 @@ class TestEnvironment {
       Promise.resolve(this.projectsWithText.has(projectId) ? project04Progress : new ProjectProgress([]))
     );
     when(mockProjectService.onlineCreate(anything())).thenResolve('project02');
-    when(mockProjectService.get(anything())).thenCall(id =>
-      this.realtimeService.subscribe(SFProjectProfileDoc.COLLECTION, id)
-    );
+    this.loadProjectsSuccessfully();
     when(mockTextDocService.userHasGeneralEditRight(anything())).thenReturn(true);
     this.realtimeService.addSnapshot<SFProjectUserConfig>(SFProjectUserConfigDoc.COLLECTION, {
       id: 'project01:user01',
@@ -805,6 +901,31 @@ class TestEnvironment {
     when(mockProjectService.onlineCreate(anything())).thenReturn(
       new Promise(resolve => setTimeout(() => resolve('project02'), 100))
     );
+  }
+
+  /** Joins the project after a delay, as the server does, so the wizard stops at the "connected" step. */
+  joinProjectAsynchronously(): void {
+    when(mockProjectService.onlineAddCurrentUser(anything())).thenCall(
+      () => new Promise<void>(resolve => setTimeout(resolve, 100))
+    );
+  }
+
+  loadProjectsSuccessfully(): void {
+    when(mockProjectService.get(anything())).thenCall(id =>
+      this.realtimeService.subscribe(SFProjectProfileDoc.COLLECTION, id)
+    );
+  }
+
+  /** Clicks the back button of the visible step. */
+  clickPreviousButton(): void {
+    const stepper: MatStepper = this.fixture.debugElement.query(By.directive(MatStepper)).componentInstance;
+    const content: HTMLElement = this.fixture.nativeElement.querySelectorAll('.mat-horizontal-stepper-content')[
+      stepper.selectedIndex
+    ];
+    const button = content.querySelector<HTMLButtonElement>('button[matStepperPrevious]')!;
+    expect(button.disabled).toBe(false);
+    button.click();
+    this.wait();
   }
 
   selectStep(index: number): void {
