@@ -890,23 +890,31 @@ public class ParatextSyncRunnerTests
         await env.VerifyAnswerExportCount(tagId, 1);
     }
 
-    [Test]
-    public async Task SyncAsync_DoesNotAddCheckingNoteTagAgainWhenRenamedInParatext()
+    [TestCase("Renamed tag", NoteTag.checkingTagIcon)]
+    [TestCase(NoteTag.checkingTagName, NoteTag.defaultTagIcon)]
+    public async Task SyncAsync_KeepsCheckingNoteTagCustomizedInParatext(string name, string icon)
     {
         var env = new TestEnvironment();
         Book[] books = [new Book("MAT", 1)];
         env.SetupSFData(true, false, false, books);
         env.SetupPTData(books);
         await env.AddAnswerToQuestion("project01", "MAT", 1);
-        env.ParatextService.UpdateCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
-            .Returns(env.checkingNoteTagId);
-        // The tag was shared in an earlier sync, and still has the checking icon
+        const int unrelatedTagId = 2;
+        Assert.That(env.checkingNoteTagId, Is.Not.EqualTo(unrelatedTagId), "setup");
+        // Without the stored ID, Paratext matches the first tag that has the checking icon
+        env.SetupMatchingNoteTag(unrelatedTagId);
         env.SetupNoteTags(
             new NoteTag
             {
-                TagId = env.checkingNoteTagId,
-                Name = "Renamed tag",
+                TagId = unrelatedTagId,
+                Name = "Unrelated tag",
                 Icon = NoteTag.checkingTagIcon,
+            },
+            new NoteTag
+            {
+                TagId = env.checkingNoteTagId,
+                Name = name,
+                Icon = icon,
             }
         );
 
@@ -916,6 +924,74 @@ public class ParatextSyncRunnerTests
         Assert.That(project.CheckingConfig.NoteTagId, Is.EqualTo(env.checkingNoteTagId));
         env.ParatextService.DidNotReceive().AddCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>());
         await env.VerifySendReceiveCount(1);
+        await env.VerifyAnswerExportCount(env.checkingNoteTagId, 1);
+    }
+
+    [Test]
+    public async Task SyncAsync_PrefersNoteTagWithCheckingNameOverStoredTagWithCheckingIcon()
+    {
+        var env = new TestEnvironment();
+        Book[] books = [new Book("MAT", 1)];
+        env.SetupSFData(true, false, false, books);
+        env.SetupPTData(books);
+        await env.AddAnswerToQuestion("project01", "MAT", 1);
+        const int namedTagId = 7;
+        env.SetupMatchingNoteTag(namedTagId);
+        env.SetupNoteTags(
+            new NoteTag
+            {
+                TagId = env.checkingNoteTagId,
+                Name = "Paratext tag",
+                Icon = NoteTag.checkingTagIcon,
+            },
+            new NoteTag
+            {
+                TagId = namedTagId,
+                Name = NoteTag.checkingTagName,
+                Icon = NoteTag.checkingTagIcon,
+            }
+        );
+
+        await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
+
+        SFProject project = env.VerifyProjectSync(true);
+        Assert.That(project.CheckingConfig.NoteTagId, Is.EqualTo(namedTagId));
+        await env.VerifySendReceiveCount(1);
+        await env.VerifyAnswerExportCount(namedTagId, 1);
+    }
+
+    [Test]
+    public async Task SyncAsync_ReplacesStoredCheckingNoteTagWithOtherNameAndIcon()
+    {
+        var env = new TestEnvironment();
+        Book[] books = [new Book("MAT", 1)];
+        env.SetupSFData(true, false, false, books);
+        env.SetupPTData(books);
+        await env.AddAnswerToQuestion("project01", "MAT", 1);
+        const int newTagId = 7;
+        // The stored ID is that of a Paratext tag that replaced the checking tag in an earlier sync
+        env.SetupCheckingNoteTagAdded(
+            newTagId,
+            new NoteTag
+            {
+                TagId = env.checkingNoteTagId,
+                Name = "Paratext tag",
+                Icon = NoteTag.defaultTagIcon,
+            },
+            new NoteTag
+            {
+                TagId = newTagId,
+                Name = NoteTag.checkingTagName,
+                Icon = NoteTag.checkingTagIcon,
+            }
+        );
+
+        await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
+
+        SFProject project = env.VerifyProjectSync(true);
+        Assert.That(project.CheckingConfig.NoteTagId, Is.EqualTo(newTagId));
+        await env.VerifySendReceiveCount(1);
+        await env.VerifyAnswerExportCount(newTagId, 1);
     }
 
     [Test]
@@ -3977,14 +4053,23 @@ public class ParatextSyncRunnerTests
         public IConnection Connection { get; }
 
         /// <summary>
-        /// Simulates a sync that adds the checking note tag, after which send/receive leaves the given note tag.
+        /// Simulates a sync that adds the checking note tag, after which send/receive leaves the given note tags.
         /// </summary>
-        public void SetupCheckingNoteTagAdded(int addedTagId, NoteTag noteTagAfterSendReceive)
+        public void SetupCheckingNoteTagAdded(int addedTagId, params NoteTag[] noteTagsAfterSendReceive)
         {
             // Paratext has no checking tag before this sync
             ParatextService.FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>()).Returns((int?)null);
             ParatextService.UpdateCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>()).Returns(addedTagId);
-            SetupNoteTags(noteTagAfterSendReceive);
+            SetupNoteTags(noteTagsAfterSendReceive);
+        }
+
+        /// <summary>
+        /// Simulates Paratext having a tag that it matches to the checking note tag by name or icon.
+        /// </summary>
+        public void SetupMatchingNoteTag(int tagId)
+        {
+            ParatextService.FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>()).Returns(tagId);
+            ParatextService.UpdateCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>()).Returns(tagId);
         }
 
         public void SetupNoteTags(params NoteTag[] noteTags) =>
