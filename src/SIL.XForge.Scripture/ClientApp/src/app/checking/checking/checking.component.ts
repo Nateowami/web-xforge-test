@@ -648,7 +648,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
               this.activeQuestionFilter,
               this.userService.currentUserId,
               this.destroyRef,
-              // A sync removes a deleted book from the project before it archives the book's questions
+              // Exclude questions in deleted books, since a sync removes a book before it archives the book's questions
               this.books
             );
             this.defaultQuestionsQuerySub = this.defaultQuestionsQuery.ready$
