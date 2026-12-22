@@ -209,8 +209,6 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
       const insight: LynxInsight = node.insight;
 
       if (this.isInOtherChapter(insight)) {
-        // The editor shows the insight from the link once the chapter opens. If the navigation fails, the
-        // insight is not shown here, as its range would put the cursor at the wrong place in this chapter.
         await this.navInsight(insight);
         return;
       }
@@ -537,13 +535,23 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
     );
   }
 
+  /** Navigates to the chapter of the insight, where the editor shows the insight once it is rendered. */
   private async navInsight(insight: LynxInsight): Promise<void> {
     const insightBookId: string = Canon.bookNumberToId(insight.textDocId.bookNum);
 
-    await this.router.navigate(
-      ['/projects', this.activatedProject.projectId, 'translate', insightBookId, insight.textDocId.chapterNum],
-      { state: this.editorInsightState.getInsightLinkState(insight) }
-    );
+    // The navigation may recreate the editor and this panel, so the state service keeps the insight until then
+    this.editorInsightState.setPendingInsight(insight);
+    const navigated: boolean = await this.router.navigate([
+      '/projects',
+      this.activatedProject.projectId,
+      'translate',
+      insightBookId,
+      insight.textDocId.chapterNum
+    ]);
+
+    if (!navigated) {
+      this.editorInsightState.clearPendingInsight(insight);
+    }
   }
 
   /**
