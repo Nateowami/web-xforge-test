@@ -1,11 +1,13 @@
 import { DestroyRef } from '@angular/core';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { BehaviorSubject } from 'rxjs';
+import { types } from 'sharedb/lib/client';
 import { instance, mock, verify, when } from 'ts-mockito';
 import { SFProjectProfileDoc } from '../app/core/models/sf-project-profile-doc';
 import { SF_TYPE_REGISTRY } from '../app/core/models/sf-type-registry';
 import { MemoryRealtimeDocAdapter } from './memory-realtime-remote-store';
 import { RealtimeDoc } from './models/realtime-doc';
+import { RealtimeOfflineData } from './models/realtime-offline-data';
 import { RealtimeQuery } from './models/realtime-query';
 import { isReadDeniedError } from './realtime-remote-store';
 import { RealtimeService } from './realtime.service';
@@ -114,6 +116,26 @@ describe('RealtimeService', () => {
       let subscribed = false;
       void doc.subscribe().then(() => (subscribed = true));
       tick();
+      expect(subscribed).toBe(true);
+    }));
+
+    it('does not wait for the server when the doc is in IndexedDB, so it is no access check', fakeAsync(() => {
+      const service: RealtimeService = TestBed.inject(RealtimeService);
+      const doc: RealtimeDoc = service.get(SFProjectProfileDoc.COLLECTION, 'project01');
+      const adapter = doc.adapter as MemoryRealtimeDocAdapter;
+      adapter.type = undefined;
+      const offlineData: RealtimeOfflineData = { id: 'project01', v: 1, data: {}, type: 'json0', pendingOps: [] };
+      spyOn(service.offlineStore, 'get').and.resolveTo(offlineData);
+      // The in-memory adapter does not load the snapshot itself
+      spyOn(adapter, 'ingestSnapshot').and.callFake(async () => {
+        adapter.type = types.map['json0'];
+      });
+      // The server never answers
+      const subscribeSpy = spyOn(adapter, 'subscribe').and.returnValue(new Promise<void>(() => {}));
+      let subscribed = false;
+      void doc.subscribe().then(() => (subscribed = true));
+      tick();
+      expect(subscribeSpy).toHaveBeenCalled();
       expect(subscribed).toBe(true);
     }));
   });
