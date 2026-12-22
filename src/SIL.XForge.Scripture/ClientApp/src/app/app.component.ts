@@ -55,7 +55,7 @@ import versionData from '../../../version.json';
 import { environment } from '../environments/environment';
 import { BrandingService } from './core/branding.service';
 import { SFProjectProfileDoc } from './core/models/sf-project-profile-doc';
-import { roleCanAccessTranslate } from './core/models/sf-project-role-info';
+import { PermissionsService } from './core/permissions.service';
 import { SFProjectService } from './core/sf-project.service';
 import { NavigationComponent } from './navigation/navigation.component';
 import { GlobalNoticesComponent } from './shared/global-notices/global-notices.component';
@@ -141,6 +141,7 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
     private readonly brandingService: BrandingService,
     onlineStatusService: OnlineStatusService,
     readonly experimentalFeatures: ExperimentalFeaturesService,
+    private readonly permissions: PermissionsService,
     private destroyRef: DestroyRef
   ) {
     super(noticeService, 'AppComponent');
@@ -207,13 +208,7 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
   }
 
   get showCheckingDisabled(): boolean {
-    return (
-      this._selectedProjectDoc != null &&
-      this._selectedProjectDoc.data != null &&
-      !this._selectedProjectDoc.data.checkingConfig.checkingEnabled &&
-      this.selectedProjectRole != null &&
-      !roleCanAccessTranslate(this.selectedProjectRole)
-    );
+    return this._selectedProjectDoc != null && this.permissions.isOnlyTaskDisabledChecking(this._selectedProjectDoc);
   }
 
   get issueMailTo(): string {

@@ -7,7 +7,6 @@ import { lastValueFrom } from 'rxjs';
 import { distinctUntilChanged, filter, first, map } from 'rxjs/operators';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { NoticeService } from 'xforge-common/notice.service';
-import { isReadDeniedError } from 'xforge-common/realtime-remote-store';
 import { UserService } from 'xforge-common/user.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { ResumeCheckingService } from '../checking/checking/resume-checking.service';
@@ -55,15 +54,17 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
     this.loadingStarted();
 
     try {
-      const [projectUserConfigDoc, projectDoc] = await Promise.all([
-        this.projectService.getUserConfig(projectId, this.userService.currentUserId),
-        this.projectService.getProfile(projectId)
-      ]);
+      const projectDoc = await this.projectService.getProfileIfReadable(projectId);
+      const project = projectDoc?.data;
+      if (projectDoc == null || project == null) {
+        this.navigateToMyProjects();
+        return;
+      }
 
+      // Read after the profile, because a user who is denied the profile is denied their config too
+      const projectUserConfigDoc = await this.projectService.getUserConfig(projectId, this.userService.currentUserId);
       const projectUserConfig = projectUserConfigDoc.data;
-      const project = projectDoc.data;
-
-      if (project == null || projectUserConfig == null) {
+      if (projectUserConfig == null) {
         this.navigateToMyProjects();
         return;
       }
@@ -84,16 +85,10 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
         this.navigateToTranslate(projectId, project, projectUserConfig);
       } else if (task === 'checking') {
         await this.navigateToChecking(projectId);
-      } else if (project.checkingConfig.checkingEnabled || !(this.userService.currentUserId in project.userRoles)) {
+      } else if (!this.permissions.isOnlyTaskDisabledChecking(projectDoc)) {
+        // AppComponent explains disabled checking while the project is active, so only leave this page in other cases
         this.navigateToMyProjects();
       }
-      // Otherwise the user can only do community checking, which is disabled. AppComponent explains that for as long as
-      // the project is active, so stay on this page.
-    } catch (error) {
-      if (!isReadDeniedError(error)) {
-        throw error;
-      }
-      this.navigateToMyProjects();
     } finally {
       this.loadingFinished();
     }

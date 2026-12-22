@@ -192,7 +192,7 @@ describe('RouterGuard canActivate', () => {
     const env = new CanActivateTestEnvironment({ memberOf: [] });
     expectRedirect(await env.canActivate(UsersAuthGuard), '/projects');
     // The realtime server denies the read, which would show an error dialog
-    verify(mockedProjectService.getProfile(anything())).never();
+    verify(mockedProjectService.getProfileIfReadable(anything())).never();
   });
 
   it('allows a serval administrator who is not on the project', async () => {
@@ -208,7 +208,7 @@ describe('RouterGuard canActivate', () => {
   it('refuses without redirecting when not logged in', async () => {
     const env = new CanActivateTestEnvironment({ memberOf: ['project01'], loggedIn: false });
     expect(await env.canActivate(UsersAuthGuard)).toBe(false);
-    verify(mockedProjectService.getProfile(anything())).never();
+    verify(mockedProjectService.getProfileIfReadable(anything())).never();
   });
 
   it('redirects a project member without community checking access to the project', async () => {
@@ -231,20 +231,15 @@ describe('RouterGuard canActivate', () => {
   });
 
   it('redirects a user removed while the app was closed, whose cached user doc still lists the project', async () => {
-    const env = new CanActivateTestEnvironment({ memberOf: ['project01'], profileError: READ_DENIED_ERROR });
+    const env = new CanActivateTestEnvironment({ memberOf: ['project01'], readDenied: true });
     expectRedirect(await env.canActivate(TranslateAuthGuard), '/projects');
     expect(await firstValueFrom(TestBed.inject(SyncAuthGuard).allowTransition('project01'))).toBe(false);
-  });
-
-  it('does not hide other errors reading the project', async () => {
-    const env = new CanActivateTestEnvironment({ memberOf: ['project01'], profileError: new Error('other') });
-    await expectAsync(env.canActivate(TranslateAuthGuard)).toBeRejectedWithError('other');
   });
 
   it('does not show navigation to a project the user is not on', async () => {
     new CanActivateTestEnvironment({ memberOf: [] });
     expect(await firstValueFrom(TestBed.inject(SyncAuthGuard).allowTransition('project01'))).toBe(false);
-    verify(mockedProjectService.getProfile(anything())).never();
+    verify(mockedProjectService.getProfileIfReadable(anything())).never();
   });
 });
 
@@ -279,7 +274,7 @@ describe('ProjectAuthGuard', () => {
   });
 
   it('redirects a user removed while the app was closed, whose cached user doc still lists the project', async () => {
-    const env = new ProjectAuthTestEnvironment({ memberOf: ['project01'], profileError: READ_DENIED_ERROR });
+    const env = new ProjectAuthTestEnvironment({ memberOf: ['project01'], readDenied: true });
     expectRedirect(await env.canActivate(), '/projects');
   });
 
@@ -288,7 +283,7 @@ describe('ProjectAuthGuard', () => {
     (TestBed.inject(OnlineStatusService) as TestOnlineStatusService).setIsOnline(false);
     expect(await env.canActivate()).toBe(true);
     // Offline, reading a project that is not in IndexedDB never finishes
-    verify(mockedProjectService.getProfile(anything())).never();
+    verify(mockedProjectService.getProfileIfReadable(anything())).never();
   });
 
   it('redirects without fetching the user doc when offline', async () => {
@@ -361,9 +356,6 @@ function expectRedirect(result: boolean | UrlTree, url: string): void {
   expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toEqual(url);
 }
 
-/** The error ShareDB gives when the realtime server does not let the user read the project. */
-const READ_DENIED_ERROR = new Error('403: Permission denied (read), collection: sf_projects, docId: project01');
-
 class ProjectAuthTestEnvironment {
   private readonly currentUser: StubbedCurrentUser;
 
@@ -372,19 +364,17 @@ class ProjectAuthTestEnvironment {
     memberOfOnServer = memberOf,
     loggedIn = true,
     fetchHangs = false,
-    profileError
+    readDenied = false
   }: {
     memberOf: string[];
     memberOfOnServer?: string[];
     loggedIn?: boolean;
     fetchHangs?: boolean;
-    profileError?: Error;
+    readDenied?: boolean;
   }) {
-    if (profileError != null) {
-      when(mockedProjectService.getProfile('project01')).thenReject(profileError);
-    } else {
-      when(mockedProjectService.getProfile('project01')).thenResolve({ id: 'project01' } as SFProjectProfileDoc);
-    }
+    when(mockedProjectService.getProfileIfReadable('project01')).thenResolve(
+      readDenied ? undefined : ({ id: 'project01' } as SFProjectProfileDoc)
+    );
     when(mockedAuthGuard.canActivate(anything(), anything())).thenReturn(of(loggedIn));
     this.currentUser = stubCurrentUser({ memberOf, memberOfOnServer, fetchHangs });
   }
@@ -409,7 +399,7 @@ class CanActivateTestEnvironment {
     servalAdmin = false,
     projectExists = true,
     loggedIn = true,
-    profileError
+    readDenied = false
   }: {
     memberOf: string[];
     memberOfOnServer?: string[];
@@ -417,19 +407,19 @@ class CanActivateTestEnvironment {
     servalAdmin?: boolean;
     projectExists?: boolean;
     loggedIn?: boolean;
-    profileError?: Error;
+    readDenied?: boolean;
   }) {
     when(mockedAuthGuard.canActivate(anything(), anything())).thenReturn(of(loggedIn));
     when(mockedAuthGuard.allowTransition()).thenReturn(of(loggedIn));
     when(mockedAuthService.currentUserRoles).thenReturn(servalAdmin ? [SystemRole.ServalAdmin] : [SystemRole.User]);
     when(mockedUserService.currentUserId).thenReturn('user01');
     stubCurrentUser({ memberOf, memberOfOnServer });
-    when(mockedProjectService.getProfile('project01')).thenResolve({
+    when(mockedProjectService.getProfileIfReadable('project01')).thenResolve({
       id: 'project01',
       data: projectExists ? createTestProjectProfile({ userRoles: role == null ? {} : { user01: role } }) : undefined
     } as SFProjectProfileDoc);
-    if (profileError != null) {
-      when(mockedProjectService.getProfile('project01')).thenReject(profileError);
+    if (readDenied) {
+      when(mockedProjectService.getProfileIfReadable('project01')).thenResolve(undefined);
     }
   }
 
