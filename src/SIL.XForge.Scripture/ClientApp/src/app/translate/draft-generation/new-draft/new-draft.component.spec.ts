@@ -6,8 +6,8 @@ import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { TrainingData } from 'realtime-server/lib/esm/scriptureforge/models/training-data';
 import { DraftingEngine } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
-import { BehaviorSubject, filter, firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
-import { anything, capture, deepEqual, instance, mock, reset, resetCalls, spy, verify, when } from 'ts-mockito';
+import { BehaviorSubject, filter, firstValueFrom, Observable, of, Subject } from 'rxjs';
+import { anything, capture, deepEqual, instance, mock, reset, resetCalls, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { DialogService } from 'xforge-common/dialog.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
@@ -15,6 +15,7 @@ import { createTestFeatureFlag, FeatureFlagService } from 'xforge-common/feature
 import { I18nService } from 'xforge-common/i18n.service';
 import { provideTestOnlineStatus } from 'xforge-common/test-online-status-providers';
 import { TestOnlineStatusService } from 'xforge-common/test-online-status.service';
+import { RetryingRequest } from 'xforge-common/retrying-request.service';
 import { UserService } from 'xforge-common/user.service';
 import { ParatextProject } from '../../../core/models/paratext-project';
 import { SFProjectProfileDoc } from '../../../core/models/sf-project-profile-doc';
@@ -29,7 +30,6 @@ import { DraftSourcesService } from '../draft-sources.service';
 import { DraftingEngineService } from '../drafting-engine/drafting-engine.service';
 import { TrainingDataService } from '../training-data/training-data.service';
 import { DraftProgressService } from './draft-progress.service';
-import { RELOAD_CONNECTIVITY_RETRY_DELAY_MS, RELOAD_MAX_UNREACHABLE_RETRIES } from './new-draft-logic-handler';
 import { NewDraftComponent } from './new-draft.component';
 
 const SOURCE_SHORT_NAME = 'DS1';
@@ -1108,14 +1108,15 @@ describe('NewDraftComponent', () => {
     it('waits on the loading page and retries the reload when it fails because the app went offline', fakeAsync(() => {
       const env = new TestEnvironment(testState);
       tick();
-      // The user goes offline while the reload's progress fetch is in flight, so the fetch fails (504 in production).
+      // The user goes offline while the reload's progress fetch is in flight, so the fetch fails.
       when(mockedProgressService.getChaptersWithContent('draft-source-1-id')).thenCall(() => {
         env.onlineStatusService.setIsOnline(false);
         return Promise.reject(new Error('504 Gateway Timeout'));
       });
 
+      // SUT
       void env.component.onPendingUpdatesComplete(['draft-source-1-id']);
-      tick();
+      tick(RetryingRequest.retryMs);
 
       verify(mockedErrorHandler.handleError(anything())).never();
       verify(mockedRouter.navigate(anything())).never();
@@ -1126,62 +1127,6 @@ describe('NewDraftComponent', () => {
       tick();
 
       expect(env.component.page).toEqual('preface');
-      verify(mockedErrorHandler.handleError(anything())).never();
-    }));
-
-    it('retries the reload after a delay when it fails before the app notices it is offline', fakeAsync(() => {
-      const env = new TestEnvironment(testState);
-      tick();
-      // The browser and websocket still look online, but the server is unreachable: the fetch and the ping both fail.
-      when(spy(env.onlineStatusService.httpClient).get('ping', anything())).thenReturn(throwError(() => 'error'));
-      when(mockedProgressService.getChaptersWithContent('draft-source-1-id'))
-        .thenReject(new Error('504 Gateway Timeout'))
-        .thenResolve(new VerboseScriptureRange());
-
-      void env.component.onPendingUpdatesComplete(['draft-source-1-id']);
-      tick();
-
-      verify(mockedErrorHandler.handleError(anything())).never();
-      verify(mockedRouter.navigate(anything())).never();
-      expect(env.component.page).toEqual('loading');
-
-      tick(RELOAD_CONNECTIVITY_RETRY_DELAY_MS);
-
-      expect(env.component.page).toEqual('preface');
-      verify(mockedErrorHandler.handleError(anything())).never();
-    }));
-
-    it('reports the error and goes back when the server stays unreachable while the app reports online', fakeAsync(() => {
-      const env = new TestEnvironment(testState);
-      tick();
-      when(spy(env.onlineStatusService.httpClient).get('ping', anything())).thenReturn(throwError(() => 'error'));
-      when(mockedProgressService.getChaptersWithContent('draft-source-1-id')).thenReject(new Error('502 Bad Gateway'));
-
-      void env.component.onPendingUpdatesComplete(['draft-source-1-id']);
-      tick(RELOAD_CONNECTIVITY_RETRY_DELAY_MS * RELOAD_MAX_UNREACHABLE_RETRIES - 1);
-      verify(mockedErrorHandler.handleError(anything())).never();
-
-      tick(1);
-      verify(mockedErrorHandler.handleError(anything())).once();
-      verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
-    }));
-
-    it('stops waiting to retry the reload when the component is destroyed', fakeAsync(() => {
-      const env = new TestEnvironment(testState);
-      tick();
-      when(mockedProgressService.getChaptersWithContent('draft-source-1-id')).thenCall(() => {
-        env.onlineStatusService.setIsOnline(false);
-        return Promise.reject(new Error('504 Gateway Timeout'));
-      });
-      void env.component.onPendingUpdatesComplete(['draft-source-1-id']);
-      tick();
-      resetCalls(mockedProgressService);
-
-      env.destroy();
-      env.onlineStatusService.setIsOnline(true);
-      tick();
-
-      verify(mockedProgressService.getChaptersWithContent(anything())).never();
       verify(mockedErrorHandler.handleError(anything())).never();
     }));
   });
@@ -1438,13 +1383,6 @@ function makeParatextProject(
 class TestEnvironment {
   component: NewDraftComponent;
   readonly onlineStatusService = TestBed.inject(TestOnlineStatusService);
-  private readonly destroyCallbacks: (() => void)[] = [];
-  private readonly destroyRef = {
-    onDestroy: (callback: () => void) => {
-      this.destroyCallbacks.push(callback);
-      return () => {};
-    }
-  } as unknown as DestroyRef;
 
   /** Mutable sync-state profile docs (target + sources) the sync watcher subscribes to, keyed by project id. */
   private readonly syncDocs = new Map<string, { data: { sync: { queuedCount: number } }; changes$: Subject<void> }>();
@@ -1630,14 +1568,8 @@ class TestEnvironment {
       instance(mockedSFProjectService),
       instance(mockedPermissionsService),
       new DraftingEngineService(instance(mockedActivatedProjectService), instance(mockedI18nService)),
-      this.destroyRef
+      { onDestroy: () => () => {} } as unknown as DestroyRef
     );
-  }
-
-  /** Fires the component's destroy callbacks, as Angular does when the component is torn down. */
-  destroy(): void {
-    this.destroyCallbacks.forEach(callback => callback());
-    this.destroyCallbacks.length = 0;
   }
 
   async waitForInit(): Promise<void> {
