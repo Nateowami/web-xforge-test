@@ -6,6 +6,7 @@ import {
   finalize,
   firstValueFrom,
   interval,
+  merge,
   Observable,
   ReplaySubject,
   share,
@@ -43,6 +44,14 @@ export abstract class NotificationServiceBase {
   private stopPromise: Promise<void> = Promise.resolve();
 
   /**
+   * Emits when SignalR's automatic reconnection succeeds. SignalR has no way to remove this handler from the connection,
+   * so it is added once and shared from then on.
+   */
+  private readonly reconnected$: Observable<void> = new Observable<void>(subscriber =>
+    this.connection.onreconnected(() => subscriber.next())
+  ).pipe(share({ resetOnRefCountZero: false }));
+
+  /**
    * Keeps the connection open while the app is online and there are subscribers. Emits the connection's identifier each
    * time there is a new connection, or null if it is not connected, and again whenever the app comes back online.
    * Once there are no subscribers left, the connection is stopped.
@@ -51,7 +60,7 @@ export abstract class NotificationServiceBase {
     distinctUntilChanged(),
     switchMap(isOnline =>
       isOnline
-        ? interval(CONNECTION_CHECK_INTERVAL_MS).pipe(
+        ? merge(interval(CONNECTION_CHECK_INTERVAL_MS), this.reconnected$).pipe(
             startWith(undefined),
             exhaustMap(() => this.startConnection()),
             distinctUntilChanged()

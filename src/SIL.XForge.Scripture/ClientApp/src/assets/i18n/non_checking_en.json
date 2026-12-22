@@ -525,6 +525,7 @@
     "translation_engine": "Translation method: {{ engine }}"
   },
   "editor_draft_tab": {
+    "apply_outcome_unknown": "We could not check whether the draft was added to {{ bookChapterName }}. Please check the chapter before adding the draft again.",
     "apply_to_project": "Add to project",
     "cannot_import": "You cannot import this draft because you do not have permission to edit this chapter. Permissions can be updated in Paratext.",
     "click_book_to_preview": "Click a book below to preview the draft and add it to your project.",
