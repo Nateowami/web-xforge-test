@@ -728,7 +728,7 @@ describe('TextComponent', () => {
       tick();
       env.fixture.detectChanges();
 
-      // The selection is set once, already in the form adjustSelection() would leave it in
+      // The selection is set only once because it is already valid, so adjustSelection() has nothing to correct
       const selection: QuillRange = editor.getSelection()!;
       expect(selectionChanges)
         .withContext(ref)
