@@ -89,6 +89,16 @@ interface DialogListItem {
   sfVersionOfQuestion?: QuestionDoc;
 }
 
+/** A spreadsheet row that will not be imported, listed for the user before the import continues. */
+interface InvalidRow {
+  rowNumber: number;
+  // The reference and question text are undefined when the row has too few cells
+  reference: string | undefined;
+  questionText: string | undefined;
+  /** The i18n key (in import_questions_dialog) of the reason the row is skipped, if there is one to show */
+  skipReason?: 'chapter_not_in_project';
+}
+
 type QuestionSource = 'transcelerator' | 'csv_file' | 'paratext';
 
 type DialogErrorState =
@@ -159,8 +169,7 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
 
   questionList: DialogListItem[] = [];
   filteredList: DialogListItem[] = [];
-  /** Row number, reference and question text, and optionally the i18n key of the reason the row is skipped */
-  invalidRows: string[][] = [];
+  invalidRows: InvalidRow[] = [];
   errorState?: DialogErrorState;
   transceleratorOutdated = false;
   loading = false;
@@ -286,7 +295,7 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
     return environment.issueEmail;
   }
 
-  get invalidRowsForDisplay(): string[][] {
+  get invalidRowsForDisplay(): InvalidRow[] {
     return this.invalidRows.slice(0, this.maxListItemsToDisplay);
   }
 
@@ -727,7 +736,7 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
       return;
     }
 
-    const invalidRows: string[][] = [];
+    const invalidRows: InvalidRow[] = [];
     const questions: SourceQuestion[] = [];
 
     for (const [index, row] of result.entries()) {
@@ -735,11 +744,11 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
       if (index === 0 || row.every(cell => cell === '')) {
         continue;
       }
-      const rowNumber: string = index + 1 + '';
       const reference: string | undefined = row[referenceColumn]?.trim();
       const questionText: string | undefined = row[questionColumn]?.trim();
+      const invalidRow: InvalidRow = { rowNumber: index + 1, reference: reference, questionText: questionText };
       if (row.length < 2 || reference === '' || questionText === '') {
-        invalidRows.push([rowNumber, reference, questionText]);
+        invalidRows.push(invalidRow);
         continue;
       }
       let verseRef: VerseRef;
@@ -751,16 +760,16 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
           refStartsWithBook || defaultBookId == null ? reference : defaultBookId + ' ' + reference;
         verseRef = new VerseRef(fullReference);
       } catch {
-        invalidRows.push([rowNumber, reference, questionText]);
+        invalidRows.push(invalidRow);
         continue;
       }
       // Rows for books the project does not have are skipped silently, as a file may cover more books than the project
       // has. A row for a chapter missing from a book the project has is listed with the reason it is skipped.
       if (this.data.textsByBookId[verseRef.book] != null && !this.isInProject(verseRef)) {
-        invalidRows.push([rowNumber, reference, questionText, 'chapter_not_in_project']);
+        invalidRows.push({ ...invalidRow, skipReason: 'chapter_not_in_project' });
         continue;
       }
-      questions.push({ verseRef, text: questionText });
+      questions.push({ verseRef: verseRef, text: questionText });
     }
 
     if (invalidRows.length > 0) {
