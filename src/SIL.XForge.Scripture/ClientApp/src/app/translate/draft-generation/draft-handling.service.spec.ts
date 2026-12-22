@@ -145,7 +145,7 @@ describe('DraftHandlingService', () => {
     });
 
     it('should not cache an empty book draft', async () => {
-      // An empty map is also what is returned offline or when the draft could not be retrieved
+      // An empty map can also mean that the user is offline or the draft could not be retrieved
       const textDocId = new TextDocId('project01', 1, 1);
       const timestamp = new Date('2025-03-25T01:02:03Z');
       const latestDraft = new Map<string, DeltaOperation[]>([
@@ -161,7 +161,6 @@ describe('DraftHandlingService', () => {
         mockedDraftGenerationService.getGeneratedDraftBookDeltaOperations('project01', 1, timestamp, undefined)
       ).thenReturn(of(new Map()), of(olderDraft));
 
-      // Both the latest and the timestamped draft are requested again after an empty result
       expect((await service.getBookDraft(textDocId, {})).size).toBe(0);
       expect((await service.getBookDraft(textDocId, { timestamp })).size).toBe(0);
       expect(await service.getBookDraft(textDocId, {})).toBe(latestDraft);
@@ -311,7 +310,7 @@ describe('DraftHandlingService', () => {
     it('should not count the book heading or the AI-generated remark', () => {
       const ops: DeltaOperation[] = [...bookHeadingOps, ...chapterOps(1, '')];
       expect(service.opsHaveVerseText(ops)).toBeFalse();
-      // The editor's rule counts this chapter as having a draft
+      // By contrast, opsHaveContent counts the heading and the remark
       expect(service.opsHaveContent(ops)).toBeTrue();
     });
 
