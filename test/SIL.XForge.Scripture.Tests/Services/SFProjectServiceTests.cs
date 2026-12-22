@@ -3102,7 +3102,8 @@ public class SFProjectServiceTests
         var source = new TranslateSource { ProjectRef = Project01, ParatextId = "paratext_" + Project01 };
         var otherSource = new TranslateSource { ProjectRef = SourceOnly, ParatextId = "pt_source_no_suggestions" };
 
-        // Another admin makes Project01 a source of Project02 after the source check has run
+        // The event metric is saved after the source check, so use that call to simulate another admin making Project01 a
+        // source of Project02 during the deletion
         env.EventMetricService.SaveEventMetricAsync(
                 Project01,
                 User01,
