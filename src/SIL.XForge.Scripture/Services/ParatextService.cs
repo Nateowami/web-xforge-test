@@ -2480,8 +2480,9 @@ public class ParatextService : DisposableBase, IParatextService
             .. revisionCollection.Where(revision => ChangesBook(revisionCollection, revision, bookNum)),
         ];
 
-        // A sync creates a chapter with the text of the latest Paratext commit to the book. If no later op shares the
-        // creation's milestone, that milestone duplicates the commit, which is returned below.
+        // A sync creates a chapter from a Paratext commit, so a milestone that is only the create op usually duplicates
+        // the latest commit listed below. Compare the text to be sure: commit timestamps come from the clock of the
+        // computer that committed, so the commit the chapter came from can be dated after the creation and not listed.
         bool creationShownByParatextCommit = false;
         HgRevision? latestListedRevision = listedRevisions.MaxBy(r => r.CommitTimeStamp);
         if (milestoneOps == 1 && IsCreationBySync(ops[0]) && latestListedRevision is not null)
@@ -2536,7 +2537,7 @@ public class ParatextService : DisposableBase, IParatextService
     private static bool IsCreationBySync(Op op) => op.Version == 0 && op.Metadata.Source == OpSource.Paratext;
 
     /// <summary>
-    /// Whether a commit changes a book. Commits that do not are not listed in a chapter's history.
+    /// Whether a commit changes a book.
     /// </summary>
     private static bool ChangesBook(HgRevisionCollection revisions, HgRevision revision, int bookNum)
     {
@@ -2547,13 +2548,8 @@ public class ParatextService : DisposableBase, IParatextService
     }
 
     /// <summary>
-    /// Whether a chapter has the given text in a Paratext commit.
+    /// Whether a chapter has the given text in a Paratext commit. Returns <c>false</c> if the commit cannot be read.
     /// </summary>
-    /// <remarks>
-    /// The commit before a chapter's creation by sync can have different text. Commit timestamps come from the clock of
-    /// the computer that committed, so if the Paratext user's clock was ahead, the commit that the chapter was created
-    /// from is dated after the creation.
-    /// </remarks>
     private bool IsChapterTextAtRevision(ScrText scrText, HgRevision revision, string book, int chapter, TextData? text)
     {
         try
