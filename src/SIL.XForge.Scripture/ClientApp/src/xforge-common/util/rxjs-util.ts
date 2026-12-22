@@ -41,8 +41,8 @@ export function quietTakeUntilDestroyed<T>(
 }
 
 /**
- * Creates an observable that emits whenever the size of the element changes, including changes that come from layout
- * around the element (such as a neighbouring pane being shown or hidden) rather than from the window being resized.
+ * Creates an observable that emits shortly after subscription, and then whenever the size of the element changes,
+ * whatever the cause (such as the window being resized, or a neighbouring pane being shown or hidden).
  *
  * Zone.js does not patch ResizeObserver, so emissions are made inside the given Angular zone. This lets them trigger
  * change detection, as `fromEvent` emissions do.
