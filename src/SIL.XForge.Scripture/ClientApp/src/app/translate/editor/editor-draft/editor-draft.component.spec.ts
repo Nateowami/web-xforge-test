@@ -3,6 +3,7 @@ import { MatIcon } from '@angular/material/icon';
 import { MatProgressBar } from '@angular/material/progress-bar';
 import { MatSelect, MatSelectChange } from '@angular/material/select';
 import { MatTooltip } from '@angular/material/tooltip';
+import { By } from '@angular/platform-browser';
 import { Canon } from '@sillsdev/scripture';
 import { QuillService } from 'ngx-quill';
 import { TranslocoMarkupModule } from 'ngx-transloco-markup';
@@ -10,7 +11,8 @@ import { Delta } from 'quill';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { ParagraphBreakFormat, QuoteFormat } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
-import { BehaviorSubject, firstValueFrom, NEVER, of, Subject, takeWhile } from 'rxjs';
+import { DeltaOperation } from 'rich-text';
+import { BehaviorSubject, firstValueFrom, of, Subject, takeWhile } from 'rxjs';
 import { anything, deepEqual, mock, resetCalls, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { AuthService } from 'xforge-common/auth.service';
@@ -43,7 +45,7 @@ import {
 } from '../../draft-generation/draft-import-wizard/draft-import-wizard.component';
 import { DraftNotificationService } from '../../draft-generation/draft-notification.service';
 import { HistoryRevisionFormatPipe } from '../editor-history/history-chooser/history-revision-format.pipe';
-import { EditorDraftComponent } from './editor-draft.component';
+import { APPLY_STATUS_CHECK_INTERVAL_MS, EditorDraftComponent } from './editor-draft.component';
 
 const mockActivatedProjectService = mock(ActivatedProjectService);
 const mockAuthService = mock(AuthService);
@@ -120,24 +122,25 @@ describe('EditorDraftComponent', () => {
     when(mockSFProjectService.hasDraft(anything(), anything(), anything(), anything())).thenReturn(true);
     buildNotification$ = new Subject<unknown>();
     when(mockProjectNotificationService.buildProgress$('targetProjectId')).thenReturn(buildNotification$);
-    when(mockDraftNotificationService.draftApplyProgress$('targetProjectId')).thenReturn(NEVER);
+    const draftApplyProgress$ = new Subject<DraftApplyState>();
+    when(mockDraftNotificationService.draftApplyProgress$('targetProjectId')).thenReturn(draftApplyProgress$);
 
     fixture = TestBed.createComponent(EditorDraftComponent);
     component = fixture.componentInstance;
 
     when(
       mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
-    ).thenCall(projectId => {
+    ).thenCall(() => {
       // Simulate the SignalR service emitting that the draft is being applied then successful
       tick();
-      component.updateDraftApplyState(projectId, {
+      draftApplyProgress$.next({
         bookNum: 0,
         chapterNum: 0,
         totalChapters: 0,
         status: DraftApplyStatus.InProgress
       });
       tick();
-      component.updateDraftApplyState(projectId, {
+      draftApplyProgress$.next({
         bookNum: 0,
         chapterNum: 0,
         totalChapters: 0,
@@ -743,6 +746,67 @@ describe('EditorDraftComponent', () => {
       flush();
     }));
 
+    it('should prevent navigation and changing the draft when the draft reloads while applying', fakeAsync(() => {
+      const env = new ApplyDraftTestEnvironment();
+      void component.applyDraft();
+      env.startListening();
+      fixture.detectChanges();
+      expect(env.revisionSelect.disabled).toBe(true);
+      const reloads: (() => void)[] = [
+        () => env.targetOps$.next(targetDelta.ops!),
+        () => env.projectChanges$.next({ data: createTestProjectProfile() } as SFProjectProfileDoc),
+        () => component.onSelectionChanged({ value: draftHistory[1] } as MatSelectChange),
+        () => buildProgress$.next({ state: BuildStates.Completed } as BuildDto)
+      ];
+
+      for (const reload of reloads) {
+        // SUT
+        reload();
+        tick(EDITOR_READY_TIMEOUT);
+        fixture.detectChanges();
+
+        expect(component.draftCheckState).toEqual('draft-present');
+        expect(env.applyInProgress).toBe(true);
+        expect(env.applyButton.disabled).toBe(true);
+        expect(env.revisionSelect.disabled).toBe(true);
+        expect(env.progressBar).not.toBeNull();
+      }
+
+      env.progress$.next(env.successful);
+      tick();
+      fixture.detectChanges();
+      expect(env.applyInProgress).toBe(false);
+      expect(env.applyButton.disabled).toBe(false);
+      expect(env.revisionSelect.disabled).toBe(false);
+      expect(env.progressBar).toBeNull();
+      expect(component.userAppliedDraft).toBe(true);
+      flush();
+    }));
+
+    it('should ask the server whether the draft has been applied if the final notification is missed', fakeAsync(() => {
+      const env = new ApplyDraftTestEnvironment();
+      when(mockSFProjectService.onlineGetApplyPreTranslationStatus('job01'))
+        .thenResolve({ finished: false, applied: [], failures: [] })
+        .thenReject(new CommandError(CommandErrorCode.Other, '504 Gateway Timeout'))
+        .thenResolve({ finished: true, state: env.successful, applied: ['GEN 1'], failures: [] });
+      void component.applyDraft();
+      env.startListening();
+
+      // SUT 1: the job is running, and then its status cannot be retrieved
+      tick(APPLY_STATUS_CHECK_INTERVAL_MS * 2);
+      expect(env.applyInProgress).toBe(true);
+
+      // SUT 2: the job has finished
+      tick(APPLY_STATUS_CHECK_INTERVAL_MS);
+      expect(env.applyInProgress).toBe(false);
+      expect(component.userAppliedDraft).toBe(true);
+
+      // The server is not asked again
+      tick(APPLY_STATUS_CHECK_INTERVAL_MS);
+      verify(mockSFProjectService.onlineGetApplyPreTranslationStatus('job01')).times(3);
+      flush();
+    }));
+
     it('should not show progress if the draft finishes applying before the request returns', fakeAsync(() => {
       const env = new ApplyDraftTestEnvironment();
       let resolveRequest: (jobId: string) => void = () => {};
@@ -757,17 +821,21 @@ describe('EditorDraftComponent', () => {
       resolveRequest('job01');
       tick();
 
-      expect(component.draftCheckState).toEqual('draft-present');
+      expect(component.isApplyingDraft).toBe(false);
       expect(component.userAppliedDraft).toBe(true);
       flush();
     }));
 
     it('should allow navigation and applying again if the connection for notifications fails', fakeAsync(() => {
       const env = new ApplyDraftTestEnvironment();
-      when(mockDraftNotificationService.whenListening('targetProjectId')).thenReject(new Error('Negotiation failed'));
+      const error = new Error('Negotiation failed');
+      when(mockDraftNotificationService.whenListening('targetProjectId')).thenReject(error);
 
       // SUT
       void component.applyDraft();
+      // Both wait for the same connection, and this subscription was made first, so it is told of the failure first.
+      // An error that it does not handle would be thrown by tick()
+      env.progress$.error(error);
       tick();
       fixture.detectChanges();
 
@@ -813,10 +881,15 @@ describe('EditorDraftComponent', () => {
         )
       ).once();
       env.progress$.next(env.inProgress);
+      tick();
       expect(component.draftCheckState).toEqual('draft-empty');
+      // Another draft cannot be applied until this one has finished, as notifications do not say which one they are for
+      expect(env.applyInProgress).toBe(true);
       env.progress$.next(env.successful);
+      tick();
       expect(component.draftCheckState).toEqual('draft-empty');
       expect(component.userAppliedDraft).toBe(false);
+      expect(env.applyInProgress).toBe(false);
       flush();
     }));
 
@@ -916,6 +989,8 @@ describe('EditorDraftComponent', () => {
     /** Applies the draft of a chapter, with control over the timing. The next chapter has no draft. */
     class ApplyDraftTestEnvironment {
       readonly progress$ = new Subject<DraftApplyState>();
+      readonly targetOps$ = new BehaviorSubject<DeltaOperation[]>([]);
+      readonly projectChanges$ = new BehaviorSubject({ data: createTestProjectProfile() } as SFProjectProfileDoc);
       readonly inProgress: DraftApplyState = {
         bookNum: 1,
         chapterNum: 0,
@@ -933,8 +1008,7 @@ describe('EditorDraftComponent', () => {
 
       constructor() {
         component.applyInProgress.subscribe(applyInProgress => (this.applyInProgress = applyInProgress));
-        const projectDoc = { data: createTestProjectProfile() } as SFProjectProfileDoc;
-        when(mockActivatedProjectService.changes$).thenReturn(of(projectDoc));
+        when(mockActivatedProjectService.changes$).thenReturn(this.projectChanges$);
         when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), 1)).thenReturn(
           of(draftHistory)
         );
@@ -960,7 +1034,7 @@ describe('EditorDraftComponent', () => {
         when(
           mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
         ).thenResolve('job01');
-        spyOn<any>(component, 'getTargetOps').and.returnValue(of([]));
+        spyOn<any>(component, 'getTargetOps').and.returnValue(this.targetOps$);
         resetCalls(mockSFProjectService);
         resetCalls(mockNoticeService);
 
@@ -971,6 +1045,14 @@ describe('EditorDraftComponent', () => {
 
       get applyButton(): HTMLButtonElement {
         return fixture.nativeElement.querySelector('.apply-draft-button-container button[color="primary"]');
+      }
+
+      get revisionSelect(): MatSelect {
+        return fixture.debugElement.query(By.directive(MatSelect)).componentInstance;
+      }
+
+      get progressBar(): HTMLElement | null {
+        return fixture.nativeElement.querySelector('mat-progress-bar');
       }
 
       startListening(): void {

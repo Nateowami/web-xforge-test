@@ -1,6 +1,6 @@
 <ng-container *transloco="let t; read: 'editor_draft_tab'">
   @if (onlineStatusService.onlineStatus$ | async) {
-    @if (draftCheckState === "draft-unknown" || draftCheckState === "draft-applying") {
+    @if (draftCheckState === "draft-unknown" || isApplyingDraft) {
       <mat-progress-bar mode="indeterminate" color="accent"></mat-progress-bar>
     }
 
@@ -12,7 +12,7 @@
             (selectionChange)="onSelectionChanged($event)"
             panelWidth="''"
             panelClass="draft-select-panel"
-            [disabled]="isSelectDisabled$ | async"
+            [disabled]="(isSelectDisabled$ | async) || isApplyingDraft"
             hideSingleSelectionIndicator
           >
             <mat-select-trigger>
@@ -43,12 +43,7 @@
             </span>
           }
           @if (canApplyDraft) {
-            <button
-              mat-flat-button
-              color="primary"
-              (click)="applyDraft()"
-              [disabled]="draftCheckState === 'draft-applying'"
-            >
+            <button mat-flat-button color="primary" (click)="applyDraft()" [disabled]="isApplyingDraft">
               <mat-icon>auto_awesome</mat-icon>
               @if (isDraftApplied) {
                 {{ t("reapply_to_project") }}
