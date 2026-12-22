@@ -1821,30 +1821,6 @@ public class ParatextSyncRunner : IParatextSyncRunner
     }
 
     /// <summary>
-    /// Corrects the stored checking note tag ID, if it is not the ID of the checking note tag after send/receive.
-    /// </summary>
-    /// <remarks>
-    /// <see cref="RestoreCheckingNoteTagAsync"/> has already handled a tag that was lost when this sync added it. If the
-    /// project still has no checking note tag, the ID is unset. <see cref="UpdateCheckingNoteTag"/> creates the tag again on
-    /// the next sync with answers to export.
-    /// </remarks>
-    private void CorrectCheckingNoteTagId(Json0OpBuilder<SFProject> op)
-    {
-        int? storedNoteTagId = _projectDoc.Data.CheckingConfig.NoteTagId;
-        if (storedNoteTagId == null)
-            return;
-        int? noteTagId = _paratextService.FindCommentTagId(_userSecret, _projectDoc.Data.ParatextId, CheckingNoteTag);
-        if (noteTagId == storedNoteTagId)
-            return;
-
-        Log($"Checking note tag ID changed from {storedNoteTagId} to {noteTagId?.ToString() ?? "unset"}.");
-        if (noteTagId == null)
-            op.Unset(p => p.CheckingConfig.NoteTagId);
-        else
-            op.Set(p => p.CheckingConfig.NoteTagId, noteTagId);
-    }
-
-    /// <summary>
     /// Archives all real-time question docs in the database for a book.
     /// </summary>
     /// <remarks>
@@ -2033,7 +2009,6 @@ public class ParatextSyncRunner : IParatextSyncRunner
                 op.Set(pd => pd.DefaultFontSize, settings.DefaultFontSize);
                 if (settings.NoteTags != null)
                     op.Set(pd => pd.NoteTags, settings.NoteTags, _noteTagListEqualityComparer);
-                CorrectCheckingNoteTagId(op);
                 if (settings.LanguageRegion != null)
                     op.Set(pd => pd.WritingSystem.Region, settings.LanguageRegion);
                 if (settings.LanguageScript != null)
