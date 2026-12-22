@@ -2,8 +2,9 @@ import { DestroyRef, Injectable } from '@angular/core';
 import { Breadcrumb, Event } from '@bugsnag/js';
 import safeJsonStringify from '@bugsnag/safe-json-stringify';
 import { pick } from 'lodash-es';
-import { distinctUntilChanged, filter } from 'rxjs/operators';
-import { BugsnagService } from './bugsnag.service';
+import { firstValueFrom, from, of } from 'rxjs';
+import { distinctUntilChanged, filter, timeout } from 'rxjs/operators';
+import { BugsnagService, DeliveryOutcome } from './bugsnag.service';
 import { ErrorReportingService, EventMetadata, UndeliveredReport } from './error-reporting.service';
 import { OfflineData, OfflineStore } from './offline-store';
 import { OnlineStatusService } from './online-status.service';
@@ -39,6 +40,8 @@ export interface PendingErrorReport extends OfflineData, EventProperties {
 const MAX_PENDING_REPORTS = 5;
 /** Drop a report after Bugsnag's server rejects it this many times, as it will probably never accept it. */
 const MAX_REJECTIONS = 3;
+/** How long to wait for a stored report to be sent, so that a stalled request does not hold the send lock forever. */
+export const SEND_TIMEOUT_MS = 60_000;
 /** Web Lock names. The stored reports are shared by every tab of the app. */
 const SEND_LOCK = 'sf_pending_error_reports_send';
 const WRITE_LOCK = 'sf_pending_error_reports_write';
@@ -143,13 +146,17 @@ export class PendingErrorReportsService {
   /** Sends a stored report, and returns whether it is worth trying to send more. */
   private async send(report: PendingErrorReport): Promise<boolean> {
     const error = report.errors[0];
-    const { outcome } = await this.bugsnagService.notify(
-      { name: error?.errorClass ?? 'Error', message: error?.errorMessage ?? '' },
-      event => restoreEvent(event, report)
+    const delivery: Promise<DeliveryOutcome> = this.bugsnagService
+      .notify({ name: error?.errorClass ?? 'Error', message: error?.errorMessage ?? '' }, event =>
+        restoreEvent(event, report)
+      )
+      .then(result => result.outcome);
+    const outcome: DeliveryOutcome | 'timedOut' = await firstValueFrom(
+      from(delivery).pipe(timeout({ first: SEND_TIMEOUT_MS, with: () => of('timedOut' as const) }))
     );
-    // Still offline (the app can think it is online before it finds out otherwise), or Bugsnag will cancel the rest too.
-    // Either way, keep them all as they are for the next time the app comes online.
-    if (outcome === 'unreachable' || outcome === 'cancelled') return false;
+    // Still offline (the app can think it is online before it finds out otherwise), the connection is too poor, or
+    // Bugsnag will cancel the rest too. In each case, keep them all as they are for the next time the app comes online.
+    if (outcome === 'unreachable' || outcome === 'timedOut' || outcome === 'cancelled') return false;
 
     const rejections: number = outcome === 'rejected' ? report.rejections + 1 : report.rejections;
     if (outcome === 'delivered' || rejections >= MAX_REJECTIONS) {
