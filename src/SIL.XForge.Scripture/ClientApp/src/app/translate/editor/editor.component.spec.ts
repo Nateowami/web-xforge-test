@@ -3182,7 +3182,7 @@ describe('EditorComponent', () => {
 
       env.getNoteThreadIconElement(segmentRef, threadId)!.click();
       env.wait();
-      // Deleting notes that are not the last one in the thread leaves the dialog open, so the user closes it
+      // The dialog stays open while any notes remain in the thread, so the user closes it, which returns no result
       const noteThreadDoc: NoteThreadDoc = env.getNoteThreadDoc('project01', threadId);
       noteThreadDoc.submitJson0Op(op => op.set(n => n.notes[2].deleted, true));
       noteThreadDoc.submitJson0Op(op => op.set(n => n.notes[1].deleted, true));
