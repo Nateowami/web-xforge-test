@@ -1,7 +1,7 @@
-import { PENDING_ERROR_REPORTS } from 'xforge-common/error-reporting.service';
 import { FileType } from 'xforge-common/models/file-offline-data';
 import { UserDoc } from 'xforge-common/models/user-doc';
 import { UserProfileDoc } from 'xforge-common/models/user-profile-doc';
+import { PENDING_ERROR_REPORTS } from 'xforge-common/pending-error-reports.service';
 import { TypeRegistry } from 'xforge-common/type-registry';
 import { BiblicalTermDoc } from './biblical-term-doc';
 import { EDITED_SEGMENTS } from './edited-segment-data';
