@@ -5872,6 +5872,8 @@ public class ParatextServiceTests
                 Version = 1,
             }
         );
+        // The commit has the text of the creation, so only the later op stops the milestone from being dropped
+        env.SetParatextChapterText(1, Delta.New().Insert("In the beginning"));
         env.ProjectHgRunner.SetStandardOutput(env.RuthBookUsfm, true);
 
         // SUT
@@ -5993,7 +5995,8 @@ public class ParatextServiceTests
         var env = new TestEnvironment();
         SFProject project = env.SetupProjectWithCommitAfterCreation(out UserSecret userSecret, out DateTime created);
         env.AddCreatedBySyncTextDataOp(project.Id, "RUT", 1, created);
-        env.MockDeltaUsxMapper.ToChapterDeltas(Arg.Any<XDocument>()).Returns([]);
+        // DeltaUsxMapper returns a delta with no ops when the USFM has no chapter
+        env.SetParatextChapterText(1, Delta.New());
 
         // SUT
         List<DocumentRevision> revisions = await env.GetRevisionHistoryAsync(userSecret, project.Id, "RUT", 1);
