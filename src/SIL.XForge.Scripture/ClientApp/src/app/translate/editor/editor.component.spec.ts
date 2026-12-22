@@ -3193,10 +3193,9 @@ describe('EditorComponent', () => {
 
       env.clickSegmentRef('verse_1_1');
       env.wait();
-      // Undo can leave the commenter selection format on verses that are no longer selected. Reading the format back
-      // made clicking verse 2 deselect it and hide the FAB. Verse 3 also gets a stale format so that a self-heal that
-      // only checks whether any verse looks selected cannot hide the bug. The selected-verse self-heal does restore
-      // the verse 2 highlight, so the FAB assertion is the one that catches a toggle based on the read-back format.
+      // Undo can leave the commenter selection format on verses that are not selected. onTargetUpdated can restore the
+      // highlight on verse 2 even if the click wrongly deselects it, so the FAB assertion is needed to catch that. The
+      // stale format on verse 3 ensures that clicking works even when another verse also looks selected.
       for (const segmentRef of ['verse_1_2', 'verse_1_3']) {
         const range: Range = env.component.target!.getSegmentRange(segmentRef)!;
         env.component.target!.editor!.formatText(range.index - 1, 1, { 'commenter-selection': true }, 'api');
