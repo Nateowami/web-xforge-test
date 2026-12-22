@@ -316,7 +316,7 @@ describe('LynxInsightEditorObjectsComponent', () => {
     }));
 
     it('should clear the display state on destroy', fakeAsync(() => {
-      // Otherwise an editor opened later on the same chapter would show the insight that was active in this one
+      // An editor opened later on the same chapter would show an insight left active by this one
       const env = new TestEnvironment();
       tick();
       resetCalls(mockInsightStateService);
