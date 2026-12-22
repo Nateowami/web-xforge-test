@@ -26,7 +26,8 @@ export abstract class RouterGuard {
       switchMap(() => this.allowTransition(projectId)),
       catchError(error => {
         if (!isReadPermissionDenied(error)) return throwError(() => error);
-        // The user is not a member of the project, so the realtime server refused to send it
+        // The user is not a member of the project, so the realtime server refused to send it.
+        // This is not handled in allowTransition, because the navigation menu also calls that and must not redirect.
         void this.router.navigateByUrl('/projects', { replaceUrl: true });
         void this.dialogService.message('app.not_a_project_member');
         return of(false);
@@ -50,7 +51,7 @@ export abstract class RouterGuard {
 
 function isReadPermissionDenied(error: unknown): boolean {
   // The realtime server denies reads through sharedb-access, which words the error this way (see its lib/index.js).
-  // If that wording changes, this check silently stops matching and non-members get a blank page again.
+  // If that wording changes, this check silently stops matching, and non-members get an error and a blank page.
   return error instanceof Error && error.message.startsWith('403: Permission denied (read)');
 }
 
