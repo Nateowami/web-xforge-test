@@ -62,7 +62,7 @@ function isJsonRpcSuccess(value: unknown): value is JsonRpcSuccess<unknown> {
 
 /**
  * Whether a request failed because the server could not be reached: the browser got no response (status 0), or the
- * service worker answered for an offline server (504). Accepts an HttpErrorResponse or a CommandError wrapping one.
+ * service worker got none and answered with 504 itself. Accepts an HttpErrorResponse or a CommandError wrapping one.
  */
 export function isNetworkError(error: unknown): boolean {
   const status: number | undefined =
