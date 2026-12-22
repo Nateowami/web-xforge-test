@@ -37,8 +37,8 @@ export abstract class RouterGuard implements AccessGuard {
   }
 
   /**
-   * Where to send a logged in user the guard turns away. This is returned to the router rather than navigated to in
-   * check(), because the app also asks the guards whether a user can stay on a page, and asking must not navigate.
+   * What canActivate returns for a logged in user who is denied: false to cancel the navigation, or a redirect. Do not
+   * navigate in check() instead, as the app also uses it to ask whether a user can stay on the page they are viewing.
    */
   protected whenDenied(_projectId: string): GuardResult {
     return false;
