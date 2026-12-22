@@ -121,7 +121,6 @@ describe('EditorDraftComponent', () => {
     buildNotification$ = new Subject<unknown>();
     when(mockProjectNotificationService.buildProgress$('targetProjectId')).thenReturn(buildNotification$);
     when(mockDraftNotificationService.draftApplyProgress$('targetProjectId')).thenReturn(NEVER);
-    when(mockDraftNotificationService.reconnected$('targetProjectId')).thenReturn(NEVER);
 
     fixture = TestBed.createComponent(EditorDraftComponent);
     component = fixture.componentInstance;
@@ -720,95 +719,27 @@ describe('EditorDraftComponent', () => {
       flush();
     }));
 
-    it('should not show the applied draft on another chapter if the user navigates before applying starts', fakeAsync(() => {
+    it('should prevent navigation from when the user applies the draft until it has finished applying', fakeAsync(() => {
       const env = new ApplyDraftTestEnvironment();
-      env.applyDraftThenNavigateBeforeListening();
+      expect(env.applyButton.disabled).toBe(false);
 
       // SUT
-      env.startListening();
+      void component.applyDraft();
+      tick();
+      fixture.detectChanges();
 
-      expect(component.draftCheckState).toEqual('draft-empty');
+      expect(env.applyInProgress).toBe(true);
+      expect(env.applyButton.disabled).toBe(true);
+      env.startListening();
       env.progress$.next(env.inProgress);
-      expect(component.draftCheckState).toEqual('draft-empty');
+      tick();
+      expect(env.applyInProgress).toBe(true);
       env.progress$.next(env.successful);
-      expect(component.draftCheckState).toEqual('draft-empty');
-      expect(component.userAppliedDraft).toBe(false);
-      flush();
-    }));
-
-    it('should apply the selected draft of the original chapter if the user navigates before applying starts', fakeAsync(() => {
-      const env = new ApplyDraftTestEnvironment();
-      env.applyDraftThenNavigateBeforeListening();
-      expect(component.selectedRevision).toEqual(draftHistory[1]);
-
-      // SUT
-      env.startListening();
-
-      verify(
-        mockSFProjectService.onlineApplyPreTranslationToProject(
-          'targetProjectId',
-          'GEN 1',
-          'targetProjectId',
-          deepEqual(new Date(draftHistory[0].timestamp))
-        )
-      ).once();
-      verify(mockNoticeService.showError(anything())).never();
-      flush();
-    }));
-
-    it('should show progress again if the user returns to the chapter while the draft is applying', fakeAsync(() => {
-      const env = new ApplyDraftTestEnvironment();
-      env.applyDraftThenNavigateBeforeListening();
-      env.startListening();
-      env.goToChapter(1);
-      expect(component.draftCheckState).toEqual('draft-present');
-
-      // SUT
-      env.progress$.next(env.inProgress);
-      expect(component.draftCheckState).toEqual('draft-applying');
-      env.progress$.next(env.successful);
-
-      expect(component.draftCheckState).toEqual('draft-present');
+      tick();
+      fixture.detectChanges();
+      expect(env.applyInProgress).toBe(false);
+      expect(env.applyButton.disabled).toBe(false);
       expect(component.userAppliedDraft).toBe(true);
-      flush();
-    }));
-
-    it('should not allow applying another chapter until the draft has finished applying', fakeAsync(() => {
-      const env = new ApplyDraftTestEnvironment({ nextChapterHasDraft: true });
-      expect(env.applyButton.disabled).toBe(false);
-      void component.applyDraft();
-      env.goToChapter(2);
-      expect(env.applyButton.disabled).toBe(true);
-      env.startListening();
-      env.progress$.next(env.inProgress);
-      fixture.detectChanges();
-      expect(component.draftCheckState).toEqual('draft-present');
-      expect(env.applyButton.disabled).toBe(true);
-
-      // SUT
-      env.progress$.next(env.successful);
-      fixture.detectChanges();
-
-      expect(env.applyButton.disabled).toBe(false);
-      expect(component.userAppliedDraft).toBe(false);
-      flush();
-    }));
-
-    it('should allow applying again if the request fails after the user navigates', fakeAsync(() => {
-      const env = new ApplyDraftTestEnvironment({ nextChapterHasDraft: true });
-      when(
-        mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
-      ).thenReject(new CommandError(CommandErrorCode.Forbidden, 'No Permission'));
-      void component.applyDraft();
-      env.goToChapter(2);
-      expect(env.applyButton.disabled).toBe(true);
-
-      // SUT
-      env.startListening();
-      fixture.detectChanges();
-
-      expect(env.applyButton.disabled).toBe(false);
-      verify(mockNoticeService.showError(anything())).once();
       flush();
     }));
 
@@ -831,33 +762,77 @@ describe('EditorDraftComponent', () => {
       flush();
     }));
 
-    it('should check whether the draft has finished applying when the connection is restored', fakeAsync(() => {
+    it('should allow navigation and applying again if the connection for notifications fails', fakeAsync(() => {
       const env = new ApplyDraftTestEnvironment();
-      void component.applyDraft();
-      env.startListening();
-      expect(component.draftCheckState).toEqual('draft-applying');
-      when(mockSFProjectService.onlineGetApplyPreTranslationStatus('job01')).thenResolve({
-        finished: false,
-        applied: [],
-        failures: []
-      });
-      env.reconnected$.next();
-      tick();
-      expect(component.isProjectApplyingDraft).toBe(true);
-      when(mockSFProjectService.onlineGetApplyPreTranslationStatus('job01')).thenResolve({
-        finished: true,
-        state: env.successful,
-        applied: ['GEN 1'],
-        failures: []
-      });
+      when(mockDraftNotificationService.whenListening('targetProjectId')).thenReject(new Error('Negotiation failed'));
 
       // SUT
-      env.reconnected$.next();
+      void component.applyDraft();
+      tick();
+      fixture.detectChanges();
+
+      expect(env.applyInProgress).toBe(false);
+      expect(env.applyButton.disabled).toBe(false);
+      verify(mockNoticeService.showError(anything())).once();
+      verify(
+        mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
+      ).never();
+      flush();
+    }));
+
+    it('should allow navigation if the draft tab is closed while applying', fakeAsync(() => {
+      const env = new ApplyDraftTestEnvironment();
+      void component.applyDraft();
+      tick();
+      expect(env.applyInProgress).toBe(true);
+
+      // SUT
+      fixture.destroy();
       tick();
 
-      expect(component.isProjectApplyingDraft).toBe(false);
-      expect(component.draftCheckState).toEqual('draft-present');
-      expect(component.userAppliedDraft).toBe(true);
+      expect(env.applyInProgress).toBe(false);
+      flush();
+    }));
+
+    it('should keep applying the original draft if the browser navigates to another chapter', fakeAsync(() => {
+      const env = new ApplyDraftTestEnvironment();
+      void component.applyDraft();
+      env.goToChapter(2);
+      expect(component.draftCheckState).toEqual('draft-empty');
+      expect(component.selectedRevision).toEqual(draftHistory[1]);
+
+      // SUT
+      env.startListening();
+
+      verify(
+        mockSFProjectService.onlineApplyPreTranslationToProject(
+          'targetProjectId',
+          'GEN 1',
+          'targetProjectId',
+          deepEqual(new Date(draftHistory[0].timestamp))
+        )
+      ).once();
+      env.progress$.next(env.inProgress);
+      expect(component.draftCheckState).toEqual('draft-empty');
+      env.progress$.next(env.successful);
+      expect(component.draftCheckState).toEqual('draft-empty');
+      expect(component.userAppliedDraft).toBe(false);
+      flush();
+    }));
+
+    it('should not change the state of another chapter if the request fails', fakeAsync(() => {
+      const env = new ApplyDraftTestEnvironment();
+      when(
+        mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
+      ).thenReject(new CommandError(CommandErrorCode.Forbidden, 'No Permission'));
+      void component.applyDraft();
+      env.goToChapter(2);
+
+      // SUT
+      env.startListening();
+
+      expect(component.draftCheckState).toEqual('draft-empty');
+      verify(mockNoticeService.showError(anything())).once();
       flush();
     }));
 
@@ -938,10 +913,9 @@ describe('EditorDraftComponent', () => {
       flush();
     }));
 
-    /** Applies the draft of a chapter, with control over the timing. By default, the next chapter has no draft. */
+    /** Applies the draft of a chapter, with control over the timing. The next chapter has no draft. */
     class ApplyDraftTestEnvironment {
       readonly progress$ = new Subject<DraftApplyState>();
-      readonly reconnected$ = new Subject<void>();
       readonly inProgress: DraftApplyState = {
         bookNum: 1,
         chapterNum: 0,
@@ -954,9 +928,11 @@ describe('EditorDraftComponent', () => {
         totalChapters: 0,
         status: DraftApplyStatus.Successful
       };
+      applyInProgress = false;
       private resolveListening: () => void = () => {};
 
-      constructor({ nextChapterHasDraft = false }: { nextChapterHasDraft?: boolean } = {}) {
+      constructor() {
+        component.applyInProgress.subscribe(applyInProgress => (this.applyInProgress = applyInProgress));
         const projectDoc = { data: createTestProjectProfile() } as SFProjectProfileDoc;
         when(mockActivatedProjectService.changes$).thenReturn(of(projectDoc));
         when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), 1)).thenReturn(
@@ -969,7 +945,7 @@ describe('EditorDraftComponent', () => {
         when(mockDraftHandlingService.getBookDraft(anything(), anything())).thenResolve(
           new Map<string, any[]>([
             ['1', draftDelta.ops],
-            ['2', nextChapterHasDraft ? draftDelta.ops : []]
+            ['2', []]
           ])
         );
         when(mockDraftHandlingService.opsHaveContent(anything())).thenCall((ops: unknown[]) => ops.length > 0);
@@ -978,7 +954,6 @@ describe('EditorDraftComponent', () => {
         when(mockDraftNotificationService.draftApplyProgress$('targetProjectId')).thenReturn(
           this.progress$.pipe(takeWhile(state => state !== this.successful, true))
         );
-        when(mockDraftNotificationService.reconnected$('targetProjectId')).thenReturn(this.reconnected$);
         when(mockDraftNotificationService.whenListening('targetProjectId')).thenReturn(
           new Promise<void>(resolve => (this.resolveListening = resolve))
         );
@@ -996,13 +971,6 @@ describe('EditorDraftComponent', () => {
 
       get applyButton(): HTMLButtonElement {
         return fixture.nativeElement.querySelector('.apply-draft-button-container button[color="primary"]');
-      }
-
-      applyDraftThenNavigateBeforeListening(): void {
-        void component.applyDraft();
-        tick();
-        this.goToChapter(2);
-        expect(component.draftCheckState).toEqual('draft-empty');
       }
 
       startListening(): void {
