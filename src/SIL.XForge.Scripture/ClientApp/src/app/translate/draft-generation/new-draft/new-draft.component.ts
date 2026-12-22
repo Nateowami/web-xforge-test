@@ -224,19 +224,31 @@ export class NewDraftComponent {
    * Unanticipated failures go to the app-wide error handler and navigate back so the user isn't stranded.
    */
   private async handleAbort(): Promise<void> {
-    // Loading needs the server, so failing offline is expected. Right after a page load isOnline can still be true while
-    // the server is unreachable (the websocket hasn't failed yet), so also ping the server.
-    const online =
-      this.abortMode !== 'init_failure' ||
-      (this.onlineStatusService.isOnline && (await this.onlineStatusService.checkOnline(USER_FACING_PING_TIMEOUT_MS)));
-    // The user may have left the wizard while the ping was in flight; don't navigate them away from where they went.
-    if (this.destroyRef.destroyed) return;
-    if (!online) this.logicHandler.abort('offline');
     if (this.abortMode === 'init_failure') {
-      this.errorHandler.handleError(this.logicHandler.initError);
+      await this.handleLoadFailure(this.logicHandler.initError);
+      return;
+    }
+    this.page = 'abort';
+  }
+
+  /**
+   * Handles a failure to load (or reload) project and progress data. Loading needs the server, so failing offline is
+   * expected and shows the offline abort screen. Any other failure is reported and the user is sent back.
+   */
+  private async handleLoadFailure(error: unknown): Promise<void> {
+    // isOnline can still be true for a while after the connection drops (or right after a page load, before the
+    // websocket has failed), so also ping the server.
+    const online: boolean =
+      this.onlineStatusService.isOnline && (await this.onlineStatusService.checkOnline(USER_FACING_PING_TIMEOUT_MS));
+    // The user may have left the wizard while the ping was in flight; don't navigate them away from where they went.
+    // Another abort (e.g. config_changed) may also have been shown meanwhile; leave it in place.
+    if (this.destroyRef.destroyed || this.page === 'abort') return;
+    if (online) {
+      this.errorHandler.handleError(error);
       this.goBack();
       return;
     }
+    this.logicHandler.abort('offline');
     this.page = 'abort';
   }
 
@@ -365,10 +377,8 @@ export class NewDraftComponent {
       this.page = 'preface';
       this.armSyncWatcher();
     } catch (error) {
-      // Mirror init-failure handling: route to the app-wide error handler and navigate back rather than stranding the
-      // user on the spinner with stale data.
-      this.errorHandler.handleError(error);
-      this.goBack();
+      // Same as an init failure: don't strand the user on the spinner with stale data.
+      await this.handleLoadFailure(error);
     }
   }
 
