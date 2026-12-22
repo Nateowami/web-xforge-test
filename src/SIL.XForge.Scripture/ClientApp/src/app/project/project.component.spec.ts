@@ -23,6 +23,7 @@ import { ResumeCheckingService } from '../checking/checking/resume-checking.serv
 import { SFProjectProfileDoc } from '../core/models/sf-project-profile-doc';
 import { SFProjectUserConfigDoc } from '../core/models/sf-project-user-config-doc';
 import { SF_TYPE_REGISTRY } from '../core/models/sf-type-registry';
+import { SFProjectService } from '../core/sf-project.service';
 import { ProjectComponent } from './project.component';
 
 const mockedAuthService = mock(AuthService);
@@ -150,9 +151,31 @@ describe('ProjectComponent', () => {
     env.verifyNavigatedToMyProjects();
   }));
 
-  it('navigates to my projects when the user has no accessible task on the project', fakeAsync(() => {
+  it('stays on the page when checking is disabled for a community checker, so the app can explain it', fakeAsync(() => {
     const env = new TestEnvironment();
     env.setProjectData({ role: SFProjectRole.CommunityChecker, checkingEnabled: false, memberProjectIdSuffixes: [1] });
+    env.fixture.detectChanges();
+    tick();
+
+    verify(mockedRouter.navigate(anything(), anything())).never();
+    expect().nothing();
+  }));
+
+  it('navigates to my projects when the user has no accessible task and checking is enabled', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setProjectData({ role: SFProjectRole.None, memberProjectIdSuffixes: [1] });
+    env.fixture.detectChanges();
+    tick();
+
+    env.verifyNavigatedToMyProjects();
+  }));
+
+  it('navigates to my projects when the realtime server denies reading the project', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setProjectData({ memberProjectIdSuffixes: [1] });
+    spyOn(TestBed.inject(SFProjectService), 'getUserConfig').and.rejectWith(
+      new Error('403: Permission denied (read), collection: sf_project_user_configs, docId: project1:user01')
+    );
     env.fixture.detectChanges();
     tick();
 
