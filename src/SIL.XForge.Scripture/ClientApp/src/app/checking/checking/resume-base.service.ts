@@ -82,10 +82,8 @@ export abstract class ResumeBaseService {
           }
           op.set(puc => puc.selectedBookNum!, routeBookNum);
           op.set(puc => puc.selectedChapterNum!, chapterNum);
-          // A segment ref does not name its book, so the selected segment must not outlive its book and chapter.
-          // Otherwise an editor opened at the new chapter would select the segment with the same ref there.
-          // The checksum is kept: the editor in the user's other sessions reloads its chapter when the checksum is
-          // unset, and the editor writes both again when a segment is next selected.
+          // A segment ref does not name its book, so a segment kept from another book could be selected in this one.
+          // The checksum is kept, because unsetting it makes the editor in the user's other sessions reload.
           if (chapterChanged) {
             op.unset(puc => puc.selectedSegment);
           }
