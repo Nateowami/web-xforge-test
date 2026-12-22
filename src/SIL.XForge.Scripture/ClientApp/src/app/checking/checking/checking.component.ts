@@ -1747,7 +1747,6 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
       lastSelected.chapterNum != null &&
       (routeBookNum == null || routeBookNum === lastSelected.bookNum)
     ) {
-      // The stored chapter may not exist in the book
       const chapterNum: number | undefined = getExistingChapterNum(
         this.projectDoc.data,
         lastSelected.bookNum,
