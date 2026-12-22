@@ -53,6 +53,7 @@
 
 .sync-done,
 .sync-failed,
+.server-unreachable,
 .cant-sync {
   display: flex;
   align-items: center;
@@ -67,6 +68,7 @@
   color: var(--mat-sys-error);
 }
 
+.server-unreachable,
 .cant-sync {
   color: var(--sf-draft-pending-updates-attention-color);
 }
