@@ -2415,7 +2415,7 @@ public class MachineApiServiceTests
         env.TranslationBuildsClient.GetAllBuildsCreatedAfterAsync(beginning, CancellationToken.None)
             .Returns(Task.FromResult<IList<TranslationBuild>>([]));
 
-        // Set up events that don't match any Serval build. The request was cancelled before it reached Serval.
+        // Set up events that don't match any Serval build. The first request was cancelled before it reached Serval.
         DateTime requestedAt = DateTime.UtcNow.AddMinutes(-5);
         DateTime cancelledAt = requestedAt.AddSeconds(7);
         env.EventMetricService.GetEventMetricsAsync(
