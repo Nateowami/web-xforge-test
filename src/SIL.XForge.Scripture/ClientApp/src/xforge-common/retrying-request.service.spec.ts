@@ -174,6 +174,7 @@ describe('retryWhileDisconnected', () => {
       if (env.attempts > 1) return 'response';
       throw gatewayTimeout;
     });
+    env.serverReachable = false;
     tick(RETRY_DELAY - 1);
     expect(env.attempts).toBe(1);
 
@@ -181,8 +182,16 @@ describe('retryWhileDisconnected', () => {
     expect(env.result).toBe('response');
   }));
 
-  it('gives up when network errors continue while the app is online', fakeAsync(() => {
+  it('rejects without retrying when the request times out at the gateway but the server is reachable', fakeAsync(() => {
     const env = new RetryTestEnvironment(() => Promise.reject(gatewayTimeout));
+    tick();
+    expect(env.error).toBe(gatewayTimeout);
+    expect(env.attempts).toBe(1);
+  }));
+
+  it('gives up when the server stays unreachable while the app is online', fakeAsync(() => {
+    const env = new RetryTestEnvironment(() => Promise.reject(gatewayTimeout));
+    env.serverReachable = false;
     tick(RETRY_DELAY * MAX_DISCONNECTED_RETRIES - 1);
     expect(env.error).toBeUndefined();
 
@@ -193,6 +202,7 @@ describe('retryWhileDisconnected', () => {
 
   it('stops retrying and never settles once destroyed', fakeAsync(() => {
     const env = new RetryTestEnvironment(() => Promise.reject(gatewayTimeout));
+    env.serverReachable = false;
     tick();
     env.destroy();
     tick(RETRY_DELAY * MAX_DISCONNECTED_RETRIES);
@@ -204,6 +214,8 @@ describe('retryWhileDisconnected', () => {
 
 class RetryTestEnvironment {
   readonly online$ = new BehaviorSubject<boolean>(true);
+  /** Whether a ping to the server succeeds. */
+  serverReachable = true;
   attempts = 0;
   result?: string;
   error?: unknown;
@@ -212,6 +224,7 @@ class RetryTestEnvironment {
   constructor(operation: () => Promise<string>) {
     const mockedOnlineStatusService = mock(OnlineStatusService);
     when(mockedOnlineStatusService.isOnline).thenCall(() => this.online$.value);
+    when(mockedOnlineStatusService.checkOnline()).thenCall(async () => this.serverReachable);
     when(mockedOnlineStatusService.onlineStatus$).thenReturn(this.online$);
     const destroyRef: DestroyRef = {
       destroyed: false,
