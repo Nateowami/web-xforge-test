@@ -952,6 +952,7 @@ public class MachineApiServiceTests
     [TestCase(nameof(MachineApiService.BuildCompletedAsync), null, null)]
     [TestCase(nameof(MachineProjectService.BuildProjectAsync), "Build failed", null)]
     [TestCase(nameof(MachineApiService.StartPreTranslationBuildAsync), "Already running", "3456", "4567")]
+    [TestCase(nameof(MachineApiService.CancelPreTranslationBuildAsync), "Entity Deleted", null)]
     public async Task CancelPreTranslationBuildAsync_TagsOnlyTheUnfinishedRequest(
         string? newestEventType,
         string? newestEventException,
@@ -986,6 +987,44 @@ public class MachineApiServiceTests
 
             Assert.AreEqual(
                 expectedRequestId,
+                Activity.Current!.GetTagItem(MachineProjectService.DraftGenerationRequestIdKey)
+            );
+        }
+    }
+
+    [Test]
+    public async Task CancelPreTranslationBuildAsync_TagsRetriedCancelOfBuildOnServal()
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        const string draftGenerationRequestId = "3456";
+        EventMetric failedCancel = TestEnvironment.CreateDraftEvent(
+            nameof(MachineApiService.CancelPreTranslationBuildAsync),
+            draftGenerationRequestId
+        );
+        failedCancel.Exception = "Serval error";
+        EventMetric buildProject = TestEnvironment.CreateDraftEvent(
+            nameof(MachineProjectService.BuildProjectAsync),
+            draftGenerationRequestId
+        );
+        buildProject.Result = ServalBuildId01;
+        env.SetEventMetrics([
+            failedCancel,
+            buildProject,
+            TestEnvironment.CreateDraftEvent(
+                nameof(MachineApiService.StartPreTranslationBuildAsync),
+                draftGenerationRequestId
+            ),
+        ]);
+        env.ConfigureTranslationBuild();
+
+        using (new Activity("TestActivity").Start())
+        {
+            // SUT
+            await env.Service.CancelPreTranslationBuildAsync(User01, Project01, CancellationToken.None);
+
+            Assert.AreEqual(
+                draftGenerationRequestId,
                 Activity.Current!.GetTagItem(MachineProjectService.DraftGenerationRequestIdKey)
             );
         }
@@ -2284,16 +2323,23 @@ public class MachineApiServiceTests
         Assert.AreEqual("Source Project", translationEntry.Name);
     }
 
-    [TestCase(null, DraftGenerationBuildStatus.Canceled, 0)]
-    [TestCase(ServalBuildId01, DraftGenerationBuildStatus.SubmittedToServal, 1)]
+    [TestCase(null, null, DraftGenerationBuildStatus.Canceled, null)]
+    [TestCase(null, "Serval 500", DraftGenerationBuildStatus.Canceled, "Serval 500")]
+    [TestCase(
+        ServalBuildId01,
+        null,
+        DraftGenerationBuildStatus.SubmittedToServal,
+        "No Serval build was reported for this draft generation request."
+    )]
     public async Task GetBuildsSinceAsync_EventsOnlyReportForRequestCancelledWithBuildProjectEvent(
         string? buildProjectResult,
+        string? buildProjectException,
         DraftGenerationBuildStatus expectedStatus,
-        int expectedProblems
+        string? expectedProblem
     )
     {
         // BuildProjectAsync records an event even if it is cancelled before it starts a build on Serval. That event has
-        // neither a result nor an exception.
+        // neither a result nor an exception, unless the job failed for another reason after the user cancelled.
 
         // Set up test environment
         var env = new TestEnvironment();
@@ -2322,6 +2368,7 @@ public class MachineApiServiceTests
         {
             buildProjectEvent.Result = buildProjectResult;
         }
+        buildProjectEvent.Exception = buildProjectException;
         List<EventMetric> eventMetrics =
         [
             buildProjectEvent,
@@ -2352,7 +2399,7 @@ public class MachineApiServiceTests
         ServalBuildReportDto report = reports.Single();
         Assert.IsNull(report.Build);
         Assert.AreEqual(expectedStatus, report.Status);
-        Assert.AreEqual(expectedProblems, report.Problems.Count);
+        Assert.AreEqual(expectedProblem, report.Problems.SingleOrDefault()?.Message);
         Assert.AreEqual(new DateTimeOffset(cancelledAt, TimeSpan.Zero), report.Timeline.SFUserCancelled);
     }
 
@@ -7111,7 +7158,6 @@ public class MachineApiServiceTests
             Assert.AreEqual(MachineApi.GetEngineHref(Project01), actual.Engine.Href);
         }
 
-        /// <summary>Used either to test the empty situation, or because it is not important for the test.</summary>
         public static EventMetric CreateDraftEvent(string eventType, string draftGenerationRequestId) =>
             new EventMetric
             {
@@ -7140,6 +7186,7 @@ public class MachineApiServiceTests
                     )
                 );
 
+        /// <summary>Used either to test the empty situation, or because it is not important for the test.</summary>
         public void SetEmptyDraftGenerationMetricAssociations()
         {
             // Mock for GetEventMetricsAsync in GetDraftGenerationRequestIdForBuildAsync
