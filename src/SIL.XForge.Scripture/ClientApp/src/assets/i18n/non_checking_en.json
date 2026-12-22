@@ -265,6 +265,7 @@
       "body": "These projects have changes in Paratext that aren't reflected here yet. Drafting without syncing may reduce draft quality.",
       "checking_projects": "Checking project status...",
       "offline_message": "Draft generation is not available offline.",
+      "server_unreachable": "Could not reach the server",
       "sync": "Sync",
       "sync_all": "Sync all",
       "continue_anyway": "Continue anyway",
