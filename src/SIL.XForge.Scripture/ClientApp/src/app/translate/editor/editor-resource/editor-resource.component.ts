@@ -48,7 +48,6 @@ export class EditorResourceComponent implements AfterViewInit, OnChanges {
   }
 
   private initProjectDetails(): void {
-    // The text is only shown once the tab has a project id
     if (this.resourceText == null) {
       return;
     }
