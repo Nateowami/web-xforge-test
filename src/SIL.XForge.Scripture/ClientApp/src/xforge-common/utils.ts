@@ -114,9 +114,10 @@ export function audioRecordingMimeType(): string {
 }
 
 /**
- * Gets the browser name and version, and the OS name followed by its version when known (e.g. "Android 14.0.0", or
- * just "Linux"), to include in an issue report. Values from the User-Agent Client Hints API are preferred over the user
- * agent string, as Chromium-based browsers report frozen values in the latter.
+ * Gets the browser and OS details to include in an issue report. Versions from client hints are preferred over those in
+ * the user agent string, which Chromium-based browsers freeze.
+ * @returns `os` is the OS name, followed by its version when known (e.g. "Android 14.0.0" or "Linux"). It is undefined
+ * when the OS is not recognized.
  */
 export function getBrowserAndOsInfo(
   userAgent: string,
@@ -133,12 +134,13 @@ export function getBrowserAndOsInfo(
 
   let osVersion: string | undefined = bowser.getOSVersion();
   const platformVersion: string | undefined = highEntropyValues?.platformVersion;
-  // Browsers do not expose the Linux distribution or version. Chromium sends an empty platform version on Linux, but
-  // ignore it in case a browser sends something else, such as the kernel version.
+  // Chromium sends an empty platform version on Linux. Ignore any other value there, since it could be a kernel
+  // version, which would be mistaken for the distribution version.
   if (platformVersion != null && platformVersion !== '' && osName !== 'Linux') {
     if (osName === 'Windows') {
       // On Windows the platform version is the Windows.Foundation.UniversalApiContract version, not the OS version.
       // See https://learn.microsoft.com/en-us/microsoft-edge/web-platform/how-to-detect-win11
+      // Versions before Windows 10 report 0.x, in which case the version from the user agent string is kept.
       const majorVersion: number = parseInt(platformVersion);
       if (majorVersion >= 13) osVersion = '11';
       else if (majorVersion > 0) osVersion = '10';
