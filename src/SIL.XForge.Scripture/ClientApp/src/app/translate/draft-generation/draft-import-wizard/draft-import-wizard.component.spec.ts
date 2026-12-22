@@ -803,7 +803,7 @@ class TestEnvironment {
         projectId: 'project04',
         isConnected: true
       } as ParatextProject,
-      // Target project that is on Scripture Forge, but the user is not a member of
+      // Target project that is on Scripture Forge, but that the user is not a member of
       {
         paratextId: 'paratext05',
         name: 'Project 05',
