@@ -58,7 +58,7 @@ export class DraftPreviewBooksComponent {
   );
 
   protected projectParatextId?: string;
-  /** Whether a book's draft is being downloaded to find its first drafted chapter. The book buttons are disabled. */
+  /** Whether a book's draft is being searched for its first drafted chapter. Disables the book buttons while true. */
   protected isLookingUpDraftedChapter = false;
   private destroyed = false;
 
@@ -77,13 +77,13 @@ export class DraftPreviewBooksComponent {
   }
 
   async navigate(book: BookWithDraft): Promise<void> {
-    // Go to the first drafted chapter (for a partial draft this is not chapter 1). The chapters of a partial draft can
-    // only be chosen from those with text in the drafting source, so the first of them has drafted verses. A whole-book
-    // draft has no chapter detail, so look in the draft for the first chapter with drafted verses. Fall back to the
-    // book's first chapter, then to chapter 1.
     if (this.isLookingUpDraftedChapter) return;
+    // The chapters of a partial draft can only be chosen from those with text in the drafting source, so the first of
+    // them has drafted verses.
     let firstChapter: number | undefined = book.draftedChapters[0];
     if (firstChapter == null) {
+      // A whole-book draft does not list its chapters, and the verses of chapter 1 may all be blank, so look in the
+      // draft itself for the first chapter with drafted verses.
       const urlBeforeLookup: string = this.router.url;
       this.isLookingUpDraftedChapter = true;
       try {
