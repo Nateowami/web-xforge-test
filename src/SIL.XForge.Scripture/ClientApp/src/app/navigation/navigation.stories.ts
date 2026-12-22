@@ -67,7 +67,7 @@ function setUpMocks(args: StoryState): void {
   when(mockedAuthService.isLoggedIn).thenResolve(true);
   when(mockedAuthService.currentUserRoles).thenReturn([]);
   when(mockedUserService.currentUserId).thenReturn(userId);
-  // The guards that decide which menu items show only read projects listed on the user
+  // The guards decide which menu items are shown, and they only read a project if the user doc lists it
   when(mockedUserService.getCurrentUser()).thenResolve({
     id: userId,
     data: createTestUser({ sites: { sf: { projects: [projectId] } } })
