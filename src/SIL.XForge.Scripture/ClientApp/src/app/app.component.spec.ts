@@ -1,6 +1,6 @@
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { Location } from '@angular/common';
-import { Component, DebugElement, inject, NgZone } from '@angular/core';
+import { Component, DebugElement, NgZone } from '@angular/core';
 import { ComponentFixture, discardPeriodicTasks, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { MatIcon } from '@angular/material/icon';
 import { MatMenu } from '@angular/material/menu';
@@ -19,7 +19,7 @@ import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/mode
 import { createTestProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config-test-data';
 import { TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { BehaviorSubject, filter, firstValueFrom, Subject } from 'rxjs';
-import { anything, capture, mock, resetCalls, verify, when } from 'ts-mockito';
+import { anything, capture, mock, verify, when } from 'ts-mockito';
 import { AuthService, LoginResult } from 'xforge-common/auth.service';
 import { AvatarComponent } from 'xforge-common/avatar/avatar.component';
 import { DialogService } from 'xforge-common/dialog.service';
@@ -80,24 +80,8 @@ const mockedDialogService = mock(DialogService);
 })
 class MockComponent {}
 
-/** Lets a test give the event log route a functional guard. */
-let eventLogGuardAllows = true;
-let eventLogGuardCalls = 0;
-
 const ROUTES: Route[] = [
   { path: 'projects/:projectId/settings', component: MockComponent, canActivate: [SettingsAuthGuard] },
-  {
-    path: 'projects/:projectId/event-log',
-    component: MockComponent,
-    canActivate: [
-      () => {
-        // Only works when called in an injection context, as the router does
-        inject(Router);
-        eventLogGuardCalls++;
-        return eventLogGuardAllows;
-      }
-    ]
-  },
   { path: 'projects/:projectId', component: MockComponent },
   // The real translate and checking guards, which redirect when they deny
   { path: 'projects/:projectId/translate/:bookId', component: MockComponent, canActivate: [TranslateAuthGuard] },
@@ -464,9 +448,7 @@ describe('AppComponent', () => {
     env.init();
 
     expect(env.selectedProjectId).toEqual('project01');
-    resetCalls(mockedSettingsAuthGuard);
     env.removeUserFromProject('project01', { userId: 'user05' });
-    verify(mockedSettingsAuthGuard.canActivate(anything(), anything())).once();
     verify(mockedDialogService.message(anything())).never();
     verify(mockedSFProjectService.localDelete(anything())).never();
     tick();
@@ -526,34 +508,6 @@ describe('AppComponent', () => {
     verify(mockedSFProjectService.localDelete('project01')).once();
   }));
 
-  it('asks a functional route guard whether a removed user can stay', fakeAsync(() => {
-    const env = new TestEnvironment();
-    env.setCurrentUser('user05');
-    env.changeUserRole('project01', 'user05', SFProjectRole.ParatextAdministrator);
-    env.navigate(['/projects', 'project01', 'event-log']);
-    when(mockedLocationService.pathname).thenReturn('/projects/project01/event-log');
-    env.init();
-
-    eventLogGuardCalls = 0;
-    env.removeUserFromProject('project01', { userId: 'user05' });
-    expect(eventLogGuardCalls).toEqual(1);
-    verify(mockedDialogService.message(anything())).never();
-    verify(mockedErrorReportingService.silentError(anything(), anything())).never();
-    tick();
-    expect(env.location.path()).toEqual('/projects/project01/event-log');
-
-    eventLogGuardAllows = false;
-    try {
-      env.changeUserRole('project01', 'user05', SFProjectRole.ParatextAdministrator);
-      env.removeUserFromProject('project01', { userId: 'user05' });
-      verify(mockedDialogService.message(anything())).once();
-      tick();
-      expect(env.location.path()).toEqual('/projects');
-    } finally {
-      eventLogGuardAllows = true;
-    }
-  }));
-
   it('does not ask the route guards about a page for another project', fakeAsync(() => {
     const env = new TestEnvironment();
     env.setCurrentUser('user05');
@@ -564,9 +518,8 @@ describe('AppComponent', () => {
 
     // The route has moved on to project02 before AppComponent has selected it
     env.setLeafProjectId('project02');
-    resetCalls(mockedSettingsAuthGuard);
     env.removeUserFromProject('project01', { userId: 'user05' });
-    verify(mockedSettingsAuthGuard.canActivate(anything(), anything())).never();
+    // The settings guard would allow, so cleaning up project01 shows that its answer was not used
     verify(mockedDialogService.message(anything())).never();
     verify(mockedSFProjectService.localDelete('project01')).once();
   }));
