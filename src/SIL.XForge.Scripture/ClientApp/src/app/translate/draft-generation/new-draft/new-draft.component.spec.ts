@@ -1155,6 +1155,52 @@ describe('NewDraftComponent', () => {
       verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
       expect().nothing();
     }));
+
+    it('shows the offline abort screen when the reload fails while offline', fakeAsync(() => {
+      const env = new TestEnvironment(testState);
+      tick();
+      when(mockedProgressService.getChaptersWithContent('draft-source-1-id')).thenReject(new Error('reload failed'));
+      env.onlineStatusService.setIsOnline(false);
+
+      void env.component.onPendingUpdatesComplete(['draft-source-1-id']);
+      tick();
+
+      verify(mockedErrorHandler.handleError(anything())).never();
+      verify(mockedRouter.navigate(anything())).never();
+      expect(env.component.page).toEqual('abort');
+      expect(env.component.abortMode).toEqual('offline');
+    }));
+
+    it('shows the offline abort screen when the reload fails before the app notices the server is unreachable', fakeAsync(() => {
+      const env = new TestEnvironment(testState, { serverUnreachable: true });
+      tick();
+      when(mockedProgressService.getChaptersWithContent('draft-source-1-id')).thenReject(new Error('reload failed'));
+      expect(env.onlineStatusService.isOnline).toBe(true);
+
+      void env.component.onPendingUpdatesComplete(['draft-source-1-id']);
+      tick();
+
+      verify(mockedErrorHandler.handleError(anything())).never();
+      verify(mockedRouter.navigate(anything())).never();
+      expect(env.component.page).toEqual('abort');
+      expect(env.component.abortMode).toEqual('offline');
+    }));
+
+    it('keeps another abort that happens while the server ping is in flight', fakeAsync(() => {
+      const env = new TestEnvironment(testState, { ping$: of('ok').pipe(delay(1000)) });
+      tick();
+      when(mockedProgressService.getChaptersWithContent('draft-source-1-id')).thenReject(new Error('reload failed'));
+
+      void env.component.onPendingUpdatesComplete(['draft-source-1-id']);
+      tick(500);
+      env.component.logicHandler.abort('config_changed');
+      tick(500);
+
+      verify(mockedErrorHandler.handleError(anything())).never();
+      verify(mockedRouter.navigate(anything())).never();
+      expect(env.component.page).toEqual('abort');
+      expect(env.component.abortMode).toEqual('config_changed');
+    }));
   });
 
   describe('sync watcher', () => {
