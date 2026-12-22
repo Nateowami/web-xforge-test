@@ -2357,9 +2357,7 @@ public class ParatextService : DisposableBase, IParatextService
                 throw new DataNotFoundException("A snapshot cannot be retrieved at that timestamp");
             }
 
-            ChapterDelta chapterDelta =
-                GetChapterDelta(latestScrText, revision, book, chapter)
-                ?? throw new DataNotFoundException("The chapter does not exist at that timestamp");
+            ChapterDelta chapterDelta = GetChapterDelta(latestScrText, revision, book, chapter);
             ret = new TextSnapshot
             {
                 Id = id,
@@ -2567,8 +2565,8 @@ public class ParatextService : DisposableBase, IParatextService
     {
         try
         {
-            ChapterDelta? chapterDelta = GetChapterDelta(scrText, revision, book, chapter);
-            return text is not null && chapterDelta is not null && text.Diff(chapterDelta.Delta).Ops.Count == 0;
+            ChapterDelta chapterDelta = GetChapterDelta(scrText, revision, book, chapter);
+            return text is not null && text.Diff(chapterDelta.Delta).Ops.Count == 0;
         }
         catch (Exception e)
         {
@@ -2585,9 +2583,9 @@ public class ParatextService : DisposableBase, IParatextService
     }
 
     /// <summary>
-    /// Gets a chapter as it was in a Paratext commit, or <c>null</c> if the commit has no text for the chapter.
+    /// Gets a chapter as it was in a Paratext commit. If the commit does not have the chapter, the delta has no ops.
     /// </summary>
-    private ChapterDelta? GetChapterDelta(ScrText scrText, HgRevision revision, string book, int chapter)
+    private ChapterDelta GetChapterDelta(ScrText scrText, HgRevision revision, string book, int chapter)
     {
         // Retrieve the USFM for the chapter, and convert to USX, then to deltas
         VerseRef verseRef = new VerseRef($"{book} {chapter}:0");
@@ -2608,12 +2606,12 @@ public class ParatextService : DisposableBase, IParatextService
     /// <param name="scrText">The Paratext scripture text.</param>
     /// <param name="bookNum">The book number</param>
     /// <param name="usfm">The USFM data</param>
-    /// <returns>The delta, or <c>null</c> if the USFM has no chapter.</returns>
-    private ChapterDelta? GetDeltaFromUsfm(ScrText scrText, int bookNum, string usfm)
+    /// <returns>The delta. If the USFM has no chapter, the delta has no ops.</returns>
+    private ChapterDelta GetDeltaFromUsfm(ScrText scrText, int bookNum, string usfm)
     {
         string usx = UsfmToUsx.ConvertToXmlString(scrText, scrText.ScrStylesheet(bookNum), usfm, false);
         XDocument usxDoc = XDocument.Parse(usx);
-        return _deltaUsxMapper.ToChapterDeltas(usxDoc).FirstOrDefault();
+        return _deltaUsxMapper.ToChapterDeltas(usxDoc).First();
     }
 
     /// <summary>
