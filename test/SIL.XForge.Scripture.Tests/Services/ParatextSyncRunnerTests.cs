@@ -784,7 +784,7 @@ public class ParatextSyncRunnerTests
         await env.AddAnswerToQuestion("project01", "MAT", 1);
         await env.AddAnswerToQuestion("project01", "MRK", 1);
         Assert.That(env.GetProject().CheckingConfig.NoteTagId, Is.EqualTo(env.checkingNoteTagId), "setup");
-        // Paratext creates the checking tag again if a Paratext tag has replaced it
+        // The project has no tag with the stored ID, so the checking tag is created again with a new ID
         const int newCheckingNoteTagId = 7;
         env.ParatextService.UpdateCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
             .Returns(newCheckingNoteTagId);
