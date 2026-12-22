@@ -135,7 +135,7 @@ header {
   // setting min width prevents the element from overflowing the flex parent
   min-width: 0;
   // The panel's width depends on whether the navigation drawer and questions panel are shown, not just on the
-  // viewport width, so #question-nav sizes its buttons with a container query
+  // viewport width, so #question-nav uses a container query to decide when its Add Question button is icon-only
   container-type: inline-size;
 
   .chapter-select {
