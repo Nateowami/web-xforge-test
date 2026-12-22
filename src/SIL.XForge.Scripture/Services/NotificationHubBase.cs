@@ -1,7 +1,10 @@
 using System;
+using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using SIL.XForge.Models;
 using SIL.XForge.Realtime;
 using SIL.XForge.Scripture.Models;
 using SIL.XForge.Services;
@@ -11,7 +14,7 @@ namespace SIL.XForge.Scripture.Services;
 
 /// <summary>
 /// Base class for SignalR notification hubs, providing shared project subscription and
-/// permission checking to ensure only authorized users with Paratext roles receive notifications.
+/// permission checking to ensure only users with Paratext roles on the project, and Serval admins, receive notifications.
 /// </summary>
 [Authorize]
 public abstract class NotificationHubBase<T>(IRealtimeService realtimeService) : Hub<T>
@@ -48,10 +51,17 @@ public abstract class NotificationHubBase<T>(IRealtimeService realtimeService) :
         }
 
         // Retrieve the user identifier
-        string? userId = Context.GetHttpContext()?.User.FindFirst(XFClaimTypes.UserId)?.Value;
+        ClaimsPrincipal? user = Context.GetHttpContext()?.User;
+        string? userId = user?.FindFirst(XFClaimTypes.UserId)?.Value;
         if (string.IsNullOrWhiteSpace(userId))
         {
             throw new UnauthorizedAccessException();
+        }
+
+        // Serval admins can view a project's sync page, which shows sync progress, without being on the project
+        if (UserAccessor.GetSystemRoles(user).Contains(SystemRole.ServalAdmin))
+        {
+            return;
         }
 
         // Ensure the user is on the project, and has a Paratext role
