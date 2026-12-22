@@ -833,8 +833,8 @@ describe('EditorDraftComponent', () => {
 
       // SUT
       void component.applyDraft();
-      // Both wait for the same connection, and this subscription was made first, so it is told of the failure first.
-      // An error that it does not handle would be thrown by tick()
+      // A failed connection makes draftApplyProgress$ error as well as whenListening reject. The error comes first,
+      // because the component subscribes to draftApplyProgress$ first. If it were unhandled, tick() would throw it.
       env.progress$.error(error);
       tick();
       fixture.detectChanges();
@@ -986,7 +986,10 @@ describe('EditorDraftComponent', () => {
       flush();
     }));
 
-    /** Applies the draft of a chapter, with control over the timing. The next chapter has no draft. */
+    /**
+     * Displays chapter 1, which has a draft that can be applied. Chapter 2 has no draft. Tests control when the
+     * connection starts listening, and when notifications arrive.
+     */
     class ApplyDraftTestEnvironment {
       readonly progress$ = new Subject<DraftApplyState>();
       readonly targetOps$ = new BehaviorSubject<DeltaOperation[]>([]);
