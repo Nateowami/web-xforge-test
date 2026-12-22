@@ -465,11 +465,11 @@ export const SelectChaptersToDraft: Story = {
 };
 
 /** SelectChaptersToDraft at phone width. The chapter table must shrink to fit rather than push the chapter input past
- * the right edge of the screen (SF-4024). */
+ * the right edge of the screen. */
 export const SelectChaptersToDraftOnMobile: Story = {
   // The screenshot script and the test runner render every story in a 1280px-wide page, so the viewport global alone
-  // would not narrow this layout. A fixed-width wrapper does, wherever the story is rendered. 300px is the content
-  // width the app leaves on a 320px phone; "Genesis" plus the full-width input needs 314px, so it overflows unfixed.
+  // would not narrow this layout. 300px is the content width the app leaves on a 320px phone, and is too narrow for
+  // "Genesis" beside a full-width chapter input.
   decorators: [componentWrapperDecorator(story => `<div class="phone-width" style="width: 300px">${story}</div>`)],
   globals: { viewport: { value: 'mobile1' } },
   play: async context => {
