@@ -108,7 +108,7 @@ export enum DraftApplyStatus {
   Failed = 4
 }
 
-/** Whether the state is the final notification sent after applying a draft, whether it succeeded or failed. */
+/** Whether applying the draft has ended, successfully or not. The final state has 0 as its book and chapter. */
 export function isDraftApplyFinished(state: DraftApplyState): boolean {
   return (
     state.bookNum === 0 &&
@@ -857,7 +857,6 @@ export class DraftImportWizardComponent implements OnInit {
       this.importError = this.i18n.translateStatic('draft_import_wizard.import_outcome_unknown');
     } else if (error instanceof CommandError && error.code === CommandErrorCode.NotFound) {
       this.importError = this.i18n.translateStatic('draft_import_wizard.project_deleted');
-      // Reload the projects
       void this.loadProjects();
     } else if (error instanceof CommandError && error.code === CommandErrorCode.Forbidden) {
       this.importError = this.i18n.translateStatic('draft_import_wizard.permission_error');
