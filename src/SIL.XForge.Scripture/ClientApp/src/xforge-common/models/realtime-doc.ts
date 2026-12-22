@@ -41,9 +41,8 @@ export abstract class RealtimeDoc<T = any, Ops = any, P = any> {
     this._delete$ = merge(this.localDelete$, this.adapter.delete$);
     this.updateOfflineDataSub = merge(this.adapter.remoteChanges$, this.adapter.idle$, this.adapter.create$).subscribe(
       async () => {
-        if (this.subscribePromise != null) {
-          await this.subscribePromise;
-        }
+        // ShareDB also fires idle$ after a failed subscription. The caller of subscribe() handles that error.
+        await this.subscribePromise?.catch(() => {});
         void this.updateOfflineData();
       }
     );
@@ -111,7 +110,11 @@ export abstract class RealtimeDoc<T = any, Ops = any, P = any> {
    * @returns {Promise<void>} Resolves when successfully subscribed to remote changes.
    */
   async subscribe(): Promise<void> {
-    this.subscribePromise ??= this.subscribeToChanges();
+    this.subscribePromise ??= this.subscribeToChanges().catch((error: unknown) => {
+      // Let a later call try again, since the user may have been given access in the meantime
+      this.subscribePromise = undefined;
+      throw error;
+    });
     return this.subscribePromise;
   }
 
@@ -176,9 +179,7 @@ export abstract class RealtimeDoc<T = any, Ops = any, P = any> {
    * @returns {Promise<void>} Resolves when the data has been successfully disposed.
    */
   async dispose(): Promise<void> {
-    if (this.subscribePromise != null) {
-      await this.subscribePromise;
-    }
+    await this.subscribePromise?.catch(() => {});
     this.updateOfflineDataSub.unsubscribe();
     this.onDeleteSub.unsubscribe();
     await this.adapter.destroy();
