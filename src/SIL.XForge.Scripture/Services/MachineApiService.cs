@@ -1922,7 +1922,6 @@ public partial class MachineApiService(
                             ? new DateTimeOffset(startEvent.TimeStamp, TimeSpan.Zero).ToUniversalTime()
                             : null;
 
-                    // A request cancelled before it reached Serval has no Serval build, so it is only reported here
                     DateTimeOffset? sfUserCancelled = FindEventTime(
                         groupEvents,
                         nameof(CancelPreTranslationBuildAsync),
@@ -1941,8 +1940,8 @@ public partial class MachineApiService(
                         : hasBuildProject ? DraftGenerationBuildStatus.SubmittedToServal
                         : DraftGenerationBuildStatus.UserRequested;
 
-                    // A request cancelled before it was submitted is not expected to have a Serval build, but the job may have
-                    // failed while it was preparing the build.
+                    // A request cancelled before it reached Serval is not expected to have a Serval build, so only
+                    // report a failure of the job that was preparing the build.
                     List<BuildReportProblem> problems = cancelledBeforeServal
                         ?
                         [
@@ -4489,8 +4488,8 @@ public partial class MachineApiService(
             || (e.EventType != nameof(CancelPreTranslationBuildAsync) && e.Exception is not null)
         );
 
-        // A request cancelled while it was queued in SF never gets a completed event. It must not be used for a later
-        // cancellation, as the start event of the request being cancelled may not have been saved yet.
+        // A request cancelled while it was queued in SF never gets a completed event, so it has to be ruled out here.
+        // Otherwise, cancelling a newer request whose start event is not saved yet would be attributed to this one.
         bool cancelledBeforeServal =
             requestEvents.Any(e => e.EventType == nameof(CancelPreTranslationBuildAsync))
             && !requestEvents.Any(e =>
