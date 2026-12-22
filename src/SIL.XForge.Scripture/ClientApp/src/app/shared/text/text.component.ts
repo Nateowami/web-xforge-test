@@ -117,7 +117,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   @Output() focused = new EventEmitter<boolean>(true);
   @Output() presenceChange = new EventEmitter<RemotePresences | undefined>(true);
   @Output() readonly editorCreated = new ReplaySubject<void>(1);
-  /** Emits after the text scrolled the selection back into view, because switching to or from read-only moved it. */
+  /** Emits after the selection is scrolled back into view following a switch to or from read-only. */
   @Output() selectionScrolledIntoView = new EventEmitter<void>(true);
 
   lang: string = '';
