@@ -1097,6 +1097,49 @@ describe('NewDraftComponent', () => {
       expect(env.component.page).toEqual('preface');
       verify(mockedErrorHandler.handleError(anything())).never();
     }));
+
+    it('keeps the abort screen when the wizard aborts while the reload waits to be back online', fakeAsync(() => {
+      const env = new TestEnvironment(testState, {
+        projects: [makeParatextProject({ projectId: 'draft-source-1-id', name: 'Draft Source 1', hasUpdate: true })]
+      });
+      tick();
+      when(mockedProgressService.getChaptersWithContent('draft-source-1-id')).thenCall(() => {
+        env.onlineStatusService.setIsOnline(false);
+        return Promise.reject(new Error('504 Gateway Timeout'));
+      });
+      void env.component.onPendingUpdatesComplete(['draft-source-1-id']);
+      tick(RetryingRequest.retryMs);
+      expect(env.component.page).toEqual('loading');
+
+      // SUT
+      env.component.logicHandler.abort('config_changed');
+      expect(env.component.page).toEqual('abort');
+      when(mockedProgressService.getChaptersWithContent('draft-source-1-id')).thenResolve(new VerboseScriptureRange());
+      env.onlineStatusService.setIsOnline(true);
+      tick();
+
+      expect(env.component.page).toEqual('abort');
+      expect(env.component.abortMode).toEqual('config_changed');
+    }));
+
+    it('keeps the abort screen when the reload fails after the wizard aborts', fakeAsync(() => {
+      const env = new TestEnvironment(testState, {
+        projects: [makeParatextProject({ projectId: 'draft-source-1-id', name: 'Draft Source 1', hasUpdate: true })]
+      });
+      tick();
+      when(mockedProgressService.getChaptersWithContent('draft-source-1-id')).thenCall(() => {
+        env.component.logicHandler.abort('config_changed');
+        return Promise.reject(new Error('progress failed'));
+      });
+
+      // SUT
+      void env.component.onPendingUpdatesComplete(['draft-source-1-id']);
+      tick();
+
+      expect(env.component.page).toEqual('abort');
+      verify(mockedErrorHandler.handleError(anything())).never();
+      verify(mockedRouter.navigate(anything())).never();
+    }));
   });
 
   describe('sync watcher', () => {
