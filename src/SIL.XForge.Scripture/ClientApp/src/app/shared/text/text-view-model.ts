@@ -370,7 +370,7 @@ export class TextViewModel implements OnDestroy, LynxTextModelConverter {
     return Array.from(this._segments.keys()).filter(r => r.indexOf(ref + '/') === 0);
   }
 
-  /** Get the segments of this chapter that fall within a given verse reference. See getSegmentsInVerses(). */
+  /** Get the segments of this chapter that overlap a given verse reference. See getSegmentsInVerses(). */
   getVerseSegments(verseRef?: VerseRef): string[] {
     if (verseRef == null || !this.textDocId?.isSameBookAndChapter(verseRef)) {
       return [];
