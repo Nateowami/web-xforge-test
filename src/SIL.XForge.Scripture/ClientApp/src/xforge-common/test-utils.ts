@@ -64,10 +64,8 @@ export const configureTestingModule = (createModuleDef: () => TestModuleMetadata
  * Gets a Transloco testing module with 'en' translations loaded.
  * @param loadLangs Whether to preload the languages. Set to false if tests want to use the untranslated key.
  * Default is true.
- */
-/**
  * @param extraLangs Additional languages besides English, keyed by language code, for tests that switch the interface
- * language. Each translation only needs the keys the test reads; other keys fall back to English.
+ * language. Each translation only needs the keys the test reads. A missing key is rendered as the key, not in English.
  */
 export function getTestTranslocoModule(
   loadLangs = true,
