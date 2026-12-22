@@ -595,7 +595,7 @@ public class ParatextSyncRunner : IParatextSyncRunner
         ParatextSettings? settings = _paratextService.GetParatextSettings(_userSecret, paratextId);
         // Resolve the checking note tag once, before the answers are exported book by book below
         if (settings != null && !_paratextService.IsResource(paratextId))
-            await UpdateCheckingNoteTag(paratextId, questionDocs);
+            await UpdateCheckingNoteTag(paratextId, settings.NoteTags, questionDocs);
 
         double i = 0.0;
         foreach (TextInfo text in _projectDoc.Data.Texts)
@@ -1730,15 +1730,25 @@ public class ParatextSyncRunner : IParatextSyncRunner
             Name = NoteTag.checkingTagName,
         };
 
+    /// <remarks>This ignores case, as Paratext does when it matches tags by name.</remarks>
+    private static bool HasCheckingTagName(NoteTag noteTag) =>
+        string.Equals(noteTag.Name, NoteTag.checkingTagName, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Finds or creates the checking note tag in Paratext, if there are answers to export.
     /// </summary>
     /// <remarks>
     /// This runs on every sync, not just the first, because the stored ID may be out of date. In projects synced before
     /// <see cref="RestoreCheckingNoteTagAsync"/> existed, it can be the ID of a Paratext tag that replaced SF's tag.
+    ///
+    /// The stored ID is kept if its tag still has the checking name, or still has the checking icon and no other tag has
+    /// the checking name. This means a checking tag that was only renamed in Paratext stays in use. If both its name and
+    /// icon were changed, it looks the same as a Paratext tag that replaced SF's tag, so it is not kept, and the exported
+    /// answers are moved to another tag. That is accepted so that projects where the tag was replaced are repaired.
     /// </remarks>
     private async Task UpdateCheckingNoteTag(
         string targetParatextId,
+        IEnumerable<NoteTag> noteTags,
         IReadOnlyCollection<IDocument<Question>> questionDocs
     )
     {
@@ -1757,6 +1767,22 @@ public class ParatextSyncRunner : IParatextSyncRunner
             || questions.Any(q => q.Answers.Any(a => a.Status == AnswerStatus.Exportable));
         if (!hasExportableAnswers)
             return;
+
+        // FindCommentTagId does not know the stored ID, so it could return an unrelated tag that has the checking icon
+        List<NoteTag> existingNoteTags = [.. noteTags];
+        NoteTag? storedNoteTag = existingNoteTags.FirstOrDefault(t =>
+            t.TagId == _projectDoc.Data.CheckingConfig.NoteTagId
+        );
+        if (
+            storedNoteTag != null
+            && (
+                HasCheckingTagName(storedNoteTag)
+                || (storedNoteTag.Icon == NoteTag.checkingTagIcon && !existingNoteTags.Any(HasCheckingTagName))
+            )
+        )
+        {
+            return;
+        }
 
         _checkingNoteTagAdded =
             _paratextService.FindCommentTagId(_userSecret, targetParatextId, CheckingNoteTag) == null;
@@ -1790,12 +1816,7 @@ public class ParatextSyncRunner : IParatextSyncRunner
             return false;
 
         // Compare names, because FindCommentTagId would also accept a Paratext tag that only has the same icon
-        List<NoteTag> checkingNoteTags =
-        [
-            .. settings.NoteTags.Where(t =>
-                string.Equals(t.Name, NoteTag.checkingTagName, StringComparison.OrdinalIgnoreCase)
-            ),
-        ];
+        List<NoteTag> checkingNoteTags = [.. settings.NoteTags.Where(HasCheckingTagName)];
         int? oldNoteTagId = _projectDoc.Data.CheckingConfig.NoteTagId;
         if (checkingNoteTags.Any(t => t.TagId == oldNoteTagId))
             return false;
