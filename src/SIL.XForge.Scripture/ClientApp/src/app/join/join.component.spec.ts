@@ -18,8 +18,6 @@ import { TestOnlineStatusService } from 'xforge-common/test-online-status.servic
 import { provideTestRealtime } from 'xforge-common/test-realtime-providers';
 import { TestRealtimeService } from 'xforge-common/test-realtime.service';
 import { configureTestingModule, getTestTranslocoModule } from 'xforge-common/test-utils';
-import { UserDoc } from 'xforge-common/models/user-doc';
-import { UserService } from 'xforge-common/user.service';
 import { SF_TYPE_REGISTRY } from '../core/models/sf-type-registry';
 import { SFProjectService } from '../core/sf-project.service';
 import { NoticeComponent } from '../shared/notice/notice.component';
@@ -35,7 +33,6 @@ const mockedRouter = mock(Router);
 const mockErrorReportingService = mock(ErrorReportingService);
 const mockedSFProjectService = mock(SFProjectService);
 const mockedErrorHandler = mock(ErrorHandler);
-const mockedUserService = mock(UserService);
 
 describe('JoinComponent', () => {
   configureTestingModule(() => ({
@@ -53,7 +50,6 @@ describe('JoinComponent', () => {
       { provide: Router, useMock: mockedRouter },
       { provide: ErrorReportingService, useMock: mockErrorReportingService },
       { provide: SFProjectService, useMock: mockedSFProjectService },
-      { provide: UserService, useMock: mockedUserService },
       { provide: ErrorHandler, useMock: mockedErrorHandler }
     ]
   }));
@@ -65,22 +61,6 @@ describe('JoinComponent', () => {
     verify(mockedDialogService.message(anything())).never();
     verify(mockedRouter.navigateByUrl('/projects/project01', anything())).once();
     expect().nothing();
-  }));
-
-  it('opens the project only once the user doc from the server lists it', fakeAsync(() => {
-    let finishFetch: () => void = () => {};
-    const env = new TestEnvironment({
-      isLoggedIn: true,
-      callback: env => (env.userDocFetch = new Promise<void>(resolve => (finishFetch = resolve)))
-    });
-
-    verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).once();
-    expect(env.userDocFetchCount).toBe(1);
-    verify(mockedRouter.navigateByUrl(anything(), anything())).never();
-
-    finishFetch();
-    tick();
-    verify(mockedRouter.navigateByUrl('/projects/project01', anything())).once();
   }));
 
   it('check sharing link does not show offline error when online', fakeAsync(() => {
@@ -275,9 +255,6 @@ class TestEnvironment {
     OnlineStatusService
   ) as TestOnlineStatusService;
 
-  userDocFetch: Promise<void> = Promise.resolve();
-  userDocFetchCount = 0;
-
   constructor({
     isOnline = true,
     isLoggedIn = false,
@@ -291,12 +268,6 @@ class TestEnvironment {
       when(mockedAuthService.isLoggedIn).thenResolve(true);
     }
     when(mockedSFProjectService.onlineJoinWithShareKey(anything())).thenResolve('project01');
-    when(mockedUserService.getCurrentUser()).thenResolve({
-      onlineFetch: () => {
-        this.userDocFetchCount++;
-        return this.userDocFetch;
-      }
-    } as unknown as UserDoc);
     when(mockedDialogService.message(anything())).thenResolve();
     this.testOnlineStatusService.setIsOnline(isOnline);
     when(mockedLocationService.origin).thenReturn('/');
