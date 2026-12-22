@@ -260,9 +260,9 @@ describe('NotificationServiceBase', () => {
     expect(connection.startCount).toBe(0);
   }));
 
-  it('suppresses a subscribeToProject error when the connection drops while offline', fakeAsync(() => {
+  it('suppresses a subscribeToProject error when the connection is lost while the app still seems online', fakeAsync(() => {
     connection.invokeError = () => {
-      online$.next(false);
+      connection.state = HubConnectionState.Reconnecting;
       return new Error('Server timeout elapsed without receiving a message from the server.');
     };
     let error: unknown;
@@ -286,7 +286,7 @@ describe('NotificationServiceBase', () => {
     tick(CONNECTION_IDLE_TIMEOUT_MS);
   }));
 
-  it('emits other subscribeToProject errors while online', fakeAsync(() => {
+  it('emits subscribeToProject errors returned by the server', fakeAsync(() => {
     connection.invokeError = () => new Error('Unauthorized');
     let error: unknown;
     const subscription = service.testNotifications$('project01').subscribe({ error: err => (error = err) });
