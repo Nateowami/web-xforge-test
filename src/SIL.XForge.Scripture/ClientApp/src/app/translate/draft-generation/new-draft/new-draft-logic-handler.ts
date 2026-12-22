@@ -315,8 +315,10 @@ export class NewDraftLogicHandler {
    * pre-step. ProgressService notices which projects have synced since their cache entries were fetched and refetches
    * exactly those; unchanged projects are served from cache. Valid only before the user has made any selection (the
    * pre-step precedes Step 1), so it returns the selection state to its post-init baseline rather than trying to
-   * preserve stale selections. Losing the connection is expected here, since syncing can take a while, so the fetch is
-   * retried once back online.
+   * preserve stale selections.
+   *
+   * The user may well lose the connection during a long sync, so a fetch that fails for that reason is retried after
+   * reconnecting.
    */
   async reload(): Promise<void> {
     const bundle = await retryWhileDisconnected(
