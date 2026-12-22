@@ -69,8 +69,7 @@ const mockedDialogService = mock(DialogService);
 const mockedAuthService = mock(AuthService);
 
 interface StoryArgs {
-  /** Application online state once the wizard has loaded (i.e. the connection dropped after loading). Offline disables
-   * Generate. */
+  /** Application online state after the wizard has loaded. Offline disables Generate. */
   online: boolean;
   /** The wizard is opened while offline, so it waits on its loading screen for a connection. */
   openedOffline: boolean;
