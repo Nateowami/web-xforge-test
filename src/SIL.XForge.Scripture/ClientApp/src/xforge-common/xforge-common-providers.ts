@@ -1,11 +1,12 @@
 import { HTTP_INTERCEPTORS } from '@angular/common/http';
-import { EnvironmentProviders, makeEnvironmentProviders } from '@angular/core';
+import { EnvironmentProviders, inject, makeEnvironmentProviders, provideAppInitializer } from '@angular/core';
 import { TRANSLOCO_CONFIG, TRANSLOCO_INTERCEPTOR, TRANSLOCO_LOADER } from '@ngneat/transloco';
 import { LtrMarkerInterceptor } from '../app/shared/ltr-marker.interceptor';
 import { AuthHttpInterceptor } from './auth-http-interceptor';
 import { I18nService, TranslationLoader } from './i18n.service';
 import { IndexeddbOfflineStore } from './indexeddb-offline-store';
 import { OfflineStore } from './offline-store';
+import { PendingErrorReportsService } from './pending-error-reports.service';
 import { RealtimeRemoteStore } from './realtime-remote-store';
 import { SharedbRealtimeRemoteStore } from './sharedb-realtime-remote-store';
 
@@ -19,6 +20,10 @@ export function provideXForgeCommon(): EnvironmentProviders {
     { provide: OfflineStore, useExisting: IndexeddbOfflineStore },
     { provide: TRANSLOCO_CONFIG, useValue: I18nService.translocoConfig },
     { provide: TRANSLOCO_LOADER, useClass: TranslationLoader },
-    { provide: TRANSLOCO_INTERCEPTOR, useClass: LtrMarkerInterceptor }
+    { provide: TRANSLOCO_INTERCEPTOR, useClass: LtrMarkerInterceptor },
+    // Nothing else injects this service, so create it here for it to start listening for undelivered reports
+    provideAppInitializer(() => {
+      inject(PendingErrorReportsService);
+    })
   ]);
 }
