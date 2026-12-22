@@ -256,8 +256,8 @@ export class ShareDialogComponent extends ShareBaseComponent {
     // The invitation is read by the recipient, so write it in the language chosen for the invitation link
     const locale: Locale = this.shareLocaleCode;
     if (!this.i18n.isLocaleLoaded(locale)) {
-      // Normally setLocale() has already loaded it. Only when it has not (the user tapped Share while it was still
-      // downloading) may this wait use up the user activation that navigator.share() needs.
+      // Usually skipped, because setLocale() has already loaded the translations. Waiting here risks the browser
+      // rejecting navigator.share(), which it only allows shortly after a click.
       await this.i18n.loadLocale(locale);
     }
     const title: string = this.i18n.translateInLocale(locale, 'share_control.share_title', params);
