@@ -45,8 +45,8 @@ export abstract class RealtimeDoc<T = any, Ops = any, P = any> {
           try {
             await this.subscribePromise;
           } catch {
-            // ShareDB reports that nothing is pending after a failed subscribe as well. The caller of subscribe() is
-            // given that error, so it must not also become an unhandled rejection here.
+            // The caller of subscribe() receives this error. idle$ also emits after a failed subscribe, so rethrowing
+            // here would raise the same error again as an unhandled rejection.
             return;
           }
         }
