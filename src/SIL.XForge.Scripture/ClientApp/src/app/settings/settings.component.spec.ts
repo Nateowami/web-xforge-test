@@ -179,6 +179,55 @@ describe('SettingsComponent', () => {
       expect(env.inputElement(env.basedOnSelect).disabled).toBe(true);
     }));
 
+    it('stays read-only for a serval admin who is not on the project when the project is synced', fakeAsync(() => {
+      const env = new TestEnvironment();
+      when(mockedAuthService.currentUserRoles).thenReturn([SystemRole.ServalAdmin]);
+      when(mockedUserService.currentUserId).thenReturn('serval01');
+      env.setupProject();
+      env.wait();
+      expect(env.inputElement(env.biblicalTermsCheckbox).disabled).toBe(true);
+      expect(env.projectSyncingMessage).toBeNull();
+
+      env.setQueuedCount(1);
+      expect(env.component.form.disabled).toBe(true);
+      expect(env.inputElement(env.biblicalTermsCheckbox).disabled).toBe(true);
+      expect(env.projectSyncingMessage).not.toBeNull();
+
+      env.setQueuedCount(0);
+      expect(env.inputElement(env.biblicalTermsCheckbox).disabled).toBe(true);
+      expect(env.projectSyncingMessage).toBeNull();
+    }));
+
+    it('becomes read-only when a serval admin who is also a project admin is removed from the project', fakeAsync(() => {
+      const env = new TestEnvironment();
+      when(mockedAuthService.currentUserRoles).thenReturn([SystemRole.ServalAdmin]);
+      env.setupProject();
+      env.wait();
+      expect(env.component.form.enabled).toBe(true);
+
+      env.removeUserFromProject('user01');
+      expect(env.component.form.disabled).toBe(true);
+      expect(env.inputElement(env.biblicalTermsCheckbox).disabled).toBe(true);
+      expect(env.inputElement(env.checkingCheckbox).disabled).toBe(true);
+      expect(env.basedOnSelectComponent.isDisabled).toBe(true);
+      expect(env.deleteProjectButton.disabled).toBe(true);
+      expect(env.servalAdminReadOnlyNotice).not.toBeNull();
+      verify(mockedSFProjectService.onlineUpdateSettings(anything(), anything())).never();
+    }));
+
+    it('stays editable for a project admin when the project is synced', fakeAsync(() => {
+      const env = new TestEnvironment();
+      env.setupProject();
+      env.wait();
+      let formValueChanges: number = 0;
+      env.component.form.valueChanges.subscribe(() => formValueChanges++);
+
+      env.setQueuedCount(1);
+      expect(env.component.form.enabled).toBe(true);
+      expect(env.inputElement(env.biblicalTermsCheckbox).disabled).toBe(false);
+      expect(formValueChanges).toBe(0);
+    }));
+
     it('is editable for a serval admin who is also a project admin', fakeAsync(() => {
       const env = new TestEnvironment();
       when(mockedAuthService.currentUserRoles).thenReturn([SystemRole.ServalAdmin]);
@@ -895,6 +944,20 @@ class TestEnvironment {
 
   get viewersShareStatus(): DebugElement {
     return this.fixture.debugElement.query(By.css('#viewers-share-status'));
+  }
+
+  /** Simulates a sync, run by another user, starting or finishing. */
+  setQueuedCount(queuedCount: number): void {
+    const projectDoc = this.realtimeService.get<SFProjectDoc>(SFProjectDoc.COLLECTION, 'project01');
+    void projectDoc.submitJson0Op(op => op.set(p => p.sync.queuedCount, queuedCount), false);
+    this.wait();
+  }
+
+  /** Simulates another user removing the user from the project. */
+  removeUserFromProject(userId: string): void {
+    const projectDoc = this.realtimeService.get<SFProjectDoc>(SFProjectDoc.COLLECTION, 'project01');
+    void projectDoc.submitJson0Op(op => op.unset(p => p.userRoles[userId]), false);
+    this.wait();
   }
 
   makeProjectHaveTextAudio(): void {
