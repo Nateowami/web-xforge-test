@@ -282,14 +282,13 @@ describe('CheckingComponent', () => {
         op.set<number>(puc => puc.selectedChapterNum!, 1);
       });
 
-      // Leave only the JHN 2 question, so that skipping the MAT question is distinguishable from falling back to the
-      // first chapter of the first remaining book (JHN 1)
+      // Archive the JHN 1 questions, leaving one question in MAT and one in JHN 2. Suggesting JHN 2 then shows that the
+      // JHN question was found, since the fallback when no question is found is JHN 1.
       for (let questionNumber = 1; questionNumber <= 14; questionNumber++) {
         env.getQuestionDoc(`q${questionNumber}Id`).submitJson0Op(op => op.set(q => q.isArchived, true));
       }
 
-      // Remove MAT but leave its question active, as sync archives a deleted book's questions after removing the book.
-      // The MAT question sorts before the JHN question, so it must be skipped.
+      // Remove MAT but leave its question active, as sync archives a deleted book's questions after removing the book
       env.component.projectDoc!.submitJson0Op(op => op.remove(p => p.texts, 1), false);
       tick();
       expect(env.component.books).toEqual([43]);
