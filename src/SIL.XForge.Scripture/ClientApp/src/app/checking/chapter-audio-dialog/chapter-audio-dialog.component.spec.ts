@@ -430,7 +430,8 @@ describe('ChapterAudioDialogComponent', () => {
     env.uploadFiles([TestEnvironment.uploadFiles[0]]);
 
     expect(env.wrapperAudio.classList.contains('valid')).toBe(true);
-    // The player disposing its old audio on the new source also pauses it, so check for the explicit stop
+    // Changing the player's source also pauses the old audio, so checking isPlaying alone would not prove that the
+    // dialog called stop()
     expect(stopSpy).toHaveBeenCalledTimes(1);
     expect(audioPlayer.isPlaying).toBe(false);
   }));
