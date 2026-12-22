@@ -1624,7 +1624,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
 
   /**
    * Checks that the routed book and chapter are in the project, as a bookmark or refresh can name one that a sync has
-   * since removed. Returns false if they are not and the page is leaving.
+   * since removed. Returns whether to go on loading the page; if false, the user is being sent to the overview.
    */
   private async ensureRoutedTextExists(
     projectDoc: SFProjectProfileDoc,
@@ -1641,11 +1641,12 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
       void this.router.navigateByUrl(`/projects/${projectDoc.id}/checking`, { replaceUrl: true });
       return false;
     }
-    // The project's offline copy can be older than the server's, such as when a sync added the book while the user
-    // was away, so only say it was deleted once the server agrees. Offline, load the page as usual.
+    // Offline, the server can't confirm that the text was deleted, so load the page as usual
     if (!isOnline) {
       return true;
     }
+    // The project's offline copy can be older than the server's, such as when a sync added the book while the user
+    // was away, so only say it was deleted once the server agrees
     if (await this.confirmTextExists(projectDoc, bookNum, chapterNum)) {
       return true;
     }
