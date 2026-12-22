@@ -17,7 +17,7 @@ import { CheckingScriptureAudioPlayerComponent } from './checking-scripture-audi
 
 const audioFile = 'test-audio-player.webm';
 const textDocId: TextDocId = new TextDocId('project01', 1, 1);
-// Only the book name the label shows, so the test can tell the two languages apart
+// Stub Spanish translations, with only the book name that the verse label needs
 const es = { canon: { book_names: { GEN: 'Génesis' } } };
 
 describe('ScriptureAudioComponent', () => {
