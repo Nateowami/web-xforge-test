@@ -215,8 +215,8 @@ export class JoinComponent extends DataLoadingComponent {
    */
   private async askToConnect(): Promise<boolean> {
     const dialog: GenericDialogRef<void> = this.dialogService.openMessage('join.please_connect_to_use_link');
-    // The online flag can already be true here, either because it never noticed the failure or because it has recovered
-    // since, so it may not change again. Ask the server itself, at intervals and whenever the flag is updated.
+    // Waiting for the online flag to become true isn't enough. It may already be true, if it missed the failure or has
+    // recovered since. So ping the server, at intervals and whenever the app comes online.
     const serverReachable$ = merge(
       interval(SERVER_CHECK_INTERVAL_MS),
       this.onlineStatusService.onlineStatus$.pipe(
