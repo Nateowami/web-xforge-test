@@ -227,6 +227,30 @@ describe('JoinComponent', () => {
     verify(mockedRouter.navigateByUrl('/projects', anything())).never();
   }));
 
+  it('asks to connect again when the retry also gets no response', fakeAsync(() => {
+    const callback = (_: TestEnvironment): void => {
+      when(mockedSFProjectService.onlineJoinWithShareKey(anything()))
+        .thenReject(noResponseError())
+        .thenReject(noResponseError())
+        .thenResolve('project01');
+    };
+    const env = new TestEnvironment({ callback, isOnline: false, isLoggedIn: true, offlineDialogStaysOpen: true });
+
+    env.onlineStatus = true;
+    verify(mockedDialogService.openMessage('join.please_connect_to_use_link')).twice();
+    verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).twice();
+
+    // SUT
+    env.onlineStatus = false;
+    env.onlineStatus = true;
+
+    expect(env.offlineDialogClose).toHaveBeenCalledTimes(2);
+    verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).thrice();
+    verify(mockedDialogService.message(anything())).never();
+    verify(mockedRouter.navigateByUrl('/projects/project01', anything())).once();
+    verify(mockedRouter.navigateByUrl('/projects', anything())).never();
+  }));
+
   it('does not join when the connection comes back after the user closed the offline dialog', fakeAsync(() => {
     const callback = (_: TestEnvironment): void => {
       when(mockedSFProjectService.onlineJoinWithShareKey(anything())).thenReject(noResponseError());
@@ -313,6 +337,36 @@ describe('JoinComponent', () => {
       tick();
       verify(mockedRouter.navigateByUrl('/projects/project01', anything())).once();
       expect().nothing();
+    }));
+
+    it('joins once the connection comes back when it is lost after creating the account', fakeAsync(() => {
+      when(mockedAnonymousService.generateAccount(anything(), anything(), anything())).thenCall(() => {
+        when(mockedAuthService.isLoggedIn).thenResolve(true);
+      });
+      let resolveRetry: (projectId: string) => void = () => {};
+      const callback = (_: TestEnvironment): void => {
+        when(mockedSFProjectService.onlineJoinWithShareKey(anything()))
+          .thenReject(noResponseError())
+          .thenReturn(new Promise<string>(resolve => (resolveRetry = resolve)));
+      };
+      const env = new TestEnvironment({ callback, offlineDialogStaysOpen: true });
+      env.displayName = 'Test Name';
+      env.click(env.submitButton);
+      env.onlineStatus = false;
+      verify(mockedDialogService.openMessage('join.please_connect_to_use_link')).once();
+
+      // SUT
+      env.onlineStatus = true;
+
+      expect(env.offlineDialogClose).toHaveBeenCalledTimes(1);
+      verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).twice();
+      expect(env.submitButton.nativeElement.disabled).withContext('retrying').toBeTrue();
+
+      resolveRetry('project01');
+      tick();
+      verify(mockedAnonymousService.generateAccount(anything(), anything(), anything())).once();
+      verify(mockedRouter.navigateByUrl('/projects/project01', anything())).once();
+      verify(mockedRouter.navigateByUrl('/projects', anything())).never();
     }));
 
     it('redirect to home when using an invalid share link', fakeAsync(() => {
