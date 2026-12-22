@@ -1,6 +1,6 @@
 import { fakeAsync, tick } from '@angular/core/testing';
 import Bugsnag, { Client, Event } from '@bugsnag/js';
-import { BugsnagService, DELIVERY_TIMEOUT_MS } from './bugsnag.service';
+import { BugsnagService, DeliveryResult } from './bugsnag.service';
 
 describe('BugsnagService', () => {
   it('reports errors as cancelled when Bugsnag is not started', async () => {
@@ -48,16 +48,18 @@ describe('BugsnagService', () => {
       expect(result.error).toBe(env.deliveryError);
     });
 
-    it('reports an event as cancelled if Bugsnag does not report back on delivering it', fakeAsync(() => {
-      // Bugsnag's delivery only logs errors thrown while sending, without calling back
-      const env = new TestEnvironment({ deliveryCallsBack: false });
-      let outcome: string | undefined;
-      void env.service.notify(new Error('some error'), () => {}).then(result => (outcome = result.outcome));
+    it('reports a delivery that takes minutes to fail as unreachable, with its event', fakeAsync(() => {
+      // On a connection that drops packets, the browser can take this long to give up on the request
+      const deliveryDelayMs = 5 * 60_000;
+      const env = new TestEnvironment({ deliveryDelayMs: deliveryDelayMs });
+      env.deliveryError = new Error('Request failed with status 0');
+      let result: DeliveryResult | undefined;
+      void env.service.notify(new Error('some error'), () => {}).then(r => (result = r));
 
-      tick(DELIVERY_TIMEOUT_MS - 1);
-      expect(outcome).toBeUndefined();
+      tick(deliveryDelayMs - 1);
+      expect(result).toBeUndefined();
       tick(1);
-      expect(outcome).toEqual('cancelled');
+      expect(result).toEqual({ outcome: 'unreachable', event: env.sentEvents[0], error: env.deliveryError });
     }));
 
     it('reports an event cancelled by its limit of events per page as cancelled, not delivered', async () => {
@@ -104,7 +106,7 @@ class TestEnvironment {
   deliveryError: Error | null = null;
   private readonly client: Client;
 
-  constructor({ maxEvents, deliveryCallsBack = true }: { maxEvents?: number; deliveryCallsBack?: boolean } = {}) {
+  constructor({ maxEvents, deliveryDelayMs }: { maxEvents?: number; deliveryDelayMs?: number } = {}) {
     this.client = Bugsnag.createClient({
       apiKey: '0123456789abcdef0123456789abcdef',
       autoDetectErrors: false,
@@ -119,7 +121,8 @@ class TestEnvironment {
     (this.client as any)._setDelivery(() => ({
       sendEvent: (payload: { events: Event[] }, cb: (err: Error | null) => void) => {
         this.sentEvents.push(...payload.events);
-        if (deliveryCallsBack) cb(this.deliveryError);
+        if (deliveryDelayMs == null) cb(this.deliveryError);
+        else setTimeout(() => cb(this.deliveryError), deliveryDelayMs);
       },
       sendSession: (_payload: unknown, cb: (err: Error | null) => void) => cb(null)
     }));
