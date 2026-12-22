@@ -93,7 +93,7 @@ function setUpMocks(args: StoryState): void {
 
   const realtimeService: TestRealtimeService = TestBed.inject<TestRealtimeService>(TestRealtimeService);
   realtimeService.addSnapshot<SFProjectProfile>(SFProjectProfileDoc.COLLECTION, { id: projectId, data: project });
-  when(mockedSFProjectService.getProfile(anything())).thenCall(id =>
+  when(mockedSFProjectService.getProfileIfReadable(anything())).thenCall(id =>
     realtimeService.subscribe(SFProjectProfileDoc.COLLECTION, id)
   );
 
