@@ -21,7 +21,7 @@ import { ActivatedRoute, NavigationBehaviorOptions, Router } from '@angular/rout
 import { TranslocoModule } from '@ngneat/transloco';
 import { Canon, VerseRef } from '@sillsdev/scripture';
 import { AngularSplitModule, SplitComponent } from 'angular-split';
-import { cloneDeep, debounce } from 'lodash-es';
+import { cloneDeep, debounce, isEqual } from 'lodash-es';
 import { Operation } from 'realtime-server/lib/esm/common/models/project-rights';
 import { Answer, AnswerStatus } from 'realtime-server/lib/esm/scriptureforge/models/answer';
 import { AudioTiming } from 'realtime-server/lib/esm/scriptureforge/models/audio-timing';
@@ -62,7 +62,13 @@ import { getExistingChapterNum } from '../../shared/utils';
 import { getVerseRefFromSegmentRef, getVerseStrFromSegmentRef } from '../../shared/verse-utils';
 import { ChapterAudioDialogData } from '../chapter-audio-dialog/chapter-audio-dialog.component';
 import { ChapterAudioDialogService } from '../chapter-audio-dialog/chapter-audio-dialog.service';
-import { BookChapter, CheckingUtils, isQuestionScope, QuestionScope } from '../checking.utils';
+import {
+  BookChapter,
+  bookChapterMatchesVerseRef,
+  CheckingUtils,
+  isQuestionScope,
+  QuestionScope
+} from '../checking.utils';
 import { QuestionDialogData } from '../question-dialog/question-dialog.component';
 import { QuestionDialogService } from '../question-dialog/question-dialog.service';
 import { AnswerAction, CheckingAnswersComponent } from './checking-answers/checking-answers.component';
@@ -78,6 +84,14 @@ interface Summary {
   unread: number;
   read: number;
   answered: number;
+}
+
+/**
+ * Identifies the project and scope that a questions query covers, to tell whether a route needs a new query. The book is
+ * undefined when all books are in scope, and the chapter is undefined when the whole book is.
+ */
+interface QuestionsQueryTarget extends BookChapter {
+  projectId: string;
 }
 
 @Component({
@@ -191,6 +205,10 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
   private _isDrawerPermanent: boolean = true;
   private _chapter?: number;
   private questionsQuery?: RealtimeQuery<QuestionDoc>;
+  /** What `questionsQuery` was created for. */
+  private questionsQueryTarget?: QuestionsQueryTarget;
+  /** The verse of the last question that this page navigated to, whose chapter may no longer exist in the book. */
+  private navigatedQuestionVerseRef?: VerseRefData;
   private _activeQuestionVerseRef?: VerseRef;
   private questionsSub?: Subscription;
   private textAudioQuery?: RealtimeQuery<TextAudioDoc>;
@@ -541,9 +559,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
             routeBookId != null && routeBookId !== 'all' ? Canon.bookIdToNumber(routeBookId) : undefined;
 
           const prevProjectId: string = this.projectDoc == null ? '' : this.projectDoc.id;
-          const prevChapterNum: number | undefined = this.chapter;
           const prevBookNum: number | undefined = this.book;
-          const prevScope: QuestionScope | undefined = this.activeQuestionScope;
 
           // Reroute if invalid scope or scope not specified
           if (!isQuestionScope(routeScope)) {
@@ -570,6 +586,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
 
             this.books = this.projectDoc.data.texts.map(t => t.bookNum).sort((a, b) => a - b) ?? [];
             this.initQuestionFilters();
+            this.navigatedQuestionVerseRef = undefined;
 
             this.projectUserConfigDoc = await this.projectService.getUserConfig(
               routeProjectId,
@@ -614,30 +631,15 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
               .subscribe(() => this.onRemovedFromProject());
           }
 
-          this.activeQuestionScope = routeScope;
-
-          // Reroute to the book's first chapter if the routed chapter does not exist in the book, unless the route is
-          // for the active question (a question can still be in a chapter that has since been removed)
-          const existingChapterNum: number | undefined = getExistingChapterNum(
-            this.projectDoc?.data,
-            routeBookNum,
-            routeChapterNum
-          );
-          const activeQuestionVerseRef: VerseRefData | undefined =
-            this.questionsList?.activeQuestionDoc?.data?.verseRef;
-          const isActiveQuestionChapter: boolean =
-            activeQuestionVerseRef?.bookNum === routeBookNum && activeQuestionVerseRef?.chapterNum === routeChapterNum;
-          if (
-            routeChapterNum != null &&
-            existingChapterNum != null &&
-            existingChapterNum !== routeChapterNum &&
-            !isActiveQuestionChapter
-          ) {
-            this.navigateBookChapter(routeProjectId, routeScope, routeBookNum, existingChapterNum, {
+          const redirectChapterNum: number | undefined = this.getRedirectChapterNum(routeBookNum, routeChapterNum);
+          if (redirectChapterNum != null) {
+            this.navigateBookChapter(routeProjectId, routeScope, routeBookNum, redirectChapterNum, {
               replaceUrl: true
             });
             return;
           }
+
+          this.activeQuestionScope = routeScope;
 
           // If book/chapter is specified in route, use routed book/chapter even if it contains no questions
           if (routeBookNum != null && routeChapterNum != null) {
@@ -678,24 +680,20 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
             return;
           }
 
-          // Determine if a new questions query is needed.
-          // Reload questions if any of the following are true:
-          // - project changed
-          // - scope changed
-          // - book changed and scope is not 'all'
-          // - chapter changed and scope is chapter
-          if (
-            routeProjectId !== prevProjectId ||
-            routeScope !== prevScope ||
-            (routeScope !== 'all' && routeBookNum !== prevBookNum) ||
-            (routeScope === 'chapter' && (routeChapter == null ? undefined : parseInt(routeChapter)) !== prevChapterNum)
-          ) {
+          // Reload questions if the current questions query is not for the routed project and scope
+          const questionsQueryTarget: QuestionsQueryTarget = {
+            projectId: routeProjectId,
+            bookNum: routeScope === 'all' ? undefined : routeBookNum,
+            chapterNum: routeScope === 'chapter' ? routeChapterNum : undefined
+          };
+          if (!isEqual(questionsQueryTarget, this.questionsQueryTarget)) {
             this.cleanup();
+            this.questionsQueryTarget = questionsQueryTarget;
             this.questionsQuery = await this.checkingQuestionsService.queryQuestions(
               routeProjectId,
               {
-                bookNum: routeScope === 'all' ? undefined : routeBookNum,
-                chapterNum: routeScope === 'chapter' ? routeChapterNum : undefined,
+                bookNum: questionsQueryTarget.bookNum,
+                chapterNum: questionsQueryTarget.chapterNum,
                 sort: true,
                 activeOnly: true
               },
@@ -1590,6 +1588,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
       this.questionsQuery.dispose();
     }
     this.questionsQuery = undefined;
+    this.questionsQueryTarget = undefined;
     this.projectDoc = undefined;
     this.changeDetector.markForCheck();
   }
@@ -1690,6 +1689,33 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
   }
 
   /**
+   * Gets the chapter to redirect to when the routed chapter does not exist in the book. There is no redirect from the
+   * chapter of a question that this page navigated to, so that a question can be opened after its chapter is removed.
+   * @returns The chapter to redirect to, or undefined if the route should be used as is.
+   */
+  private getRedirectChapterNum(
+    routeBookNum: number | undefined,
+    routeChapterNum: number | undefined
+  ): number | undefined {
+    if (routeChapterNum == null) return undefined;
+
+    const routeBookChapter: BookChapter = { bookNum: routeBookNum, chapterNum: routeChapterNum };
+    if (
+      this.navigatedQuestionVerseRef != null &&
+      bookChapterMatchesVerseRef(routeBookChapter, this.navigatedQuestionVerseRef)
+    ) {
+      return undefined;
+    }
+
+    const existingChapterNum: number | undefined = getExistingChapterNum(
+      this.projectDoc?.data,
+      routeBookNum,
+      routeChapterNum
+    );
+    return existingChapterNum === routeChapterNum ? undefined : existingChapterNum;
+  }
+
+  /**
    * Determines a suggested navigation book/chapter using the following priority, constrained by route book if provided.
    * - From last user selected question
    * - From first question
@@ -1771,6 +1797,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
     if (nextVerseRef.chapterNum !== this.chapter || nextVerseRef.bookNum !== this.book) {
       // Store in order to set active question after navigation
       this.questionsList!.activeQuestionDoc = questionDoc;
+      this.navigatedQuestionVerseRef = nextVerseRef;
 
       this.navigateBookChapter(
         this.projectDoc!.id,
