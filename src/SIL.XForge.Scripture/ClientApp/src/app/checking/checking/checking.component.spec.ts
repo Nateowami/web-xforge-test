@@ -3665,8 +3665,9 @@ class TestEnvironment {
   }
 
   /**
-   * Opens the Scripture audio player with a fake player that has played partway into the chapter, up to the given
-   * verse, which is highlighted. The returned state is what the fake player reads and its controls change.
+   * Opens the Scripture audio player, replaces it with a fake that is playing partway through the chapter, and
+   * highlights the given verse. The returned object is the fake's live state: tests can change it (e.g. to pause), and
+   * calling play() or stop() on the fake updates it.
    */
   playChapterAudioToVerse(segmentRef: string): { isPlaying: boolean; currentTime: number } {
     this.component.toggleAudio();
