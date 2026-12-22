@@ -417,7 +417,7 @@ describe('DraftImportWizardComponent', () => {
     const selectProjectMessage = 'Please select the project you want to add the draft to';
     const cannotEditMessage = 'You do not have permission to edit this project';
 
-    // The steps in SF-4004: try to continue with text that is not a project, which asks for a project
+    // Try to continue with text that is not a project, which asks for a project
     env.typeInProjectSelect('invalidProject');
     env.nextButton(1).click();
     env.wait();
@@ -427,7 +427,7 @@ describe('DraftImportWizardComponent', () => {
     env.selectProject('paratext04');
     expect(env.component.canEditProject).toBe(false);
     expect(env.errorNotices).toContain(cannotEditMessage);
-    // The earlier click on Next must not leave a wait message that never ends: this project never loads further
+    // The earlier click on Next must not show a wait message, as nothing more loads for a project they cannot edit
     expect(env.errorNotices).not.toContain(selectProjectMessage);
     expect(env.errorNotices).not.toContain('Please wait for the project to load');
     expect(env.nextButton(1).disabled).toBe(true);
