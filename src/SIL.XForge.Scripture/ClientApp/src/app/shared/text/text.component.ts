@@ -1988,9 +1988,9 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Handler for mousedown event on quill DOM element. A triple click would normally select the paragraph, but when the
-   * paragraph holds several verses the browser collapses that selection onto a verse number, which can move the cursor
-   * into the previous segment. Select the whole current segment instead.
+   * Handler for mousedown event on quill DOM element. Makes a triple click select the text of the current segment, up
+   * to the first note within that text. The browser would select the paragraph, but when the paragraph holds several
+   * verses that selection can collapse onto a verse number, which moves the cursor into the previous segment.
    */
   private onMousedown(ev: MouseEvent): void {
     if (
@@ -2008,8 +2008,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     if (clickedSegmentRef != null && clickedSegmentRef !== this._segment.ref) {
       return;
     }
-    // The first pass moves the start past any embeds at the start of the segment, the second ends the selection at the
-    // next note embed, as adjustSelection() would
+    // Move the start past any embeds at the start of the segment before ending the selection at the next note. In a
+    // single pass, a note at the start of the segment would leave the selection empty.
     const segmentSel: Range | null = this.conformToValidSelectionForCurrentSegment(this._segment.range);
     const sel: Range | null =
       segmentSel == null ? null : this.conformToValidSelectionForCurrentSegment(segmentSel, false);
