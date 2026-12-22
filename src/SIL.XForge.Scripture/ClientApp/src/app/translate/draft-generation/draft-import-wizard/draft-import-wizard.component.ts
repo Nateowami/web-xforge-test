@@ -187,7 +187,7 @@ export class DraftImportWizardComponent implements OnInit {
   projectLoadingFailed = false;
   sourceProjectId?: string;
   triedToAdvanceTooSoon = false;
-  /** Incremented on each project selection, so an earlier selection still loading can tell it has been replaced. */
+  /** Incremented on each project selection, so work started for an earlier one can tell it has been replaced. */
   private projectSelectionCount = 0;
   draftHasLowConfidence = false;
   bookNameWithLowConfidence: string = '';
@@ -525,25 +525,26 @@ export class DraftImportWizardComponent implements OnInit {
   }
 
   async projectSelected(paratextId: string | undefined): Promise<void> {
-    const selection = ++this.projectSelectionCount;
+    const selection: number = ++this.projectSelectionCount;
+    this.isLoadingProject = true;
+    try {
+      await this.applyProjectSelection(paratextId, selection);
+    } finally {
+      // A newer selection owns the flag now, and may still be loading its own project
+      if (selection === this.projectSelectionCount) this.isLoadingProject = false;
+    }
+  }
+
+  private async applyProjectSelection(paratextId: string | undefined, selection: number): Promise<void> {
     if (paratextId == null) {
-      this.isLoadingProject = false;
-      this.targetProjectDoc$.next(undefined);
-      this.projectSelectionForm.patchValue({ targetParatextId: undefined });
-      this.selectedParatextProject = undefined;
-      this.resetProjectValidation();
-      this.resetImportState();
+      this.clearSelectedProject();
       return;
     }
 
     const paratextProject = this.projects.find(p => p.paratextId === paratextId);
     if (paratextProject == null) {
-      this.isLoadingProject = false;
+      this.clearSelectedProject();
       this.canEditProject = false;
-      this.targetProjectDoc$.next(undefined);
-      this.projectSelectionForm.patchValue({ targetParatextId: undefined });
-      this.selectedParatextProject = undefined;
-      this.resetImportState();
       return;
     }
 
@@ -565,33 +566,31 @@ export class DraftImportWizardComponent implements OnInit {
       // If the project still needs connection, we will analyze after connecting
       if (!this.needsConnection) {
         // Get the project profile to analyze
-        this.isLoadingProject = true;
-        try {
-          const projectDoc = await this.projectService.get(this.targetProjectId);
-          if (selection !== this.projectSelectionCount) return;
-          await this.loadTargetProjectAndValidate(projectDoc);
-        } finally {
-          // A newer selection owns the flag now, and may still be loading its own project
-          if (selection === this.projectSelectionCount) this.isLoadingProject = false;
-        }
+        const projectDoc = await this.projectService.get(this.targetProjectId);
+        if (selection !== this.projectSelectionCount) return;
+        await this.loadTargetProjectAndValidate(projectDoc);
       } else {
-        this.isLoadingProject = false;
         // We require the user to be able to connect to the project and edit texts
         this.canEditProject = paratextProject.isConnectable && roleCanEditTexts(paratextProject.role);
         this.targetProjectDoc$.next(undefined);
       }
     } else {
       // Need to create SF project - this will happen after connection step
-      this.isLoadingProject = true;
-      try {
-        this.targetProjectId = undefined;
-        this.needsConnection = true;
-        this.canEditProject = paratextProject.isConnectable;
-        this.targetProjectDoc$.next(undefined);
-      } finally {
-        this.isLoadingProject = false;
-      }
+      this.targetProjectId = undefined;
+      this.needsConnection = true;
+      this.canEditProject = paratextProject.isConnectable;
+      this.targetProjectDoc$.next(undefined);
     }
+  }
+
+  private clearSelectedProject(): void {
+    this.targetProjectId = undefined;
+    this.needsConnection = false;
+    this.targetProjectDoc$.next(undefined);
+    this.projectSelectionForm.patchValue({ targetParatextId: undefined });
+    this.selectedParatextProject = undefined;
+    this.resetProjectValidation();
+    this.resetImportState();
   }
 
   private async loadTargetProjectAndValidate(projectDoc: SFProjectDoc): Promise<void> {
@@ -687,17 +686,18 @@ export class DraftImportWizardComponent implements OnInit {
   private async loadTargetProgress(): Promise<void> {
     const projectId: string | undefined = this.targetProjectId;
     if (projectId == null) return;
+    const selection: number = this.projectSelectionCount;
     this.targetProgress = { status: 'loading' };
 
     let progress: ProjectProgress;
     try {
       progress = await this.progressService.getProgress(projectId, { maxStalenessMs: 0 });
     } catch {
-      if (projectId === this.targetProjectId) this.targetProgress = { status: 'failed' };
+      if (selection === this.projectSelectionCount) this.targetProgress = { status: 'failed' };
       return;
     }
-    // Ignore the result if the user chose another project while it was being fetched
-    if (projectId !== this.targetProjectId) return;
+    // Ignore the result if the user changed or cleared the selected project while it was being fetched
+    if (selection !== this.projectSelectionCount) return;
     this.targetProgress = { status: 'loaded', progress };
     this.countSelectedBooksWithLowConfidence();
     this.analyzeBooksForOverwriteConfirmation(progress);

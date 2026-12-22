@@ -670,6 +670,48 @@ describe('DraftImportWizardComponent', () => {
     expect(env.component.booksWithExistingText).toEqual([]);
     expect(env.component.showOverwriteConfirmation).toBe(false);
   }));
+
+  it('ignores a progress request that fails after the project box was cleared', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.wait();
+    let rejectProgress!: (error: Error) => void;
+    reset(mockProgressService);
+    when(mockProgressService.getProgress('project04', anything())).thenReturn(
+      new Promise((_resolve, reject) => (rejectProgress = reject))
+    );
+    env.selectProject('paratext04');
+    expect(env.component.isLoadingProject).toBe(true);
+
+    env.typeInProjectSelect('invalidProject');
+    rejectProgress(new Error('offline'));
+    env.wait();
+
+    expect(env.component.targetProjectId).toBeUndefined();
+    expect(env.component.isLoadingProject).toBe(false);
+    expect(env.overwriteCheckNotice).toBeNull();
+    expect(env.nextButton(1).disabled).toBe(false);
+  }));
+
+  it('does not advance with the previous project while a new selection is being saved', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.wait();
+    env.selectProject('paratext03');
+    expect(env.component.readyToAdvanceFromProjectSelection).toBe(true);
+
+    let resolveSave!: () => void;
+    spyOn(env.component.projectUserConfigDoc!, 'submitJson0Op').and.returnValue(
+      new Promise<boolean>(resolve => (resolveSave = () => resolve(true)))
+    );
+    env.selectProject('paratext04');
+    env.nextButton(1).click();
+    env.wait();
+    env.isStepVisible(1);
+
+    resolveSave();
+    env.wait();
+    expect(env.component.targetProjectId).toBe('project04');
+    expect(env.component.readyToAdvanceFromProjectSelection).toBe(true);
+  }));
 });
 
 class TestEnvironment {
