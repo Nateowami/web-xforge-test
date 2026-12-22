@@ -311,7 +311,6 @@ interface TestEnvironmentArgs {
   activeProjectParatextId?: string;
   projectDocs?: SFProjectProfileDoc[];
   isOnline?: boolean;
-  /** Passed to the dialog as data. */
   requireProjectReference?: boolean;
   source?: FeedbackSourcePage;
 }

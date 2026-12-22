@@ -80,7 +80,7 @@ export class UserFeedbackComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    // Built once the source input is set, as the message depends on it
+    // The message depends on the source input, which is not available until ngOnInit
     this.feedbackPrompt = this.i18n.interpolate(FEEDBACK_PROMPT_KEYS[this.source], {
       siteName: this.brandingService.siteName
     });
