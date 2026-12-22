@@ -8,21 +8,18 @@ import { NodeConfig } from '@bugsnag/node';
  * - unreachable: the request got no response, usually because the device is offline.
  * - rejected: Bugsnag's server responded with an error status.
  * - cancelled: Bugsnag decided not to send it, e.g. because it is not started or because of its limit of 10 events per
- *   page (reset on navigation), which failed deliveries also count towards. Also used when Bugsnag does not report back
- *   in time.
+ *   page (reset on navigation), which failed deliveries also count towards.
  */
 export type DeliveryOutcome = 'delivered' | 'unreachable' | 'rejected' | 'cancelled';
 
+/** Tells the caller of BugsnagService.notify what became of its error, so that it can keep reports that failed. */
 export interface DeliveryResult {
   outcome: DeliveryOutcome;
-  /** The event Bugsnag created for the error, unless Bugsnag is not started. */
+  /** The event Bugsnag created for the error. Only missing when Bugsnag is not started. */
   event?: Event;
   /** Why delivery failed. */
   error?: unknown;
 }
-
-/** How long to wait for Bugsnag to report on a delivery, as it does not report back if sending throws. */
-export const DELIVERY_TIMEOUT_MS = 60_000;
 
 /**
  * Wrapper around Bugsnag. This injectable service can be mocked to make dependencies of it testable.
@@ -51,12 +48,14 @@ export class BugsnagService {
   /**
    * Reports an error to Bugsnag. `onError` can modify the event before it is sent, and is only called if Bugsnag is
    * going to send it.
+   *
+   * The promise can take minutes to resolve on a connection that drops packets, and never resolves if sending throws, as
+   * Bugsnag then does not report back.
    */
   notify(error: NotifiableError, onError: (event: Event) => void): Promise<DeliveryResult> {
     if (!Bugsnag.isStarted()) return Promise.resolve({ outcome: 'cancelled' });
     return new Promise(resolve => {
       let reachedOnError = false;
-      const timeout = setTimeout(() => resolve({ outcome: 'cancelled' }), DELIVERY_TIMEOUT_MS);
       Bugsnag.notify(
         error,
         event => {
@@ -66,7 +65,6 @@ export class BugsnagService {
           onError(event);
         },
         (err, event) => {
-          clearTimeout(timeout);
           // Bugsnag also reports success when it cancels an event, so tell the two apart
           if (err != null) resolve({ outcome: BugsnagService.failureOutcome(err), event, error: err });
           else resolve({ outcome: reachedOnError ? 'delivered' : 'cancelled', event });
