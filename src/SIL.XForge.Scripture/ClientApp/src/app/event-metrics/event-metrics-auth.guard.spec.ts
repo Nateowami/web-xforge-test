@@ -101,10 +101,10 @@ describe('EventMetricsAuthGuard', () => {
         data: createTestUser({ sites: { sf: { projects: [project01, project02] } } })
       } as UserDoc);
 
-      when(mockedProjectService.getProfile(project01)).thenResolve({
+      when(mockedProjectService.getProfileIfReadable(project01)).thenResolve({
         data: createTestProjectProfile({ userRoles: { user01: SFProjectRole.ParatextAdministrator } })
       } as SFProjectProfileDoc);
-      when(mockedProjectService.getProfile(project02)).thenResolve({
+      when(mockedProjectService.getProfileIfReadable(project02)).thenResolve({
         data: createTestProjectProfile({ userRoles: { user01: SFProjectRole.ParatextTranslator } })
       } as SFProjectProfileDoc);
     }

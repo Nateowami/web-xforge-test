@@ -22,6 +22,7 @@ import { LocationService } from 'xforge-common/location.service';
 import { RealtimeQuery } from 'xforge-common/models/realtime-query';
 import { ProjectService } from 'xforge-common/project.service';
 import { QueryParameters, QueryResults } from 'xforge-common/query-parameters';
+import { isReadDeniedError } from 'xforge-common/realtime-remote-store';
 import { RealtimeService } from 'xforge-common/realtime.service';
 import { RetryingRequest, RetryingRequestService } from 'xforge-common/retrying-request.service';
 import { EventMetric } from '../event-metrics/event-metric';
@@ -138,6 +139,21 @@ export class SFProjectService extends ProjectService<SFProject, SFProjectDoc> {
   /** Returns the project profile with the project data that all project members can access. */
   getProfile(id: string): Promise<SFProjectProfileDoc> {
     return this.realtimeService.subscribe(SFProjectProfileDoc.COLLECTION, id);
+  }
+
+  /**
+   * Gets the project profile, or undefined if the realtime server denies reading it. That happens when the user was
+   * removed from the project while the app was closed or offline, and the user doc from IndexedDB still lists it.
+   */
+  async getProfileIfReadable(id: string): Promise<SFProjectProfileDoc | undefined> {
+    try {
+      return await this.getProfile(id);
+    } catch (error) {
+      if (isReadDeniedError(error)) {
+        return undefined;
+      }
+      throw error;
+    }
   }
 
   getUserConfig(id: string, userId: string): Promise<SFProjectUserConfigDoc> {
