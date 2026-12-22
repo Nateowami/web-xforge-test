@@ -343,7 +343,7 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
         // The user may have navigated to another chapter while this draft was being fetched, in which case the result
         // must not be kept as the current chapter's draft. The current chapter's own fetch is either in flight or
         // complete, so nothing is lost by discarding this one.
-        if (this.textDocId == null || textDocId.toString() !== this.textDocId.toString()) {
+        if (!this.isCurrentChapter(textDocId)) {
           return;
         }
         // Look for verses that contain text. If these are present, this is a non-empty draft
@@ -409,8 +409,10 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
       }
     }
 
-    const projectId: string = this.textDocId.projectId;
-    const scriptureRange: string = Canon.bookNumberToId(this.textDocId.bookNum) + ' ' + this.textDocId.chapterNum;
+    // The user can move to another chapter before the outcome is known, so keep track of which chapter this is for
+    const textDocId: TextDocId = this.textDocId;
+    const projectId: string = textDocId.projectId;
+    const scriptureRange: string = Canon.bookNumberToId(textDocId.bookNum) + ' ' + textDocId.chapterNum;
     const timestamp = new Date(this.selectedRevision.timestamp);
 
     // Set this before starting, as it can take a while to find out that SignalR cannot connect
@@ -421,36 +423,50 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
       )
       .pipe(quietTakeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: ({ state }) => this.updateDraftApplyState(projectId, state),
-        error: (err: unknown) => this.handleApplyDraftError(err)
+        next: ({ state }) => this.updateDraftApplyState(textDocId, state),
+        error: (err: unknown) => this.handleApplyDraftError(textDocId, err)
       });
   }
 
   /**
-   * Handler for SignalR notifications when applying a draft.
+   * Handler for progress in applying a draft, which comes from SignalR notifications or from asking the server.
    *
-   * @param projectId The project identifier.
+   * @param textDocId The chapter that the draft is being applied to, which may no longer be the current chapter.
    * @param draftApplyState The draft apply state from the backend.
    */
-  updateDraftApplyState(projectId: string, draftApplyState: DraftApplyState): void {
-    if (projectId !== this.textDocId?.projectId) return;
-    if (isDraftApplyFinished(draftApplyState)) {
+  updateDraftApplyState(textDocId: TextDocId, draftApplyState: DraftApplyState): void {
+    const isFinished: boolean = isDraftApplyFinished(draftApplyState);
+    if (isFinished) void this.textDocService.notifyChanges(textDocId);
+    if (!this.isCurrentChapter(textDocId)) return;
+    if (isFinished) {
       this.draftCheckState = 'draft-present';
       this.isDraftApplied = draftApplyState.status === DraftApplyStatus.Successful;
       this.userAppliedDraft = this.isDraftApplied;
-      void this.textDocService.notifyChanges(this.textDocId);
     } else {
       // Ensure that the UI reflects that a draft is being applied
       this.draftCheckState = 'draft-applying';
     }
   }
 
-  private handleApplyDraftError(err: unknown): void {
-    // The state will have changed already if the user has since moved to another chapter
-    if (this.draftCheckState === 'draft-applying') this.draftCheckState = 'draft-present';
+  private isCurrentChapter(textDocId: TextDocId): boolean {
+    return textDocId.toString() === this.textDocId?.toString();
+  }
 
-    // The draft may have been applied, in which case the chapter updates in the editor, so there is no error to show
-    if (err instanceof DraftApplyOutcomeUnknownError) return;
+  private handleApplyDraftError(textDocId: TextDocId, err: unknown): void {
+    if (this.isCurrentChapter(textDocId) && this.draftCheckState === 'draft-applying') {
+      this.draftCheckState = 'draft-present';
+    }
+
+    if (err instanceof DraftApplyOutcomeUnknownError) {
+      // The draft may have been applied, so reload the chapter as if it was, and let the user check it
+      void this.textDocService.notifyChanges(textDocId);
+      this.noticeService.show(
+        this.i18n.translateStatic('editor_draft_tab.apply_outcome_unknown', {
+          bookChapterName: this.i18n.localizeBookChapter(textDocId.bookNum, textDocId.chapterNum)
+        })
+      );
+      return;
+    }
 
     if (err instanceof CommandError && err.code === CommandErrorCode.Forbidden) {
       this.noticeService.showError(this.i18n.translateStatic('editor_draft_tab.permission_error'));
