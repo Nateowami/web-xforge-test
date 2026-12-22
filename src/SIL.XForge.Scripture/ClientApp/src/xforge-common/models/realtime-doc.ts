@@ -131,7 +131,7 @@ export abstract class RealtimeDoc<T = any, Ops = any, P = any> {
    */
   async submit(ops: Ops, source?: any): Promise<void> {
     // update offline data when the op has been acknowledged
-    // this is forced like the write below, so that the stored pending ops are cleared even if the doc is not subscribed
+    // we force the offline update, so the stored pending ops will be cleared even if the doc is not subscribed
     void this.adapter.submitOp(ops, source).then(() => this.updateOfflineData(true));
     // update offline data when the op is first submitted
     // we force the offline update, so if the client is offline, the pending ops will be stored in IndexedDB
