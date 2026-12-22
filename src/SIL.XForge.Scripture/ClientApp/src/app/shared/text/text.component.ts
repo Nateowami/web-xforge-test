@@ -115,6 +115,11 @@ export class TextComponent implements AfterViewInit, OnDestroy {
    * when its tab becomes the active tab. This is read once, when the view is initialized.
    */
   @Input() scrollToHighlight: boolean = false;
+  /**
+   * Gets the height, in pixels, of anything that covers the top of the scroll container, such as a sticky toolbar. A
+   * segment under it is not in view. This is called for each scroll, because the height can change, e.g. by wrapping.
+   */
+  @Input() getCoveredTopHeight: () => number = () => 0;
   @Output() updated = new EventEmitter<TextUpdatedEvent>(true);
   @Output() segmentRefChange = new EventEmitter<string>();
   @Output() loaded = new EventEmitter<boolean>(true);
@@ -1837,7 +1842,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Scrolls the nearest scrollable ancestor of the segment so that the segment is in the middle of it, if the segment
+   * Scrolls the nearest scrollable ancestor of the segment so that the segment is in the middle of its visible area, if the segment
    * is not already fully visible. Unlike EditorComponent.syncScroll(), which keeps the source text level with the
    * target, this leaves a text alone while its segment is in view, so the user can read around it.
    */
@@ -1859,12 +1864,15 @@ export class TextComponent implements AfterViewInit, OnDestroy {
 
     const elementBounds: DOMRect = element.getBoundingClientRect();
     const containerBounds: DOMRect = container.getBoundingClientRect();
-    if (elementBounds.top >= containerBounds.top && elementBounds.bottom <= containerBounds.bottom) {
+    const coveredTopHeight: number = this.getCoveredTopHeight();
+    const visibleTop: number = containerBounds.top + coveredTopHeight;
+    if (elementBounds.top >= visibleTop && elementBounds.bottom <= containerBounds.bottom) {
       return;
     }
-    // A segment taller than the container gets its top aligned with the top of the container
-    const offset: number = Math.max(0, (container.clientHeight - elementBounds.height) / 2);
-    container.scrollTop += elementBounds.top - containerBounds.top - offset;
+    // A segment taller than the visible area gets its top aligned with the top of the visible area
+    const visibleHeight: number = container.clientHeight - coveredTopHeight;
+    const offset: number = Math.max(0, (visibleHeight - elementBounds.height) / 2);
+    container.scrollTop += elementBounds.top - visibleTop - offset;
   }
 
   /** Filter the final segments if blank and on a new line segment (i.e. verse_2_4/p_1)
