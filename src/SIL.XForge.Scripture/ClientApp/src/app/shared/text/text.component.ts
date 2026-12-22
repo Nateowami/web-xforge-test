@@ -1842,9 +1842,9 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Scrolls the nearest scrollable ancestor of the segment so that the segment is in the middle of its visible area, if the segment
-   * is not already fully visible. Unlike EditorComponent.syncScroll(), which keeps the source text level with the
-   * target, this leaves a text alone while its segment is in view, so the user can read around it.
+   * Scrolls the segment to the middle of the visible area of its nearest scrollable ancestor, unless the segment is
+   * already fully visible. Unlike EditorComponent.syncScroll(), which keeps the source text level with the target, this
+   * leaves a text alone while its segment is in view, so the user can read around it.
    */
   private scrollSegmentIntoView(segment: string): void {
     const element: Element | null = this.getSegmentElement(segment);

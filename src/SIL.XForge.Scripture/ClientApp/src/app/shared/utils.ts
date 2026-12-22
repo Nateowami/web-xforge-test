@@ -340,9 +340,9 @@ export function areDateRangesEqual(
 }
 
 /**
- * Emits each time the element is shown after being hidden, such as when its tab becomes the active tab. Inactive tabs
- * are display: none, so a text in one cannot be scrolled until it is shown. Also emits on subscribe if the element is
- * already shown.
+ * Emits each time the element is shown after being hidden (display: none), such as when its tab becomes the active tab.
+ * Also emits soon after subscribing if the element is already shown. The element must not be display: inline, because
+ * ResizeObserver never reports a size for an inline element.
  */
 export function elementShown$(element: Element): Observable<void> {
   return new Observable<void>(subscriber => {
