@@ -756,7 +756,9 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
     // Pad up to the goal length (and at least 10 characters)
     const padding: number = Math.max(10, textGoalLength - insightText.length);
 
-    // Keep the padding within the segment(s) (verses) of the insight, so the sample does not show text from other verses
+    // Keep the padding within the verse segments the insight is in, so the sample does not show text from other verses.
+    // If the insight is not in any segment, allow the whole chapter. The bounds always include the insight itself,
+    // which may be only partly inside a segment.
     const insightEnd: number = insight.range.index + insight.range.length;
     const segmentRefs: string[] =
       segments == null ? [] : this.editorSegmentService.getSegmentRefs(insight.range, segments);
