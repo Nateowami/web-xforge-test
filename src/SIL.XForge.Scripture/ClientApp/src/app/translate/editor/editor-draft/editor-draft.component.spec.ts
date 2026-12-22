@@ -11,7 +11,7 @@ import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { ParagraphBreakFormat, QuoteFormat } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
 import { BehaviorSubject, firstValueFrom, NEVER, of, Subject } from 'rxjs';
-import { anything, mock, resetCalls, verify, when } from 'ts-mockito';
+import { anything, capture, mock, resetCalls, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { AuthService } from 'xforge-common/auth.service';
 import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
@@ -27,6 +27,7 @@ import { provideTestRealtime } from 'xforge-common/test-realtime-providers';
 import { configureTestingModule, getTestTranslocoModule } from 'xforge-common/test-utils';
 import { SFProjectProfileDoc } from '../../../core/models/sf-project-profile-doc';
 import { SF_TYPE_REGISTRY } from '../../../core/models/sf-type-registry';
+import { TextDocId } from '../../../core/models/text-doc';
 import { Revision } from '../../../core/paratext.service';
 import { ProjectNotificationService } from '../../../core/project-notification.service';
 import { SFProjectService } from '../../../core/sf-project.service';
@@ -126,17 +127,17 @@ describe('EditorDraftComponent', () => {
 
     when(
       mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
-    ).thenCall(projectId => {
+    ).thenCall(() => {
       // Simulate the SignalR service emitting that the draft is being applied then successful
       tick();
-      component.updateDraftApplyState(projectId, {
+      component.updateDraftApplyState(component.textDocId!, {
         bookNum: 0,
         chapterNum: 0,
         totalChapters: 0,
         status: DraftApplyStatus.InProgress
       });
       tick();
-      component.updateDraftApplyState(projectId, {
+      component.updateDraftApplyState(component.textDocId!, {
         bookNum: 0,
         chapterNum: 0,
         totalChapters: 0,
@@ -800,8 +801,96 @@ describe('EditorDraftComponent', () => {
       tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
       expect(component.draftCheckState).toBe('draft-present');
       expect(component.isDraftApplied).toBe(false);
-      // The draft may have been applied, so this is not reported as an error
+      // The draft may have been applied, so this is not reported as an error, but the user is asked to check
       verify(mockNoticeService.showError(anything())).never();
+      verify(mockNoticeService.show(anything())).once();
+      verify(mockTextDocService.notifyChanges(anything())).once();
+      flush();
+    }));
+
+    it('should not show the draft as applied to another chapter if the user moves before the outcome is known', fakeAsync(() => {
+      const testProjectDoc: SFProjectProfileDoc = {
+        data: createTestProjectProfile()
+      } as SFProjectProfileDoc;
+      when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), anything())).thenReturn(
+        of(draftHistory)
+      );
+      when(mockActivatedProjectService.changes$).thenReturn(of(testProjectDoc));
+      spyOn<any>(component, 'getTargetOps').and.returnValue(of([]));
+      fixture.detectChanges();
+      tick(EDITOR_READY_TIMEOUT);
+
+      when(
+        mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
+      ).thenResolve('job01');
+      when(mockSFProjectService.onlineGetApplyPreTranslationStatus('job01')).thenResolve({
+        finished: true,
+        state: { bookNum: 0, chapterNum: 0, totalChapters: 0, status: DraftApplyStatus.Successful },
+        applied: ['GEN 1'],
+        failures: []
+      });
+      const appliedTextDocId: TextDocId = component.textDocId!;
+      component.applyDraft();
+      tick();
+
+      // When the job saves the chapter, the draft is reloaded, which allows the user to move to another chapter
+      component.draftCheckState = 'draft-present';
+      // The other chapter has no draft
+      when(mockDraftHandlingService.opsHaveContent(anything())).thenReturn(false);
+      component.chapter = 2;
+      component.ngOnChanges();
+      tick();
+      expect(component.draftCheckState).toBe('draft-empty');
+
+      // SUT
+      tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
+      verify(mockSFProjectService.onlineGetApplyPreTranslationStatus('job01')).once();
+      expect(component.draftCheckState).toBe('draft-empty');
+      expect(component.isDraftApplied).toBe(false);
+      expect(component.userAppliedDraft).toBe(false);
+      // The chapter that the draft was applied to is the one to reload
+      verify(mockTextDocService.notifyChanges(anything())).once();
+      expect(capture(mockTextDocService.notifyChanges).last()[0]).toEqual(appliedTextDocId);
+      flush();
+    }));
+
+    it('should not change the state of another chapter if the user moves before applying a draft errors', fakeAsync(() => {
+      const testProjectDoc: SFProjectProfileDoc = {
+        data: createTestProjectProfile()
+      } as SFProjectProfileDoc;
+      when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), anything())).thenReturn(
+        of(draftHistory)
+      );
+      when(mockActivatedProjectService.changes$).thenReturn(of(testProjectDoc));
+      spyOn<any>(component, 'getTargetOps').and.returnValue(of([]));
+      fixture.detectChanges();
+      tick(EDITOR_READY_TIMEOUT);
+
+      when(
+        mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
+      ).thenResolve('job01');
+      when(mockSFProjectService.onlineGetApplyPreTranslationStatus('job01')).thenReject(
+        new CommandError(CommandErrorCode.NotFound, 'The job does not exist.')
+      );
+      const appliedTextDocId: TextDocId = component.textDocId!;
+      component.applyDraft();
+      tick();
+
+      // When the job saves the chapter, the draft is reloaded, which allows the user to move to another chapter
+      component.draftCheckState = 'draft-present';
+      component.chapter = 2;
+      component.ngOnChanges();
+      tick();
+      // The user is now applying the draft of the other chapter
+      component.draftCheckState = 'draft-applying';
+
+      // SUT
+      tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
+      expect(component.draftCheckState).toBe('draft-applying');
+      expect(capture(mockTextDocService.notifyChanges).last()[0]).toEqual(appliedTextDocId);
+      // The notice names the chapter that the user has to check
+      verify(mockI18nService.localizeBookChapter(1, 1)).once();
+      verify(mockNoticeService.show(anything())).once();
       flush();
     }));
 
