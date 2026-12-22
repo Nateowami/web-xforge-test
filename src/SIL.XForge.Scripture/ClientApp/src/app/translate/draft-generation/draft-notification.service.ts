@@ -5,7 +5,7 @@ import { AuthService } from 'xforge-common/auth.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { NotificationServiceBase } from '../../core/notification-service-base';
-import { DraftApplyState, DraftApplyStatus } from './draft-import-wizard/draft-import-wizard.component';
+import { DraftApplyState, isDraftApplyFinished } from './draft-import-wizard/draft-import-wizard.component';
 
 /**
  * Provides notification for draft-level events via SignalR.
@@ -33,13 +33,4 @@ export class DraftNotificationService extends NotificationServiceBase {
       takeWhile(state => !isDraftApplyFinished(state), true)
     );
   }
-}
-
-/** Whether the state is the final notification sent after applying a draft, whether it succeeded or failed. */
-function isDraftApplyFinished(state: DraftApplyState): boolean {
-  return (
-    state.bookNum === 0 &&
-    state.chapterNum === 0 &&
-    (state.status === DraftApplyStatus.Successful || state.status === DraftApplyStatus.Failed)
-  );
 }
