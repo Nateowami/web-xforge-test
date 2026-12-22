@@ -3177,7 +3177,6 @@ class TestEnvironment {
       const realQueryQuestions = checkingQuestionsService.queryQuestions;
       const realQueryAdjacentQuestion = checkingQuestionsService.queryAdjacentQuestion;
 
-      // Alter `query.ready$` to emit false and complete
       const withOfflineReady = (query: RealtimeQuery<QuestionDoc>): RealtimeQuery<QuestionDoc> => {
         Object.assign(query.ready$, of(false));
         return query;
