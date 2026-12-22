@@ -1,5 +1,15 @@
 import { AsyncPipe, NgClass } from '@angular/common';
-import { AfterViewInit, Component, DestroyRef, EventEmitter, Input, OnChanges, Output, ViewChild } from '@angular/core';
+import {
+  AfterViewInit,
+  Component,
+  DestroyRef,
+  EventEmitter,
+  Input,
+  OnChanges,
+  OnDestroy,
+  Output,
+  ViewChild
+} from '@angular/core';
 import { MatOption } from '@angular/material/autocomplete';
 import { MatButton } from '@angular/material/button';
 import { MatFormField } from '@angular/material/form-field';
@@ -57,7 +67,6 @@ import { DisplayConfidenceComponent } from '../../draft-generation/build-confide
 import { DraftGenerationService } from '../../draft-generation/draft-generation.service';
 import { DraftHandlingService } from '../../draft-generation/draft-handling.service';
 import {
-  DraftApplyJobStatus,
   DraftApplyState,
   DraftApplyStatus
 } from '../../draft-generation/draft-import-wizard/draft-import-wizard.component';
@@ -94,7 +103,7 @@ type DraftCheckState = 'draft-unknown' | 'draft-present' | 'draft-empty' | 'draf
     HistoryRevisionFormatPipe
   ]
 })
-export class EditorDraftComponent implements AfterViewInit, OnChanges {
+export class EditorDraftComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() projectId?: string;
   @Input() bookNum?: number;
   @Input() chapter?: number;
@@ -102,7 +111,9 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   @Input() fontSize?: string;
   @Input() timestamp?: Date;
 
-  @Output() applyInProgress: EventEmitter<boolean> = new EventEmitter();
+  // This is asynchronous because ngOnDestroy emits during change detection, which would otherwise cause an
+  // ExpressionChangedAfterItHasBeenCheckedError in the editor
+  @Output() applyInProgress: EventEmitter<boolean> = new EventEmitter<boolean>(true);
 
   @ViewChild(TextComponent) draftText!: TextComponent;
 
@@ -141,8 +152,6 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   private draftDelta?: Delta;
   private targetDelta?: Delta;
   private builds: BuildDto[] = [];
-  /** The projects that this component has started applying a draft to, and that have not finished applying it. */
-  private readonly projectsApplyingDraft = new Set<string>();
 
   constructor(
     private readonly activatedProjectService: ActivatedProjectService,
@@ -243,11 +252,6 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     }, undefined);
   }
 
-  /** Whether a draft of any chapter in the project is being applied, which may not be the chapter being viewed. */
-  get isProjectApplyingDraft(): boolean {
-    return this.projectId != null && this.projectsApplyingDraft.has(this.projectId);
-  }
-
   get isLatestBuildCompleted(): boolean {
     return this.builds.length === 0 ? false : this.builds[this.builds.length - 1].state === BuildStates.Completed;
   }
@@ -283,6 +287,11 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   ngAfterViewInit(): void {
     this.generateDraftUrl = `/projects/${this.projectId}/draft-generation`;
     this.populateDraftTextInit();
+  }
+
+  ngOnDestroy(): void {
+    // If the tab is closed while a draft is being applied, nothing else will tell the editor to allow navigation again
+    this.applyInProgress.emit(false);
   }
 
   onSelectionChanged(e: MatSelectChange): void {
@@ -417,67 +426,38 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
       }
     }
 
-    // The user may navigate to another chapter before the draft has finished applying, so keep the details of the draft
-    // being applied, rather than reading them from the component after waiting
+    // The chapter and book choosers are disabled while applying, but the browser's back button can still change the
+    // chapter, so keep the details of the draft being applied rather than reading them from the component after waiting
     const appliedTextDocId: TextDocId = this.textDocId;
     const projectId: string = appliedTextDocId.projectId;
     const scriptureRange: string = Canon.bookNumberToId(appliedTextDocId.bookNum) + ' ' + appliedTextDocId.chapterNum;
     const draftTimestamp: Date = new Date(this.selectedRevision.timestamp);
 
+    // Set this before waiting for anything, so that the user cannot navigate while the request is being made
+    this.draftCheckState = 'draft-applying';
+
     // Listen for progress until the draft has been applied
     const draftApplyProgress: Subscription = this.draftNotificationService
       .draftApplyProgress$(projectId)
       .pipe(
-        // The progress must not change the state of another chapter that the user has navigated to
         filter(() => this.isCurrentChapter(appliedTextDocId)),
         quietTakeUntilDestroyed(this.destroyRef)
       )
       .subscribe(draftApplyState => this.updateDraftApplyState(projectId, draftApplyState));
 
-    // Notifications do not say which request they are for, so only one draft can be applied to the project at a time
-    this.projectsApplyingDraft.add(projectId);
-    draftApplyProgress.add(() => this.projectsApplyingDraft.delete(projectId));
-
-    // Notifications sent while the connection was lost are not replayed, so the final notification could be missed.
-    // When the connection is back, ask the server whether the draft has finished applying.
-    let jobId: string | undefined;
-    const checkJobStatus = async (): Promise<void> => {
-      if (jobId == null) return;
-      try {
-        const status: DraftApplyJobStatus | undefined =
-          await this.projectService.onlineGetApplyPreTranslationStatus(jobId);
-        // Ignore the status if the final notification arrived while the status was being retrieved
-        if (status?.finished !== true || status.state == null || draftApplyProgress.closed) return;
-        draftApplyProgress.unsubscribe();
-        if (this.isCurrentChapter(appliedTextDocId)) {
-          this.updateDraftApplyState(projectId, status.state);
-        }
-      } catch {
-        // The job status will be checked again the next time the connection is restored
-      }
-    };
-    draftApplyProgress.add(
-      this.draftNotificationService
-        .reconnected$(projectId)
-        .pipe(quietTakeUntilDestroyed(this.destroyRef))
-        .subscribe(() => void checkJobStatus())
-    );
-
-    await this.draftNotificationService.whenListening(projectId);
-
     try {
-      jobId = await this.projectService.onlineApplyPreTranslationToProject(
+      await this.draftNotificationService.whenListening(projectId);
+      await this.projectService.onlineApplyPreTranslationToProject(
         projectId,
         scriptureRange,
         projectId,
         draftTimestamp
       );
-      // The final notification can arrive before this request returns, and nothing would clear the state after that
-      if (this.isCurrentChapter(appliedTextDocId) && !draftApplyProgress.closed) {
-        this.draftCheckState = 'draft-applying';
-      }
     } catch (err) {
       draftApplyProgress.unsubscribe();
+      if (this.isCurrentChapter(appliedTextDocId)) {
+        this.draftCheckState = 'draft-present';
+      }
       if (err instanceof CommandError && err.code === CommandErrorCode.Forbidden) {
         this.noticeService.showError(this.i18n.translateStatic('editor_draft_tab.permission_error'));
       } else {

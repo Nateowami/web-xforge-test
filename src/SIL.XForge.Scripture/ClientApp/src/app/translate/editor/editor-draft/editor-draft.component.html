@@ -43,7 +43,12 @@
             </span>
           }
           @if (canApplyDraft) {
-            <button mat-flat-button color="primary" (click)="applyDraft()" [disabled]="isProjectApplyingDraft">
+            <button
+              mat-flat-button
+              color="primary"
+              (click)="applyDraft()"
+              [disabled]="draftCheckState === 'draft-applying'"
+            >
               <mat-icon>auto_awesome</mat-icon>
               @if (isDraftApplied) {
                 {{ t("reapply_to_project") }}
