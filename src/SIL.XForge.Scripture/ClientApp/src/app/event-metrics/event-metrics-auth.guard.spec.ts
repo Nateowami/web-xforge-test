@@ -1,5 +1,5 @@
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
-import { ActivatedRouteSnapshot, RedirectCommand, RouterStateSnapshot } from '@angular/router';
+import { ActivatedRouteSnapshot, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { SystemRole } from 'realtime-server/lib/esm/common/models/system-role';
 import { createTestUser } from 'realtime-server/lib/esm/common/models/user-test-data';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
@@ -82,7 +82,7 @@ describe('EventMetricsAuthGuard', () => {
     const env = new TestEnvironment(true, SystemRole.User);
 
     env.service.canActivate(env.getActivatedRouteSnapshot(project02), {} as RouterStateSnapshot).subscribe(result => {
-      expect(result).toBeInstanceOf(RedirectCommand);
+      expect(result).toBeInstanceOf(UrlTree);
     });
 
     env.wait();
