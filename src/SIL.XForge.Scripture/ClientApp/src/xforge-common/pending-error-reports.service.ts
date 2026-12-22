@@ -42,7 +42,7 @@ const MAX_PENDING_REPORTS = 5;
 const MAX_REJECTIONS = 3;
 /** How long to wait for a stored report to be sent, so that a stalled request does not hold the send lock forever. */
 export const SEND_TIMEOUT_MS = 60_000;
-/** Web Lock names. The stored reports are shared by every tab of the app. */
+/** Names of the Web Locks that coordinate the app's tabs, which all share the same stored reports. */
 const SEND_LOCK = 'sf_pending_error_reports_send';
 const WRITE_LOCK = 'sf_pending_error_reports_write';
 
