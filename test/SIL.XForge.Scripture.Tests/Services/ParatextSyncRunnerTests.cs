@@ -788,8 +788,6 @@ public class ParatextSyncRunnerTests
         const int newCheckingNoteTagId = 7;
         env.ParatextService.UpdateCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
             .Returns(newCheckingNoteTagId);
-        env.ParatextService.FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
-            .Returns(newCheckingNoteTagId);
 
         await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
 
@@ -845,13 +843,7 @@ public class ParatextSyncRunnerTests
                 Icon = paratextTagIcon,
             }
         );
-        env.ParatextService.AddCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
-            .Returns(_ =>
-            {
-                env.ParatextService.FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
-                    .Returns(restoredTagId);
-                return restoredTagId;
-            });
+        env.ParatextService.AddCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>()).Returns(restoredTagId);
 
         await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
 
@@ -924,41 +916,6 @@ public class ParatextSyncRunnerTests
         Assert.That(project.CheckingConfig.NoteTagId, Is.EqualTo(env.checkingNoteTagId));
         env.ParatextService.DidNotReceive().AddCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>());
         await env.VerifySendReceiveCount(1);
-    }
-
-    [Test]
-    public async Task SyncAsync_UnsetsCheckingNoteTagIdWhenParatextTagReplacedIt()
-    {
-        var env = new TestEnvironment();
-        Book[] books = [new Book("MAT", 1)];
-        env.SetupSFData(true, false, false, books);
-        env.SetupPTData(books);
-        Assert.That(env.GetProject().CheckingConfig.NoteTagId, Is.EqualTo(env.checkingNoteTagId), "setup");
-        // After send/receive, Paratext has no checking tag
-        env.ParatextService.FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>()).Returns((int?)null);
-
-        await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
-
-        SFProject project = env.VerifyProjectSync(true);
-        Assert.That(project.CheckingConfig.NoteTagId, Is.Null);
-    }
-
-    [Test]
-    public async Task SyncAsync_StoresCheckingNoteTagIdFoundAfterSendReceive()
-    {
-        var env = new TestEnvironment();
-        Book[] books = [new Book("MAT", 1)];
-        env.SetupSFData(true, false, false, books);
-        env.SetupPTData(books);
-        // The checking tag has a different ID after send/receive
-        const int checkingNoteTagId = 8;
-        env.ParatextService.FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
-            .Returns(checkingNoteTagId);
-
-        await env.Runner.RunAsync("project01", "user01", "project01", false, CancellationToken.None);
-
-        SFProject project = env.VerifyProjectSync(true);
-        Assert.That(project.CheckingConfig.NoteTagId, Is.EqualTo(checkingNoteTagId));
     }
 
     [Test]
@@ -4024,12 +3981,8 @@ public class ParatextSyncRunnerTests
         /// </summary>
         public void SetupCheckingNoteTagAdded(int addedTagId, NoteTag noteTagAfterSendReceive)
         {
-            // Paratext has no checking tag before this sync, and matches a tag with the same icon afterwards
-            int? tagIdAfterSendReceive =
-                noteTagAfterSendReceive.Icon == NoteTag.checkingTagIcon ? noteTagAfterSendReceive.TagId : null;
-            ParatextService
-                .FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>())
-                .Returns(null, tagIdAfterSendReceive);
+            // Paratext has no checking tag before this sync
+            ParatextService.FindCommentTagId(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>()).Returns((int?)null);
             ParatextService.UpdateCommentTag(Arg.Any<UserSecret>(), "target", Arg.Any<NoteTag>()).Returns(addedTagId);
             SetupNoteTags(noteTagAfterSendReceive);
         }
