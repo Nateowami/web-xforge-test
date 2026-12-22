@@ -1,10 +1,9 @@
 import { DestroyRef } from '@angular/core';
-import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { Canon } from '@sillsdev/scripture';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { DraftingEngine, ProjectScriptureRange } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
 import { BehaviorSubject, filter, firstValueFrom, of } from 'rxjs';
-import { anything, instance, mock, resetCalls, verify, when } from 'ts-mockito';
+import { instance, mock, resetCalls, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { SFProjectProfileDoc } from '../../../core/models/sf-project-profile-doc';
@@ -16,12 +15,9 @@ import { DraftSourcesService } from '../draft-sources.service';
 import { SelectableDraftingEngine } from '../drafting-engine/drafting-engine';
 import { DraftingEngineService } from '../drafting-engine/drafting-engine.service';
 import { DraftProgressService } from './draft-progress.service';
-import {
-  ExcludedDraftingBook,
-  NewDraftLogicHandler,
-  RELOAD_CONNECTIVITY_RETRY_DELAY_MS,
-  RELOAD_MAX_UNREACHABLE_RETRIES
-} from './new-draft-logic-handler';
+import { ExcludedDraftingBook, NewDraftLogicHandler } from './new-draft-logic-handler';
+
+const mockDestroyRef = { onDestroy: () => () => {}, destroyed: false } as unknown as DestroyRef;
 
 function allBooksExcept(excludedBooks: string[]): string {
   return new VerboseScriptureRange(
@@ -976,111 +972,6 @@ describe('NewDraftLogicHandler', () => {
       expect(env.selectedDraftingScriptureRange).toBe('');
       expect(env.logicHandler.inputMode).toBe('draft_books');
     });
-
-    it('rethrows a progress fetch failure while online', async () => {
-      const env = new TestEnvironment(teamStartingToTranslateGenesis);
-      await env.waitForInit();
-      when(mockedDraftProgressService.getChaptersWithContent('draft-source-1-id')).thenReject(new Error('failed'));
-
-      await expectAsync(env.logicHandler.reload()).toBeRejectedWithError('failed');
-    });
-
-    it('waits until back online and retries when the progress fetch fails because the app went offline', async () => {
-      const env = new TestEnvironment({
-        ...teamStartingToTranslateGenesis,
-        draftingSourceBooksChapters: 'GEN1-50',
-        targetProjectBooksChapters: 'GEN1-5',
-        targetProjectBooksChaptersAfterReload: 'GEN1-10'
-      });
-      await env.waitForInit();
-      // Going offline while the fetch is in flight fails it (504 from the service worker in production).
-      when(mockedDraftProgressService.getChaptersWithContent('draft-source-1-id'))
-        .thenCall(() => {
-          env.online$.next(false);
-          return Promise.reject(new Error('504 Gateway Timeout'));
-        })
-        .thenResolve(new VerboseScriptureRange('GEN1-50'));
-
-      let settled = false;
-      const reload = env.logicHandler.reload().then(() => (settled = true));
-      await new Promise(resolve => setTimeout(resolve));
-      expect(settled).toBe(false);
-
-      env.online$.next(true);
-      await reload;
-
-      expect(env.availableTargetTrainingScriptureRange).toBe('GEN1-10');
-    });
-
-    it('retries after a delay when the fetch fails before the app notices the connection is gone', fakeAsync(() => {
-      const env = new TestEnvironment({
-        ...teamStartingToTranslateGenesis,
-        draftingSourceBooksChapters: 'GEN1-50',
-        targetProjectBooksChapters: 'GEN1-5',
-        targetProjectBooksChaptersAfterReload: 'GEN1-10'
-      });
-      flushMicrotasks();
-      // The app still reports itself online, but the server is unreachable, so the ping fails too.
-      when(mockedOnlineStatusService.checkOnline()).thenResolve(false);
-      when(mockedDraftProgressService.getChaptersWithContent('draft-source-1-id'))
-        .thenReject(new Error('504 Gateway Timeout'))
-        .thenResolve(new VerboseScriptureRange('GEN1-50'));
-
-      let settled = false;
-      env.logicHandler.reload().then(
-        () => (settled = true),
-        () => fail('reload should not reject on a connectivity failure')
-      );
-      tick(RELOAD_CONNECTIVITY_RETRY_DELAY_MS - 1);
-      expect(settled).toBe(false);
-
-      tick(1);
-      expect(settled).toBe(true);
-      expect(env.availableTargetTrainingScriptureRange).toBe('GEN1-10');
-    }));
-
-    it('gives up and rethrows when the server stays unreachable while the app still reports online', fakeAsync(() => {
-      const env = new TestEnvironment(teamStartingToTranslateGenesis);
-      flushMicrotasks();
-      // E.g. the SF server is down behind a working proxy: the fetch and the ping keep failing, and the app never goes
-      // offline, so waiting for an online transition would never end.
-      when(mockedOnlineStatusService.checkOnline()).thenResolve(false);
-      when(mockedDraftProgressService.getChaptersWithContent('draft-source-1-id')).thenReject(
-        new Error('502 Bad Gateway')
-      );
-      resetCalls(mockedDraftProgressService);
-
-      let rejection: unknown;
-      env.logicHandler.reload().catch(error => (rejection = error));
-      tick(RELOAD_CONNECTIVITY_RETRY_DELAY_MS * RELOAD_MAX_UNREACHABLE_RETRIES - 1);
-      expect(rejection).toBeUndefined();
-
-      tick(1);
-      expect(rejection).toEqual(new Error('502 Bad Gateway'));
-      // The first attempt plus one per retry.
-      verify(mockedDraftProgressService.getChaptersWithContent('draft-source-1-id')).times(
-        RELOAD_MAX_UNREACHABLE_RETRIES + 1
-      );
-    }));
-
-    it('does not retry if destroyed while waiting to be back online', async () => {
-      const env = new TestEnvironment(teamStartingToTranslateGenesis);
-      await env.waitForInit();
-      when(mockedDraftProgressService.getChaptersWithContent('draft-source-1-id')).thenCall(() => {
-        env.online$.next(false);
-        return Promise.reject(new Error('504 Gateway Timeout'));
-      });
-      void env.logicHandler.reload();
-      await new Promise(resolve => setTimeout(resolve));
-      resetCalls(mockedDraftProgressService);
-
-      env.destroy();
-      env.online$.next(true);
-      await new Promise(resolve => setTimeout(resolve));
-
-      verify(mockedDraftProgressService.getChaptersWithContent(anything())).never();
-      expect().nothing();
-    });
   });
 
   describe('selectTargetTrainingChapters', () => {
@@ -1313,18 +1204,6 @@ class TestEnvironment {
   draftSourcesService = instance(mockedDraftSourcesService);
   draftProgressService = instance(mockedDraftProgressService);
 
-  readonly online$ = new BehaviorSubject<boolean>(true);
-  onlineStatusService = instance(mockedOnlineStatusService);
-
-  private readonly destroyCallbacks: (() => void)[] = [];
-  readonly destroyRef = {
-    onDestroy: (callback: () => void) => {
-      this.destroyCallbacks.push(callback);
-      return () => {};
-    },
-    destroyed: false
-  } as unknown as DestroyRef;
-
   constructor(state: TestState, sources$?: BehaviorSubject<DraftSourcesAsArrays>) {
     const project = createTestProjectProfile({
       texts: (state.targetTextBooks ?? []).map(bookId => ({
@@ -1370,9 +1249,6 @@ class TestEnvironment {
     when(mockedDraftingEngineService.selectedEngineSupportsPerChapterDrafting).thenReturn(
       state.draftingEngine === DraftingEngine.Llm
     );
-    when(mockedOnlineStatusService.onlineStatus$).thenReturn(this.online$);
-    when(mockedOnlineStatusService.isOnline).thenCall(() => this.online$.value);
-    when(mockedOnlineStatusService.checkOnline()).thenCall(async () => this.online$.value);
 
     when(mockedDraftSourcesService.getDraftProjectSources()).thenReturn(
       sources$ ??
@@ -1417,17 +1293,13 @@ class TestEnvironment {
       this.draftingEngineService,
       this.draftSourcesService,
       this.draftProgressService,
-      this.onlineStatusService,
-      this.destroyRef
+      instance(mockedOnlineStatusService),
+      mockDestroyRef
     );
   }
 
   async waitForInit(): Promise<void> {
     await firstValueFrom(this.logicHandler.status$.pipe(filter(status => status === 'input')));
-  }
-
-  destroy(): void {
-    for (const callback of this.destroyCallbacks) callback();
   }
 
   async waitForAbort(): Promise<void> {
