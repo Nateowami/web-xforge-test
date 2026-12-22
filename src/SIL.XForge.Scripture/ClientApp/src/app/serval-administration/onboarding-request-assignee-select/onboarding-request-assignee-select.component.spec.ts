@@ -118,7 +118,7 @@ describe('OnboardingRequestAssigneeSelectComponent', () => {
   });
 
   describe('selected value', () => {
-    // Users without an avatar image get an initials avatar, whose text must not end up in the closed select
+    // The test users have no avatar image, so they get an initials avatar. Its text must not show in the closed select.
     it('should show only "Me" when the current user is selected', fakeAsync(() => {
       const env = new TestEnvironment({ value: CURRENT_USER_ID, currentUserId: CURRENT_USER_ID });
       env.wait();

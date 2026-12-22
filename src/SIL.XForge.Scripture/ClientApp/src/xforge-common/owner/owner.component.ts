@@ -30,7 +30,7 @@ export class OwnerComponent {
 
   @Input() set ownerRef(value: string | undefined) {
     this._ownerRef = value;
-    // Reload on every change, not only on init, so that a reused component does not keep showing the previous owner
+    // Clear the previous owner so that it is not shown while the new one loads
     this.ownerDoc = undefined;
     void this.loadOwner(value);
   }
