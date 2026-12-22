@@ -19,6 +19,7 @@ class AckingDocAdapter extends MemoryRealtimeDocAdapter {
 
   override submitOp(op: any, source?: any): Promise<void> {
     void super.submitOp(op, source);
+    // The base class applies the op and increments the version immediately, but the version should only change on ack
     this.version--;
     this.pendingOps.push({ op });
     return new Promise<void>(resolve => this.acks.push(resolve));
