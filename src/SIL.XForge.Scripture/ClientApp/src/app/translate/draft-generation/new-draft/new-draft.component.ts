@@ -238,6 +238,10 @@ export class NewDraftComponent {
     return this.logicHandler.abortMode;
   }
 
+  private get hasAborted(): boolean {
+    return this.logicHandler.status$.value === 'abort';
+  }
+
   get inaccessibleProjectNames(): string[] {
     return this.logicHandler.inaccessibleProjectNames;
   }
@@ -356,9 +360,12 @@ export class NewDraftComponent {
     this.page = 'loading';
     try {
       await this.logicHandler.reload();
+      // The reload can wait a long time for a connection. If the wizard aborted meanwhile, keep the abort screen.
+      if (this.hasAborted) return;
       this.page = 'preface';
       this.armSyncWatcher();
     } catch (error) {
+      if (this.hasAborted) return;
       // Mirror init-failure handling: route to the app-wide error handler and navigate back rather than stranding the
       // user on the spinner with stale data.
       this.errorHandler.handleError(error);
