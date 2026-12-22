@@ -2,7 +2,7 @@ import { DestroyRef } from '@angular/core';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
-import { BehaviorSubject, Subject } from 'rxjs';
+import { Subject } from 'rxjs';
 import { anything, instance, mock, verify, when } from 'ts-mockito';
 import { AuthService } from 'xforge-common/auth.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
@@ -284,11 +284,10 @@ describe('DraftPendingUpdatesComponent', () => {
       tick();
 
       expect(env.component.rows[0].syncState).toBe('failed');
-      expect(env.component.showOfflineMessage).toBeFalse();
       verify(env.mockedOnlineStatusService.checkOnline(USER_FACING_PING_TIMEOUT_MS)).once();
     }));
 
-    it('leaves the row pending and shows the offline message when the server cannot be reached', fakeAsync(async () => {
+    it('marks the row unreachable when the server cannot be reached, until the next attempt', fakeAsync(async () => {
       // The app still thinks it is online (the websocket hasn't noticed the connection drop), but the ping fails.
       const env = new TestEnvironment([makeProject('proj1', 'P1', SFProjectRole.ParatextAdministrator)]);
       await env.component.ngOnInit();
@@ -298,17 +297,16 @@ describe('DraftPendingUpdatesComponent', () => {
       env.component.syncProject(env.component.rows[0]);
       tick();
 
-      expect(env.component.rows[0].syncState).toBe('pending');
+      expect(env.component.rows[0].syncState).toBe('unreachable');
       expect(env.component.rows[0].userInitiated).toBeFalse();
-      expect(env.component.showOfflineMessage).toBeTrue();
+      // The user can still retry, so continuing without the sync is not the suggested action.
+      expect(env.component.continueIsPrimary).toBeFalse();
 
-      // Once the app notices it is offline and then reconnects, the message goes away.
-      when(env.mockedOnlineStatusService.isOnline).thenReturn(false);
-      env.onlineStatus$.next(false);
-      expect(env.component.showOfflineMessage).toBeTrue();
-      when(env.mockedOnlineStatusService.isOnline).thenReturn(true);
-      env.onlineStatus$.next(true);
-      expect(env.component.showOfflineMessage).toBeFalse();
+      when(env.mockedProjectService.onlineSync('proj1')).thenResolve();
+      env.component.retrySyncProject(env.component.rows[0]);
+      tick();
+
+      expect(env.component.rows[0].syncState).toBe('syncing');
     }));
 
     it('does not ping the server when already known to be offline', fakeAsync(async () => {
@@ -321,37 +319,8 @@ describe('DraftPendingUpdatesComponent', () => {
       env.component.syncProject(env.component.rows[0]);
       tick();
 
-      expect(env.component.rows[0].syncState).toBe('pending');
+      expect(env.component.rows[0].syncState).toBe('unreachable');
       verify(env.mockedOnlineStatusService.checkOnline(anything())).never();
-      // While the app knows it is offline, the recheck does not ping either.
-      tick(60000);
-      verify(env.mockedOnlineStatusService.checkOnline(anything())).never();
-      env.destroyRef.destroy();
-    }));
-
-    it('clears the offline message once a later ping reaches the server', fakeAsync(async () => {
-      // A proxy error, say: the request and the ping fail but the websocket stays up, so onlineStatus$ never emits.
-      const env = new TestEnvironment([makeProject('proj1', 'P1', SFProjectRole.ParatextAdministrator)]);
-      await env.component.ngOnInit();
-      when(env.mockedProjectService.onlineSync('proj1')).thenReject(new Error('504'));
-      when(env.mockedOnlineStatusService.checkOnline(anything())).thenResolve(false);
-
-      env.component.syncProject(env.component.rows[0]);
-      tick();
-      expect(env.component.showOfflineMessage).toBeTrue();
-
-      tick(15000);
-      expect(env.component.showOfflineMessage).toBeTrue();
-      verify(env.mockedOnlineStatusService.checkOnline(anything())).twice();
-
-      when(env.mockedOnlineStatusService.checkOnline(anything())).thenResolve(true);
-      tick(15000);
-      expect(env.component.showOfflineMessage).toBeFalse();
-      verify(env.mockedOnlineStatusService.checkOnline(anything())).thrice();
-
-      // Rechecking stops once the server is back.
-      tick(60000);
-      verify(env.mockedOnlineStatusService.checkOnline(anything())).thrice();
     }));
   });
 
@@ -394,26 +363,32 @@ describe('DraftPendingUpdatesComponent', () => {
       expect(env.button('Sync all').disabled).toBeFalse();
     });
 
-    // fakeAsync rather than whenStable(): the server recheck interval keeps the zone busy while the server is unreachable.
-    it('shows the offline message after a sync request fails because the server cannot be reached', fakeAsync(() => {
+    it('shows that the server is unreachable, not a failed sync, and offers Retry', async () => {
       const env = new TestEnvironment([makeProject('proj1', 'P1', SFProjectRole.ParatextAdministrator)], {
         render: true
       });
       when(env.mockedProjectService.onlineSync('proj1')).thenReject(new Error('network error'));
       when(env.mockedOnlineStatusService.checkOnline(anything())).thenResolve(false);
       env.fixture!.detectChanges();
-      tick();
+      await env.fixture!.whenStable();
       env.fixture!.detectChanges();
-      expect(env.offlineText).toBe('');
 
       env.button('Sync').click();
-      tick();
+      await env.fixture!.whenStable();
       env.fixture!.detectChanges();
 
-      expect(env.offlineText).toBe('Draft generation is not available offline.');
-      expect(env.fixture!.nativeElement.textContent).not.toContain('Sync failed');
-      env.fixture!.destroy();
-    }));
+      expect(env.text).toContain('Could not reach the server');
+      expect(env.text).not.toContain('Sync failed');
+      expect(env.text).not.toContain('Draft generation is not available offline.');
+      expect(env.button('Retry').disabled).toBeFalse();
+
+      // Once the app notices it is offline, the page says so and Retry is disabled.
+      when(env.mockedOnlineStatusService.isOnline).thenReturn(false);
+      env.fixture!.detectChanges();
+
+      expect(env.text).toContain('Draft generation is not available offline.');
+      expect(env.button('Retry').disabled).toBeTrue();
+    });
   });
 
   describe('syncAll', () => {
@@ -450,28 +425,20 @@ describe('DraftPendingUpdatesComponent', () => {
       expect().nothing();
     });
 
-    it('sends one ping when every row fails at once', fakeAsync(async () => {
+    it('includes rows whose earlier request could not reach the server', async () => {
       const env = new TestEnvironment([
         makeProject('proj1', 'P1', SFProjectRole.ParatextAdministrator),
         makeProject('proj2', 'P2', SFProjectRole.ParatextAdministrator)
       ]);
       await env.component.ngOnInit();
-      when(env.mockedProjectService.onlineSync(anything())).thenReject(new Error('network error'));
-      let resolvePing!: (online: boolean) => void;
-      when(env.mockedOnlineStatusService.checkOnline(anything())).thenReturn(
-        new Promise<boolean>(resolve => (resolvePing = resolve))
-      );
+      when(env.mockedProjectService.onlineSync(anything())).thenResolve();
+      env.component.rows.forEach(r => (r.syncState = 'unreachable'));
+      expect(env.component.showSyncAll).toBeTrue();
 
       env.component.syncAll();
-      tick();
-      resolvePing(false);
-      tick();
 
-      verify(env.mockedOnlineStatusService.checkOnline(anything())).once();
-      expect(env.component.rows.map(r => r.syncState)).toEqual(['pending', 'pending']);
-      expect(env.component.showOfflineMessage).toBeTrue();
-      env.destroyRef.destroy();
-    }));
+      expect(env.component.rows.map(r => r.syncState)).toEqual(['syncing', 'syncing']);
+    });
   });
 
   describe('sync completion', () => {
@@ -769,7 +736,6 @@ class TestEnvironment {
   readonly mockedErrorReportingService = mock(ErrorReportingService);
   readonly mockedOnlineStatusService = mock(OnlineStatusService);
   readonly destroyRef = new FakeDestroyRef();
-  readonly onlineStatus$ = new BehaviorSubject<boolean>(true);
   private readonly mockedUserService = mock(UserService);
   private readonly projectDocs = new Map<string, { data: any; remoteChanges$: Subject<void> }>();
 
@@ -779,7 +745,6 @@ class TestEnvironment {
   constructor(projects: ProjectSpec[], options: { render?: boolean } = {}) {
     when(this.mockedUserService.currentUserId).thenReturn(USER_ID);
     when(this.mockedOnlineStatusService.isOnline).thenReturn(true);
-    when(this.mockedOnlineStatusService.onlineStatus$).thenReturn(this.onlineStatus$);
     when(this.mockedOnlineStatusService.checkOnline(anything())).thenResolve(true);
 
     for (const spec of projects) {
@@ -843,8 +808,8 @@ class TestEnvironment {
     doc.remoteChanges$.next();
   }
 
-  get offlineText(): string {
-    return this.fixture!.nativeElement.querySelector('.offline-text')?.textContent.trim() ?? '';
+  get text(): string {
+    return this.fixture!.nativeElement.textContent;
   }
 
   button(label: string): HTMLButtonElement {
