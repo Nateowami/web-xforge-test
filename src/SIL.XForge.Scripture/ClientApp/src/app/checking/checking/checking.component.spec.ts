@@ -502,7 +502,7 @@ describe('CheckingComponent', () => {
 
       // JHN is texts[0]
       env.updateProjectRemotely(op => op.remove(p => p.texts, 0));
-      verify(mockedDialogService.message('editor.text_has_been_deleted')).once();
+      verify(mockedDialogService.message('checking.text_has_been_deleted')).once();
       expect(env.location.path()).toEqual('/projects/project01/checking');
       env.waitForSliderUpdate();
     }));
@@ -515,7 +515,7 @@ describe('CheckingComponent', () => {
 
       env.updateProjectRemotely(op => op.remove(p => p.texts[0].chapters, 0));
       env.updateProjectRemotely(op => op.set(p => p.texts[0].hasSource, true));
-      verify(mockedDialogService.message('editor.text_has_been_deleted')).once();
+      verify(mockedDialogService.message('checking.text_has_been_deleted')).once();
       env.waitForSliderUpdate();
     }));
 
@@ -597,7 +597,7 @@ describe('CheckingComponent', () => {
       env.testOnlineStatusService.setIsOnline(true);
       tick();
       expect(onlineFetch).toHaveBeenCalledTimes(1);
-      verify(mockedDialogService.message('editor.text_has_been_deleted')).once();
+      verify(mockedDialogService.message('checking.text_has_been_deleted')).once();
       expect(env.location.path()).toEqual('/projects/project01/checking');
       env.waitForSliderUpdate();
     }));
@@ -663,7 +663,7 @@ describe('CheckingComponent', () => {
         });
         env.waitForSliderUpdate();
 
-        verify(mockedDialogService.message('editor.text_has_been_deleted')).once();
+        verify(mockedDialogService.message('checking.text_has_been_deleted')).once();
         expect(env.location.path()).toEqual('/projects/project01/checking');
         expect(env.component.book).toBeUndefined();
       }));

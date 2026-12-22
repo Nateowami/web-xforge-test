@@ -1665,7 +1665,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
       return;
     }
     this.leavingDeletedText = true;
-    void this.dialogService.message('editor.text_has_been_deleted').then(() => {
+    void this.dialogService.message('checking.text_has_been_deleted').then(() => {
       void this.router.navigateByUrl(`/projects/${projectId}/checking`, { replaceUrl: true });
     });
   }
