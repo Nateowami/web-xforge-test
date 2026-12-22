@@ -373,10 +373,9 @@ export class TextComponent implements AfterViewInit, OnDestroy {
         // There isn't any content to show, even if we were online. Setting the placeholder Input customizes this
         // no-content message.
         if (this._placeholder != null) return this._placeholder;
-        // Without a text location there is no way to tell why there is nothing to show. Usually the host has not
-        // worked out the location yet, as when the editor is still loading a project. Show nothing rather than an
-        // error. bindQuill only sets 'no-content' for a location after it has the project, so the project check is
-        // only there for the type checker.
+        // A missing location is not an error: usually the host has not worked it out yet, as when the editor is still
+        // loading a project. The project check is only for the type checker, since bindQuill sets the project before it
+        // sets 'no-content' for a location.
         if (this.id == null || this.project == null) return '';
 
         const bookId = Canon.bookNumberToId(this.id.bookNum);
@@ -1191,7 +1190,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
       return;
     }
     // bindQuill runs again whenever the location changes or the text is created or rewritten, which can be while an
-    // earlier call is still waiting. Only the latest call may change state, so an earlier call stops at its next await.
+    // earlier call is still waiting. Only the latest call may change state, so after each await, a call returns if a
+    // newer one has started.
     const bind: number = ++this.bindGeneration;
     this.loadingState = 'loading';
 
