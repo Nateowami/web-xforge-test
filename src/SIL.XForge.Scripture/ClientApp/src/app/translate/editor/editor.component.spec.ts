@@ -3629,7 +3629,7 @@ describe('EditorComponent', () => {
         },
         () => resourceTab.resourceText!
       );
-      // As when the target is in a tab that is not selected, in the single pane layout
+      // The target has no height when its tab is not selected in the single pane layout
       Object.defineProperty(env.component.target!.editor!.root, 'clientHeight', { get: () => 0 });
       env.component.targetFocused = false;
 
@@ -3691,7 +3691,7 @@ describe('EditorComponent', () => {
       );
       Object.defineProperty(env.component.target!.editor!.root, 'clientHeight', { get: () => 0 });
       env.component.targetFocused = false;
-      // As when the resource has just loaded, before it was given the target segment
+      // Simulate a resource that has just loaded and does not have the target's segment yet
       resourceText.setSegment('verse_1_2');
 
       resourceText.updated.emit({ delta: new Delta() });
