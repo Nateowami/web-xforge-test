@@ -111,8 +111,8 @@ export class DateRangePickerComponent implements OnInit {
   private readonly defaultDaysBack = 14;
 
   /**
-   * Error state matcher for the start and end inputs. Besides the usual validation errors, it flags a range that the user
-   * left without completing (see `isIncompleteRangeLeft`).
+   * Puts the start and end inputs in an error state for the usual validation errors, and also when the user has left the
+   * range incomplete.
    */
   readonly errorStateMatcher: ErrorStateMatcher = {
     isErrorState: (control: AbstractControl | null, form: FormGroupDirective | NgForm | null): boolean =>
@@ -183,9 +183,8 @@ export class DateRangePickerComponent implements OnInit {
   }
 
   /**
-   * Whether the user has interacted with the control and moved on, leaving it without a date range that can be emitted
-   * because a date is missing. While the user is still in the inputs or the calendar popup, they are treated as still
-   * composing a range.
+   * Whether the user has left the control with a date missing. This is false while focus is in either input or the
+   * calendar popup is open, since the user may still be choosing a range.
    */
   get isIncompleteRangeLeft(): boolean {
     const { start, end } = this.dateRangeForm.controls;
