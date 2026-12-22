@@ -7,8 +7,8 @@ import { MatInput } from '@angular/material/input';
 import { MatProgressSpinner } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule } from '@ngneat/transloco';
-import { firstValueFrom, from, race } from 'rxjs';
-import { filter, map, skipWhile } from 'rxjs/operators';
+import { firstValueFrom, from, interval, merge } from 'rxjs';
+import { filter, map, mergeMap, skip } from 'rxjs/operators';
 import { AnonymousService } from 'xforge-common/anonymous.service';
 import { AuthService } from 'xforge-common/auth.service';
 import { CommandError, isNetworkError } from 'xforge-common/command.service';
@@ -42,6 +42,9 @@ export const KNOWN_ERROR_CODES: ObjectPaths<typeof en.join>[] = [
   'role_not_found',
   'user_missing'
 ];
+
+/** How often to check whether the server can be reached while the user is asked to connect. */
+export const SERVER_CHECK_INTERVAL_MS = 3000;
 
 @Component({
   selector: 'app-join',
@@ -207,26 +210,33 @@ export class JoinComponent extends DataLoadingComponent {
   }
 
   /**
-   * Asks the user to connect to the internet, until the connection comes back or the user closes the dialog.
-   * @returns Whether the connection came back.
+   * Asks the user to connect to the internet, until the server can be reached or the user closes the dialog.
+   * @returns Whether the server can be reached.
    */
   private async askToConnect(): Promise<boolean> {
     const dialog: GenericDialogRef<void> = this.dialogService.openMessage('join.please_connect_to_use_link');
-    const reconnected: boolean = await firstValueFrom(
-      race(
-        // Wait for the connection to come back, not for an online flag that has not yet noticed it was lost
-        this.onlineStatusService.onlineStatus$.pipe(
-          skipWhile(online => online),
-          filter(online => online),
-          map(() => true)
-        ),
-        from(dialog.result).pipe(map(() => false))
+    // The online flag can already be true here, either because it never noticed the failure or because it has recovered
+    // since, so it may not change again. Ask the server itself, at intervals and whenever the flag is updated.
+    const serverReachable$ = merge(
+      interval(SERVER_CHECK_INTERVAL_MS),
+      this.onlineStatusService.onlineStatus$.pipe(
+        skip(1), // the current value
+        filter(online => online)
       )
+    ).pipe(
+      // Checks may overlap, so that one left hanging by a bad connection doesn't hold up the next
+      mergeMap(() => this.onlineStatusService.checkOnline()),
+      filter(reachable => reachable),
+      quietTakeUntilDestroyed(this.destroyRef)
     );
-    if (reconnected) {
+    const closedByUser$ = from(dialog.result).pipe(map(() => false));
+    const reachable: boolean = await firstValueFrom(merge(serverReachable$, closedByUser$));
+    if (reachable) {
       dialog.dialogRef.close();
+      // Let it finish closing, so that it isn't still fading out when the join result is shown
+      await dialog.result;
     }
-    return reconnected;
+    return reachable;
   }
 
   /** Enables the anonymous user's form only while online. */
