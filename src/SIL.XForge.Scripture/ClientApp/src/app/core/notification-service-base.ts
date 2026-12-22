@@ -1,22 +1,16 @@
 import { HubConnection, HubConnectionState, IHttpConnectionOptions } from '@microsoft/signalr';
 import {
-  concat,
   distinctUntilChanged,
+  EMPTY,
   exhaustMap,
-  filter,
   finalize,
   firstValueFrom,
-  from,
-  map,
-  merge,
+  interval,
   Observable,
-  of,
   ReplaySubject,
   share,
-  skip,
-  Subject,
+  startWith,
   switchMap,
-  takeWhile,
   timer
 } from 'rxjs';
 import { AuthService } from 'xforge-common/auth.service';
@@ -29,8 +23,8 @@ import { OnlineStatusService } from 'xforge-common/online-status.service';
  */
 export const CONNECTION_IDLE_TIMEOUT_MS = 1000;
 
-/** How often a subscriber that could not be subscribed to its project's notifications tries again. */
-export const CONNECTION_RETRY_INTERVAL_MS = 15000;
+/** How often to check that the connection is up, and try to start it again if it is not. */
+export const CONNECTION_CHECK_INTERVAL_MS = 15000;
 
 /**
  * The base class containing functionality for SignalR notification hubs.
@@ -47,20 +41,25 @@ export abstract class NotificationServiceBase {
   };
   private startPromise: Promise<void> = Promise.resolve();
   private stopPromise: Promise<void> = Promise.resolve();
-  /** Emits each time the connection has been started. */
-  private readonly connectionStarted$ = new Subject<void>();
-  /** The subscribeToProject invocations in progress, by project identifier. */
-  private readonly pendingProjectSubscriptions = new Map<string, Promise<boolean>>();
 
   /**
-   * Emits when subscribed if the app is online, and again whenever the app comes back online.
+   * Keeps the connection open while the app is online and there are subscribers. Emits the connection's identifier each
+   * time there is a new connection, or null if it is not connected, and again whenever the app comes back online.
    * Once there are no subscribers left, the connection is stopped.
    */
-  private readonly online$: Observable<boolean> = this.onlineService.onlineStatus$.pipe(
+  private readonly connectionId$: Observable<string | null> = this.onlineService.onlineStatus$.pipe(
     distinctUntilChanged(),
-    filter(isOnline => isOnline),
+    switchMap(isOnline =>
+      isOnline
+        ? interval(CONNECTION_CHECK_INTERVAL_MS).pipe(
+            startWith(undefined),
+            exhaustMap(() => this.startConnection()),
+            distinctUntilChanged()
+          )
+        : EMPTY
+    ),
     finalize(() => this.stopConnection()),
-    // Replay so that subscribers who subscribe after the app came online are told that it is online
+    // Replay so that subscribers who subscribe after the connection was started are told about it
     share({ connector: () => new ReplaySubject(1), resetOnRefCountZero: () => timer(CONNECTION_IDLE_TIMEOUT_MS) })
   );
 
@@ -75,30 +74,14 @@ export abstract class NotificationServiceBase {
   }
 
   /**
-   * Resolves once notifications for the project will be received. Call this before starting an operation that sends
-   * notifications, so that none are missed. Subscribe to the notifications first, so that the connection stays open.
-   *
-   * @param projectId The project identifier.
-   * @returns false if the connection could not be made, so features waiting on a notification to finish must not rely
-   * on it.
+   * Resolves once notifications for the project will be received, or it is known that they are not available. Call this
+   * before starting an operation that sends notifications, so that none are missed. Subscribe to the notifications
+   * first, so that the connection stays open.
    */
-  async whenListening(projectId: string): Promise<boolean> {
+  async whenListening(projectId: string): Promise<void> {
     // When offline, the connection will not start until the app is back online, so do not wait for it
-    if (!this.appOnline) return true;
-    return await firstValueFrom(this.subscribeToProject$(projectId));
-  }
-
-  /**
-   * Emits each time the app comes back online and the project has been subscribed to again. Notifications sent while
-   * the app was offline are not replayed, so use this to refresh any state that could have changed in the meantime.
-   * The connection is kept open while there are subscribers.
-   */
-  reconnected$(projectId: string): Observable<void> {
-    // The first emission is for the initial subscription, rather than for coming back online
-    return this.subscribeToProject$(projectId).pipe(
-      skip(1),
-      map(() => undefined)
-    );
+    if (!this.appOnline) return;
+    await firstValueFrom(this.subscribeToProject$(projectId));
   }
 
   /**
@@ -121,59 +104,22 @@ export abstract class NotificationServiceBase {
   }
 
   /**
-   * Starts the connection if needed, and subscribes to the project's notifications. This is repeated whenever the app
-   * comes back online. Emits each time the project has been subscribed to, with whether notifications will be received.
-   * If the connection could not be made, false is emitted, then true once a later attempt succeeds.
+   * Starts the connection if needed, and subscribes to the project's notifications. This is repeated for each new
+   * connection, as the server only remembers subscriptions for the connection they were made on. Emits after each
+   * attempt, whether or not it succeeded.
    */
-  private subscribeToProject$(projectId: string): Observable<boolean> {
-    return this.online$.pipe(
-      switchMap(() =>
-        from(this.startAndSubscribe(projectId)).pipe(
-          switchMap(subscribed =>
-            this.shouldRetry(subscribed) ? concat(of(false), this.retrySubscribeToProject$(projectId)) : of(subscribed)
-          )
-        )
-      )
-    );
+  private subscribeToProject$(projectId: string): Observable<void> {
+    return this.connectionId$.pipe(switchMap(() => this.subscribeToProject(projectId)));
   }
 
-  /**
-   * Tries again to subscribe to the project's notifications, periodically and whenever another subscriber starts the
-   * connection, until it succeeds. Emits true once subscribed.
-   */
-  private retrySubscribeToProject$(projectId: string): Observable<boolean> {
-    return merge(this.connectionStarted$, timer(CONNECTION_RETRY_INTERVAL_MS, CONNECTION_RETRY_INTERVAL_MS)).pipe(
-      exhaustMap(() => from(this.startAndSubscribe(projectId))),
-      takeWhile(subscribed => this.shouldRetry(subscribed), true),
-      filter(subscribed => subscribed)
-    );
-  }
-
-  /**
-   * Whether to try subscribing again. Only connection problems are retried: if the server rejected the subscription,
-   * trying again would fail the same way.
-   */
-  private shouldRetry(subscribed: boolean): boolean {
-    return !subscribed && this.connection.state !== HubConnectionState.Connected;
-  }
-
-  private async startAndSubscribe(projectId: string): Promise<boolean> {
-    await this.startConnection();
-    return await this.subscribeToProject(projectId);
-  }
-
-  private async startConnection(): Promise<void> {
+  /** Starts the connection if needed. Returns its identifier, or null if it is not connected. */
+  private async startConnection(): Promise<string | null> {
     // The connection cannot be started again until it has finished stopping
     await this.stopPromise;
     // Only start the connection if we are disconnected. If already connected or connecting, we do not need to
     // restart the connection
     if (this.connection.state === HubConnectionState.Disconnected) {
       this.startPromise = this.connection.start();
-      // Subscribers whose earlier attempt failed can now subscribe to their projects
-      void this.startPromise.then(
-        () => this.connectionStarted$.next(),
-        () => {}
-      );
     }
     try {
       await this.startPromise;
@@ -183,40 +129,21 @@ export abstract class NotificationServiceBase {
       // without live updates, and the connection is attempted again later.
       console.warn('Unable to connect to the SignalR notification hub', err);
     }
+    return this.connection.state === HubConnectionState.Connected ? this.connection.connectionId : null;
   }
 
   private stopConnection(): void {
     this.stopPromise = this.connection.stop();
   }
 
-  /**
-   * Subscribes to the notifications for a project.
-   *
-   * @param projectId The project identifier.
-   * @returns true if notifications for the project will be received.
-   */
-  private subscribeToProject(projectId: string): Promise<boolean> {
-    // The notifications, whenListening() and reconnected$() for a project each subscribe to it at about the same time.
-    // Share the invocation in progress, so that the server is asked once and a rejection is only reported once.
-    let pending: Promise<boolean> | undefined = this.pendingProjectSubscriptions.get(projectId);
-    if (pending == null) {
-      pending = this.invokeSubscribeToProject(projectId).finally(() =>
-        this.pendingProjectSubscriptions.delete(projectId)
-      );
-      this.pendingProjectSubscriptions.set(projectId, pending);
-    }
-    return pending;
-  }
-
-  private async invokeSubscribeToProject(projectId: string): Promise<boolean> {
+  private async subscribeToProject(projectId: string): Promise<void> {
     if (this.connection.state !== HubConnectionState.Connected) {
       // If not connected (including while SignalR is reconnecting), skip the invocation
-      return false;
+      return;
     }
 
     try {
       await this.connection.invoke('subscribeToProject', projectId);
-      return true;
     } catch (err: any) {
       if (
         this.connection.state !== HubConnectionState.Connected ||
@@ -232,7 +159,6 @@ export abstract class NotificationServiceBase {
           ErrorReportingService.normalizeError(err)
         );
       }
-      return false;
     }
   }
 }
