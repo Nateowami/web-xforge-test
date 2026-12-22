@@ -220,8 +220,8 @@ export class NewDraftComponent {
   }
 
   /**
-   * Anticipated failures (no_access, config_changed, project_syncing, offline) show a blocking abort screen.
-   * Unanticipated failures go to the app-wide error handler and navigate back so the user isn't stranded.
+   * Shows the blocking abort screen, except for an init failure, which is unanticipated and so is handled like any
+   * other load failure.
    */
   private async handleAbort(): Promise<void> {
     if (this.abortMode === 'init_failure') {
@@ -233,7 +233,8 @@ export class NewDraftComponent {
 
   /**
    * Handles a failure to load (or reload) project and progress data. Loading needs the server, so failing offline is
-   * expected and shows the offline abort screen. Any other failure is reported and the user is sent back.
+   * expected and shows the offline abort screen. Any other failure goes to the app-wide error handler, and the user is
+   * sent back so they aren't stranded on the loading page.
    */
   private async handleLoadFailure(error: unknown): Promise<void> {
     // isOnline can still be true for a while after the connection drops (or right after a page load, before the
@@ -377,7 +378,6 @@ export class NewDraftComponent {
       this.page = 'preface';
       this.armSyncWatcher();
     } catch (error) {
-      // Same as an init failure: don't strand the user on the spinner with stale data.
       await this.handleLoadFailure(error);
     }
   }
