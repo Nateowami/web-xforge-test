@@ -3718,8 +3718,8 @@ describe('EditorComponent', () => {
         expect(draftTab.revisionTimestamp).toBe(revisions[1].timestamp);
         const editorDraftBefore: EditorDraftComponent = env.editorDraft;
 
-        // A small screen moves the tab to the target tab group, like the single pane setting in the history tab test.
-        // This recreates the draft component, which shows the same revision.
+        // A small screen moves the tab to the target tab group. This recreates the draft component, which shows the
+        // same revision.
         env.breakpointObserver.emitObserveValue(true);
         env.wait();
         expect(env.component.tabState.getTabGroup('target')?.tabs).toContain(draftTab);
