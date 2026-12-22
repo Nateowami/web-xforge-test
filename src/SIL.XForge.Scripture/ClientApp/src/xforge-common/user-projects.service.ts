@@ -7,6 +7,7 @@ import { compareProjectsForSorting } from '../app/shared/utils';
 import { environment } from '../environments/environment';
 import { AuthService, LoginResult } from './auth.service';
 import { UserDoc } from './models/user-doc';
+import { isReadDeniedError } from './realtime-remote-store';
 import { UserService } from './user.service';
 
 /** Service that maintains an up-to-date set of SF project docs that the current user has access to. */
@@ -64,10 +65,17 @@ export class SFUserProjectsService {
       }
     }
 
-    const docFetchPromises: Promise<SFProjectProfileDoc>[] = [];
+    const docFetchPromises: Promise<SFProjectProfileDoc | undefined>[] = [];
     for (const id of currentProjectIds) {
       if (!this._projectDocs.has(id)) {
-        docFetchPromises.push(this.projectService.getProfile(id));
+        docFetchPromises.push(
+          this.projectService.getProfile(id).catch((error: unknown) => {
+            // The user was removed from the project, but the user doc from IndexedDB still lists it. Leave it out, so that
+            // the user's other projects are still listed.
+            if (isReadDeniedError(error)) return undefined;
+            throw error;
+          })
+        );
       }
     }
 
@@ -80,7 +88,9 @@ export class SFUserProjectsService {
     }
 
     for (const newProjectDoc of await Promise.all(docFetchPromises)) {
-      this._projectDocs.set(newProjectDoc.id, newProjectDoc);
+      if (newProjectDoc != null) {
+        this._projectDocs.set(newProjectDoc.id, newProjectDoc);
+      }
     }
     const projects = Array.from(this._projectDocs.values()).sort((a, b) =>
       a.data == null || b.data == null ? 0 : compareProjectsForSorting(a.data, b.data)
