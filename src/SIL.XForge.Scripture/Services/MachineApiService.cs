@@ -1941,9 +1941,22 @@ public partial class MachineApiService(
                         : hasBuildProject ? DraftGenerationBuildStatus.SubmittedToServal
                         : DraftGenerationBuildStatus.UserRequested;
 
-                    // A request cancelled before it was submitted is not expected to have a Serval build
+                    // A request cancelled before it was submitted is not expected to have a Serval build, but the job may have
+                    // failed while it was preparing the build.
                     List<BuildReportProblem> problems = cancelledBeforeServal
-                        ? []
+                        ?
+                        [
+                            .. groupEvents
+                                .Where(e => e.EventType == nameof(MachineProjectService.BuildProjectAsync))
+                                .Select(e => e.Exception)
+                                .OfType<string>()
+                                .Select(exception => new BuildReportProblem
+                                {
+                                    Source = BuildReportProblemSource.Local,
+                                    Severity = BuildReportProblemSeverity.Error,
+                                    Message = exception,
+                                }),
+                        ]
                         :
                         [
                             new BuildReportProblem
@@ -4435,7 +4448,8 @@ public partial class MachineApiService(
     /// Gets the SF-specific draft generation request identifier of the project's latest draft, whether it is still queued
     /// in SF or running on Serval.
     /// </summary>
-    /// <returns>The draft generation request identifier, or null if the latest draft has finished or failed.</returns>
+    /// <returns>The draft generation request identifier, or null if the latest draft has finished, failed, or was already
+    /// cancelled before it reached Serval.</returns>
     private async Task<string?> GetUnfinishedDraftGenerationRequestIdAsync(string sfProjectId)
     {
         const int lookupTimeframeDays = 14;
@@ -4447,6 +4461,7 @@ public partial class MachineApiService(
                 nameof(StartPreTranslationBuildAsync),
                 nameof(MachineProjectService.BuildProjectAsync),
                 nameof(BuildCompletedAsync),
+                nameof(CancelPreTranslationBuildAsync),
             ],
             fromDate: DateTime.UtcNow.AddDays(-lookupTimeframeDays)
         );
@@ -4457,11 +4472,31 @@ public partial class MachineApiService(
             e.EventType == nameof(StartPreTranslationBuildAsync) && e.Exception is null
         );
         string? draftGenerationRequestId = startEvent is not null ? GetRequestIdFromEvent(startEvent) : null;
-        bool finished = eventMetrics.Results.Any(e =>
-            GetRequestIdFromEvent(e) == draftGenerationRequestId
-            && (e.EventType == nameof(BuildCompletedAsync) || e.Exception is not null)
+        if (draftGenerationRequestId is null)
+        {
+            return null;
+        }
+
+        List<EventMetric> requestEvents =
+        [
+            .. eventMetrics.Results.Where(e => GetRequestIdFromEvent(e) == draftGenerationRequestId),
+        ];
+
+        // A cancel event may have an exception even though the build is still running on Serval, so its exception does not
+        // show that the request has finished.
+        bool finished = requestEvents.Any(e =>
+            e.EventType == nameof(BuildCompletedAsync)
+            || (e.EventType != nameof(CancelPreTranslationBuildAsync) && e.Exception is not null)
         );
-        return finished ? null : draftGenerationRequestId;
+
+        // A request cancelled while it was queued in SF never gets a completed event. It must not be used for a later
+        // cancellation, as the start event of the request being cancelled may not have been saved yet.
+        bool cancelledBeforeServal =
+            requestEvents.Any(e => e.EventType == nameof(CancelPreTranslationBuildAsync))
+            && !requestEvents.Any(e =>
+                e.EventType == nameof(MachineProjectService.BuildProjectAsync) && e.Result is not null
+            );
+        return finished || cancelledBeforeServal ? null : draftGenerationRequestId;
     }
 
     private async Task<string> GetTranslationIdAsync(string sfProjectId)
