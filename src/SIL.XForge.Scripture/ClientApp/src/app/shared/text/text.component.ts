@@ -757,11 +757,11 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Get segments compatible for a given verseRef. If the text has the verse, only return the segments
-   * that explicitly contain the verse or non-verse segment in the range.
+   * Get segments compatible for a given verseRef. If the text has a segment for exactly this verse, only
+   * return the segments of that verse and the non-verse segments in the range.
    * i.e. LUK 1:1a will match segments verse_1_1a, verse_1_1a/p1, s_1 but not verse_1_1 or verse_1_1b.
-   * If the text does not have the verse, because verses have been combined or separated, return all overlapping
-   * segments. i.e. LUK 1:3 matches verse_1_2-4, LUK 1:2-3 matches verse_1_2 and verse_1_3, LUK 1:6 matches verse_1_6a.
+   * Otherwise the verse has been combined with others or separated, so return all overlapping segments.
+   * e.g. LUK 1:3 matches verse_1_2-4, LUK 1:2-3 matches verse_1_2 and verse_1_3, LUK 1:6 matches verse_1_6a.
    */
   getCompatibleSegments(verseRef: VerseRef): string[] {
     const segments: string[] = this.getVerseSegments(verseRef);
@@ -855,7 +855,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
       return undefined;
     }
     if ((getVerseStrFromSegmentRef(verseSegments[0]) ?? verseRef.verse) !== verseRef.verse) {
-      // The anchor was measured in the text of a verse that is no longer in the text, so it cannot be placed
+      // The anchor is relative to the text of verseRef, but this segment is for a different verse or verse range.
+      // Ignore the anchor and embed at the start of the segment.
       textAnchor = { start: 0, length: 0 };
     }
     let editorPosOfSegmentToModify: Range | undefined = this.getSegmentRange(verseSegments[0]);
