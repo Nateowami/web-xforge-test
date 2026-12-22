@@ -503,32 +503,10 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
         : undefined;
     let segmentRefs: string[] = [];
     if (verseRef != null && this.draftDelta?.ops != null && this.textDocId?.isSameBookAndChapter(verseRef)) {
-      const { segmentRefs: draftSegmentRefs, blankParagraphRefs } = this.getDraftSegmentRefs(this.draftDelta.ops);
+      const draftSegmentRefs = new Set<string>(this.draftDelta.ops.map(op => op.attributes?.segment).filter(isString));
       segmentRefs = getSegmentsInVerses(draftSegmentRefs, verseRef);
-      // A blank paragraph at the end of a verse, e.g. verse_1_5/p_1 before verse 6, is not part of the verse's text.
-      // TextComponent.highlight() trims these itself only in a text bound to a doc, as it needs the doc to see blanks.
-      while (segmentRefs.length > 1 && blankParagraphRefs.has(segmentRefs[segmentRefs.length - 1])) {
-        segmentRefs.pop();
-      }
     }
     this.draftText?.highlight(segmentRefs);
-  }
-
-  /** Gets the segment refs of the draft in text order, and which of them are blank paragraph segments. */
-  private getDraftSegmentRefs(ops: DeltaOperation[]): { segmentRefs: Set<string>; blankParagraphRefs: Set<string> } {
-    const segmentRefs = new Set<string>();
-    const blankParagraphRefs = new Set<string>();
-    for (const op of ops) {
-      const segmentRef: unknown = op.attributes?.segment;
-      if (!isString(segmentRef)) {
-        continue;
-      }
-      segmentRefs.add(segmentRef);
-      if (!isString(op.insert) && op.insert?.blank === true && /\/[pq]+/.test(segmentRef)) {
-        blankParagraphRefs.add(segmentRef);
-      }
-    }
-    return { segmentRefs, blankParagraphRefs };
   }
 
   private refreshBuildHistory(projectId: string): void {

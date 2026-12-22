@@ -340,7 +340,9 @@ describe('EditorDraftComponent', () => {
         { attributes: { segment: 'verse_1_3/p_2', 'para-contents': true }, insert: 'More of verse 3. ' },
         { insert: '\n', attributes: { para: { style: 'p' } } },
         { attributes: { segment: 'verse_1_3/p_3', 'para-contents': true }, insert: { blank: true } },
-        { insert: '\n', attributes: { para: { style: 'p' } } }
+        { insert: '\n', attributes: { para: { style: 'p' } } },
+        { attributes: { segment: 's_2', 'para-contents': true }, insert: 'Heading after a blank paragraph' },
+        { insert: '\n', attributes: { para: { style: 's' } } }
       ];
       when(mockDraftHandlingService.getBookDraft(anything(), anything())).thenResolve(
         new Map<string, any[]>([['1', combinedVerseDraftOps]])
@@ -351,7 +353,8 @@ describe('EditorDraftComponent', () => {
       selectTargetSegment('verse_1_2/p_1', true);
       expect(highlightedSegments()).toEqual(['verse_1_1-2', 'verse_1_1-2/p_1']);
 
-      // The blank paragraph within verse 3 is highlighted, but the one at the end of verse 3 is not
+      // The blank paragraph within verse 3 is highlighted, but the one at the end of verse 3 and the heading after it
+      // are not
       selectTargetSegment('verse_1_3-4', true);
       expect(highlightedSegments()).toEqual(['verse_1_3', 'verse_1_3/p_1', 'verse_1_3/p_2']);
 
