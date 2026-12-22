@@ -547,14 +547,25 @@ describe('ImportQuestionsDialogComponent', () => {
   it('informs when there are no questions', fakeAsync(() => {
     const env = new TestEnvironment({ transceleratorQuestions: [] });
     env.click(env.importFromTransceleratorButton);
-    expect(env.bodyText).toBe('There are no questions for the books in this project.');
+    expect(env.bodyText).toBe('There are no questions for the books and chapters in this project.');
+    env.click(env.closeButton);
+  }));
+
+  it('informs when the only questions are in chapters that are not in the project', fakeAsync(() => {
+    const env = new TestEnvironment({
+      transceleratorQuestions: [
+        { book: 'MAT', startChapter: '2', startVerse: '1', text: 'Question in chapter 2', id: '1' }
+      ]
+    });
+    env.click(env.importFromTransceleratorButton);
+    expect(env.bodyText).toBe('There are no questions for the books and chapters in this project.');
     env.click(env.closeButton);
   }));
 
   it('does not say there are no questions when there are questions', fakeAsync(() => {
     const env = new TestEnvironment();
     env.click(env.importFromTransceleratorButton);
-    expect(env.bodyText).not.toContain('There are no questions for the books in this project.');
+    expect(env.bodyText).not.toContain('There are no questions for the books and chapters in this project.');
     env.click(env.backButton);
   }));
 
