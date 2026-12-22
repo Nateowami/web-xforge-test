@@ -833,7 +833,8 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
             this.destroyRef
           );
           this.prevQuestionOutOfScope = prevQuestionQuery;
-          // 'docs$' emits local results first, then server results. 'ready$' never emits true while offline.
+          // Don't wait for 'ready$', which never emits true while offline. 'docs$' emits the local results first, then
+          // the server results.
           this.prevQuestion$ = prevQuestionQuery.docs$.pipe(map(docs => docs[0]));
           this.changeDetector.markForCheck();
         }
@@ -854,7 +855,6 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
             this.destroyRef
           );
           this.nextQuestionOutOfScope = nextQuestionQuery;
-          // 'docs$' emits local results first, then server results. 'ready$' never emits true while offline.
           this.nextQuestion$ = nextQuestionQuery.docs$.pipe(map(docs => docs[0]));
           this.changeDetector.markForCheck();
         }
