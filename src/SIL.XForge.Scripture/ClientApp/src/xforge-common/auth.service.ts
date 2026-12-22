@@ -299,7 +299,10 @@ export class AuthService {
     }
   }
 
-  /** If the offline store cannot be read, this returns true so that the user is warned but can still log out. */
+  /**
+   * Whether logging out would discard changes that have not been sent to the server. If the offline store cannot be
+   * read, this returns true so that the user is warned but can still log out.
+   */
   private async hasUnsavedChanges(): Promise<boolean> {
     try {
       return await hasUnsentOfflineChanges(this.offlineStore, this.typeRegistry);
