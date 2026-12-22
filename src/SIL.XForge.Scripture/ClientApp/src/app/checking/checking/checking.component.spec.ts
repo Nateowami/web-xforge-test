@@ -2927,7 +2927,8 @@ describe('CheckingComponent', () => {
 
     it('stops audio when changing book', fakeAsync(() => {
       const env = new TestEnvironment({ user: ADMIN_USER, questionScope: 'book' });
-      // With audio in MAT 1 the player stays shown, so nothing hides it and the stop is the book change's
+      // Without audio in MAT 1, the player would be hidden, which also stops it. Adding audio ensures that the stop()
+      // verified below comes from the book change itself.
       env.addChapterAudio('MAT', 1);
       const audio = env.mockScriptureAudioAndPlay();
       expect(env.component.showScriptureAudioPlayer).toBe(true);
