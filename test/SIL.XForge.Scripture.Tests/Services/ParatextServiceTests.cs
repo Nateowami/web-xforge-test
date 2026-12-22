@@ -1674,7 +1674,7 @@ public class ParatextServiceTests
 
         await using (await env.RealtimeService.ConnectAsync())
         {
-            // These deltas represent the following USFM:
+            // This delta represents the following USFM:
             // \id MAT - Test project
             // \usfm 3.0
             // \is Introduction
@@ -1748,7 +1748,7 @@ public class ParatextServiceTests
 
         await using (await env.RealtimeService.ConnectAsync())
         {
-            // These deltas represent the following USFM:
+            // This delta represents the following USFM:
             // \c 1
             // \p
             // \v 1 Text in first verse.
