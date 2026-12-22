@@ -147,7 +147,7 @@ export abstract class NotificationServiceBase {
 
   private async subscribeToProject(projectId: string): Promise<void> {
     if (this.connection.state !== HubConnectionState.Connected) {
-      // If not connected (including while SignalR is reconnecting), skip the invocation
+      // Nothing can be sent now. This is called again once there is a new connection.
       return;
     }
 
