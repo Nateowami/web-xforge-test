@@ -19,7 +19,6 @@ import { en, I18nService } from 'xforge-common/i18n.service';
 import { LocationService } from 'xforge-common/location.service';
 import { NoticeService } from 'xforge-common/notice.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
-import { UserService } from 'xforge-common/user.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { XFValidators } from 'xforge-common/xfvalidators';
 import { ObjectPaths } from '../../type-utils';
@@ -75,7 +74,6 @@ export class JoinComponent extends DataLoadingComponent {
     private readonly reportingService: ErrorReportingService,
     private readonly route: ActivatedRoute,
     private readonly router: Router,
-    private readonly userService: UserService,
     private readonly errorHandler: ErrorHandler,
     noticeService: NoticeService,
     private destroyRef: DestroyRef
@@ -164,9 +162,6 @@ export class JoinComponent extends DataLoadingComponent {
       // If that fails the user will be redirected to auth0 to sign up
       await this.authService.isLoggedIn;
       const projectId = await this.projectService.onlineJoinWithShareKey(shareKey);
-      // The server has added the project to the user by now, but that change can reach this client after the result
-      // does. The project page sends users whose user doc does not list the project to My projects, so get it first.
-      await (await this.userService.getCurrentUser()).onlineFetch();
       void this.router.navigateByUrl(`/projects/${projectId}`, { replaceUrl: true });
     } catch (err) {
       await this.handleJoiningError(err);
