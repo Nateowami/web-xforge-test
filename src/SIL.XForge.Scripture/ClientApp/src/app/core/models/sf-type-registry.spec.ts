@@ -4,10 +4,10 @@ import { getOfflineDBSchema, OfflineDBSchema } from 'xforge-common/test-offline-
 import { SF_TYPE_REGISTRY } from './sf-type-registry';
 
 /**
- * The offline database schema (object stores and their indexes) created for the registered types, by the
- * OFFLINE_DB_VERSION it was recorded at. Existing offline databases are only upgraded to a new schema when
- * OFFLINE_DB_VERSION changes. So when the schema changes, increment OFFLINE_DB_VERSION and add the new schema here under
- * the new version. Don't edit a recorded schema: offline databases at that version already have it.
+ * The offline database schema (object stores and their indexes) for the registered types, keyed by OFFLINE_DB_VERSION.
+ * Existing offline databases are only upgraded to a new schema when OFFLINE_DB_VERSION changes. So when the schema
+ * changes, increment OFFLINE_DB_VERSION and add the new schema here under the new version. Don't edit a recorded
+ * schema: offline databases at that version already have it.
  */
 const RECORDED_SCHEMAS: Record<number, OfflineDBSchema> = {
   9: {
