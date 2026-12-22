@@ -110,7 +110,6 @@ export class SettingsComponent extends DataLoadingComponent implements OnInit {
   });
 
   isActiveSourceProject: boolean = false;
-  isProjectSyncing: boolean = false;
   projects?: ParatextProject[];
   resources?: SelectableProject[];
   nonSelectableProjects?: SelectableProject[];
@@ -188,6 +187,10 @@ export class SettingsComponent extends DataLoadingComponent implements OnInit {
     return this._isAppOnline;
   }
 
+  get isProjectSyncing(): boolean {
+    return (this.projectDoc?.data?.sync?.queuedCount ?? 0) > 0;
+  }
+
   get deleteButtonDisabled(): boolean {
     return (
       !this.isAppOnline ||
@@ -242,7 +245,13 @@ export class SettingsComponent extends DataLoadingComponent implements OnInit {
               this.updateNonSelectableProjects();
               this.projectDoc.remoteChanges$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(() => {
                 this.updateNonSelectableProjects();
-                this.setIndividualControlDisabledStates();
+                if (this.form.enabled && this.hasEditRights) {
+                  // Don't enable the form again, as that emits valueChanges, which is handled as the user's own edits
+                  this.setIndividualControlDisabledStates();
+                } else {
+                  // The user may have no edit rights, or the change may have just added or removed them
+                  this.updateFormEnabled();
+                }
               });
               this.mainSettingsLoaded = true;
               this.updateFormEnabled();
@@ -524,8 +533,6 @@ export class SettingsComponent extends DataLoadingComponent implements OnInit {
     } else {
       this.biblicalTermsEnabled.disable({ onlySelf: true });
     }
-
-    this.isProjectSyncing = (this.projectDoc?.data?.sync?.queuedCount ?? 0) > 0;
   }
 
   private setAllControlsToInSync(): void {
