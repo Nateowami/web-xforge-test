@@ -17,9 +17,10 @@ export type NewDraftLeaveReason = 'project_syncing' | 'draft_started';
  * Watches the projects involved in a new draft for remote changes that end the draft wizard, and reports them on
  * `leave$`.
  *
- * - The target project's `draftInProgress` flag changing from false to true is reported as a draft start from the
- *   beginning. A flag already true is not: the wizard can only be entered with no build running, so it is stale. The
- *   backend clears a stale flag before it marks a new draft in progress, so every draft start still flips it.
+ * - From construction on, the target project's `draftInProgress` flag changing from false to true is reported as a
+ *   draft start. A flag that is already true is not reported: the wizard can only be entered with no build running, so
+ *   the flag is stale. The backend clears a stale flag before it marks a new draft in progress, so every draft start
+ *   flips it.
  * - A project starting to sync is only reported once {@link armSyncWatch} is called. A project that is already syncing
  *   then is the baseline, not a start.
  * - A draft start is final: `leave$` completes after it, so the sync that starting a draft causes is not reported.
