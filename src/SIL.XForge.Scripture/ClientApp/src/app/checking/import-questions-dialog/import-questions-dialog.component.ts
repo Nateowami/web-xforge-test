@@ -763,8 +763,7 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
         invalidRows.push(invalidRow);
         continue;
       }
-      // Rows for books the project does not have are skipped silently, as a file may cover more books than the project
-      // has. A row for a chapter missing from a book the project has is listed with the reason it is skipped.
+      // Rows for books the project does not have are not reported, as a file may cover more books than the project has
       if (this.data.textsByBookId[verseRef.book] != null && !this.isInProject(verseRef)) {
         invalidRows.push({ ...invalidRow, skipReason: 'chapter_not_in_project' });
         continue;
@@ -783,7 +782,8 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
 
   /**
    * Whether the project has the book and chapter of the reference. A question in a chapter that the project does not
-   * have would be counted in the project's question total but not shown in any list of questions.
+   * have would be counted in the project's question total, but admins could not find it in the list of questions to
+   * manage, which is organized by the chapters in the project.
    */
   private isInProject(verseRef: VerseRef): boolean {
     const text: TextInfo | undefined = this.data.textsByBookId[verseRef.book];
