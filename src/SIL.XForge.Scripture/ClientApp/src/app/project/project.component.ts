@@ -33,7 +33,10 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
     super(noticeService, 'ProjectComponent');
   }
 
-  /** ProjectAuthGuard has already checked that the user is on the project and can read it. */
+  /**
+   * ProjectAuthGuard has already sent away users who are not on the project, except one whose cached data still lists
+   * them (see getProfileIfReadable).
+   */
   ngOnInit(): void {
     this.route.params
       .pipe(
