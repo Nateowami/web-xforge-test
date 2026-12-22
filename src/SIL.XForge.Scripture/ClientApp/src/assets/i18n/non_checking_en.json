@@ -376,6 +376,7 @@
     "import_and_sync_complete_reminder": "Please remember to do a Send/Receive in Paratext to see the draft.",
     "import_complete_no_sync": "Make sure to sync [b]{{ projectNameLabel }}[/b] in Scripture Forge, then do a Send/Receive in Paratext to make the draft available in Paratext.",
     "import_complete": "Import complete",
+    "import_outcome_unknown": "The import was started, but we could not check whether it finished. Please check the project before importing again.",
     "import_some_chapters_failed": "Imported {{ successful }} chapter(s) successfully. Failed to import {{ failed }} chapter(s). See details above.",
     "importing_draft": "Importing draft",
     "importing": "Importing",
