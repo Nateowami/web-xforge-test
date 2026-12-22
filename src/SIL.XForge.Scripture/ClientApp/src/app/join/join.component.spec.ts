@@ -21,7 +21,7 @@ import { configureTestingModule, getTestTranslocoModule } from 'xforge-common/te
 import { SF_TYPE_REGISTRY } from '../core/models/sf-type-registry';
 import { SFProjectService } from '../core/sf-project.service';
 import { NoticeComponent } from '../shared/notice/notice.component';
-import { JoinComponent, KNOWN_ERROR_CODES } from './join.component';
+import { JoinComponent, KNOWN_ERROR_CODES, SERVER_CHECK_INTERVAL_MS } from './join.component';
 
 const mockedActivatedRoute = mock(ActivatedRoute);
 const mockedAnonymousService = mock(AnonymousService);
@@ -188,8 +188,9 @@ describe('JoinComponent', () => {
     expect().nothing();
   }));
 
-  it('waits for the connection to drop and return when a join gets no response while the app seems online', fakeAsync(() => {
-    const callback = (_: TestEnvironment): void => {
+  it('retries once the server can be reached when a join gets no response while the app seems online', fakeAsync(() => {
+    const callback = (env: TestEnvironment): void => {
+      env.serverReachable = false;
       when(mockedSFProjectService.onlineJoinWithShareKey(anything()))
         .thenReject(noResponseError())
         .thenResolve('project01');
@@ -197,16 +198,82 @@ describe('JoinComponent', () => {
     const env = new TestEnvironment({ callback, isLoggedIn: true, offlineDialogStaysOpen: true });
     verify(mockedDialogService.openMessage('join.please_connect_to_use_link')).once();
     verify(mockedErrorHandler.handleError(anything())).never();
-    // The online flag is already true, so this is not the connection coming back
-    env.onlineStatus = true;
-    expect(env.offlineDialogClose).not.toHaveBeenCalled();
 
-    env.onlineStatus = false;
-    env.onlineStatus = true;
+    // The online flag stays true throughout, so only asking the server can tell whether it is reachable
+    tick(2 * SERVER_CHECK_INTERVAL_MS);
+    expect(env.offlineDialogClose).not.toHaveBeenCalled();
+    verify(mockedSFProjectService.onlineJoinWithShareKey(anything())).once();
+
+    // SUT
+    env.serverReachable = true;
+    tick(SERVER_CHECK_INTERVAL_MS);
 
     expect(env.offlineDialogClose).toHaveBeenCalledTimes(1);
     verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).twice();
     verify(mockedRouter.navigateByUrl('/projects/project01', anything())).once();
+    verify(mockedRouter.navigateByUrl('/projects', anything())).never();
+  }));
+
+  it('retries when the connection dropped and came back before the join request failed', fakeAsync(() => {
+    let rejectJoin: (reason: any) => void = () => {};
+    const callback = (_: TestEnvironment): void => {
+      when(mockedSFProjectService.onlineJoinWithShareKey(anything()))
+        .thenReturn(new Promise<string>((_, reject) => (rejectJoin = reject)))
+        .thenResolve('project01');
+    };
+    const env = new TestEnvironment({ callback, isLoggedIn: true, offlineDialogStaysOpen: true });
+    env.onlineStatus = false;
+    env.onlineStatus = true;
+    rejectJoin(noResponseError());
+    tick();
+    verify(mockedDialogService.openMessage('join.please_connect_to_use_link')).once();
+    verify(mockedSFProjectService.onlineJoinWithShareKey(anything())).once();
+
+    // SUT
+    tick(SERVER_CHECK_INTERVAL_MS);
+
+    expect(env.offlineDialogClose).toHaveBeenCalledTimes(1);
+    verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).twice();
+    verify(mockedRouter.navigateByUrl('/projects/project01', anything())).once();
+  }));
+
+  it('keeps asking to connect when the browser is online before the server can be reached', fakeAsync(() => {
+    const callback = (_: TestEnvironment): void => {
+      when(mockedSFProjectService.onlineJoinWithShareKey(anything()))
+        .thenReject(noResponseError())
+        .thenResolve('project01');
+    };
+    const env = new TestEnvironment({ callback, isOnline: false, isLoggedIn: true, offlineDialogStaysOpen: true });
+
+    env.serverReachable = false;
+    env.onlineStatus = true;
+    expect(env.offlineDialogClose).not.toHaveBeenCalled();
+    verify(mockedSFProjectService.onlineJoinWithShareKey(anything())).once();
+
+    // SUT
+    env.serverReachable = true;
+    tick(SERVER_CHECK_INTERVAL_MS);
+
+    expect(env.offlineDialogClose).toHaveBeenCalledTimes(1);
+    verify(mockedDialogService.openMessage(anything())).once();
+    verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).twice();
+    verify(mockedRouter.navigateByUrl('/projects/project01', anything())).once();
+  }));
+
+  it('stops checking for the server once the user has left the page', fakeAsync(() => {
+    const callback = (env: TestEnvironment): void => {
+      env.serverReachable = false;
+      when(mockedSFProjectService.onlineJoinWithShareKey(anything())).thenReject(noResponseError());
+    };
+    const env = new TestEnvironment({ callback, isLoggedIn: true, offlineDialogStaysOpen: true });
+
+    // SUT
+    env.fixture.destroy();
+    env.serverReachable = true;
+    tick(SERVER_CHECK_INTERVAL_MS);
+
+    verify(mockedSFProjectService.onlineJoinWithShareKey(anything())).once();
+    expect(env.offlineDialogClose).not.toHaveBeenCalled();
   }));
 
   it('closes the offline dialog and joins when the connection comes back while it is open', fakeAsync(() => {
@@ -241,8 +308,7 @@ describe('JoinComponent', () => {
     verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).twice();
 
     // SUT
-    env.onlineStatus = false;
-    env.onlineStatus = true;
+    tick(SERVER_CHECK_INTERVAL_MS);
 
     expect(env.offlineDialogClose).toHaveBeenCalledTimes(2);
     verify(mockedSFProjectService.onlineJoinWithShareKey('abc123')).thrice();
@@ -259,6 +325,7 @@ describe('JoinComponent', () => {
     verify(mockedRouter.navigateByUrl('/projects', anything())).once();
 
     env.onlineStatus = true;
+    tick(SERVER_CHECK_INTERVAL_MS);
 
     verify(mockedSFProjectService.onlineJoinWithShareKey(anything())).once();
     verify(mockedRouter.navigateByUrl('/projects', anything())).once();
@@ -499,6 +566,8 @@ class TestEnvironment {
     OnlineStatusService
   ) as TestOnlineStatusService;
   readonly offlineDialogClose: jasmine.Spy = jasmine.createSpy('close');
+  /** Whether the server answers a ping, which can differ from the online status. By default, whenever online. */
+  serverReachable?: boolean;
 
   constructor({
     isOnline = true,
@@ -522,6 +591,8 @@ class TestEnvironment {
       return { dialogRef: { close: this.offlineDialogClose }, result };
     });
     this.testOnlineStatusService.setIsOnline(isOnline);
+    this.testOnlineStatusService.checkOnline = async () =>
+      this.serverReachable ?? this.testOnlineStatusService.isOnline;
     when(mockedLocationService.origin).thenReturn('/');
     when(mockedAnonymousService.checkShareKey(anything())).thenResolve({
       shareKey,
