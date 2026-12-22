@@ -2,17 +2,7 @@ import { BidiModule } from '@angular/cdk/bidi';
 import { BreakpointObserver, BreakpointState } from '@angular/cdk/layout';
 import { CdkScrollable } from '@angular/cdk/scrolling';
 import { AsyncPipe, DOCUMENT } from '@angular/common';
-import {
-  Component,
-  DestroyRef,
-  HostBinding,
-  Inject,
-  Injector,
-  OnDestroy,
-  OnInit,
-  ProviderToken,
-  runInInjectionContext
-} from '@angular/core';
+import { Component, DestroyRef, HostBinding, Inject, Injector, OnDestroy, OnInit, ProviderToken } from '@angular/core';
 import { MatButton, MatIconAnchor, MatIconButton } from '@angular/material/button';
 import { MatDivider } from '@angular/material/divider';
 import { MatIcon } from '@angular/material/icon';
@@ -21,18 +11,7 @@ import { MatProgressBar } from '@angular/material/progress-bar';
 import { MatDrawer, MatDrawerContainer } from '@angular/material/sidenav';
 import { MatToolbar, MatToolbarRow } from '@angular/material/toolbar';
 import { MatTooltip } from '@angular/material/tooltip';
-import {
-  ActivatedRouteSnapshot,
-  CanActivate,
-  CanActivateFn,
-  GuardResult,
-  MaybeAsync,
-  NavigationEnd,
-  Router,
-  RouterLink,
-  RouterOutlet,
-  RouterStateSnapshot
-} from '@angular/router';
+import { ActivatedRouteSnapshot, NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import Bugsnag from '@bugsnag/js';
 import { TranslocoModule } from '@ngneat/transloco';
 import { cloneDeep } from 'lodash-es';
@@ -40,10 +19,10 @@ import { CookieService } from 'ngx-cookie-service';
 import { SystemRole } from 'realtime-server/lib/esm/common/models/system-role';
 import { AuthType, getAuthType, User } from 'realtime-server/lib/esm/common/models/user';
 import { isParatextRole, SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
-import { firstValueFrom, isObservable, Observable, Subscription } from 'rxjs';
+import { firstValueFrom, Observable, Subscription } from 'rxjs';
 import { filter, map } from 'rxjs/operators';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
-import { AuthGuard } from 'xforge-common/auth.guard';
+import { AccessGuard, AuthGuard } from 'xforge-common/auth.guard';
 import { AuthService } from 'xforge-common/auth.service';
 import { AvatarComponent } from 'xforge-common/avatar/avatar.component';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
@@ -530,7 +509,7 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
     const isOnProjectPage = (): boolean => this.currentLeafRoute().params['projectId'] === projectId;
     // A site role can still let the user see this page, such as a Serval admin on the project's settings. The guards
     // only answer for this project's page, so if the user has already moved on they are not asked.
-    if (isOnProjectPage() && (await this.currentRouteGuardsAllow())) return;
+    if (isOnProjectPage() && (await this.currentRouteGuardsAllow(projectId))) return;
     // Stop listening to the project so that its later changes, or deleting it locally, do not show the notice again
     for (const sub of projectSubs) sub?.unsubscribe();
     // A user who has already left the project does not need telling, and would be sent away from where they are now
@@ -544,23 +523,18 @@ export class AppComponent extends DataLoadingComponent implements OnInit, OnDest
     return route;
   }
 
-  /** Runs the current route's canActivate guards again, so the routes stay the one place that says who can see what. */
-  private async currentRouteGuardsAllow(): Promise<boolean> {
-    const state: RouterStateSnapshot = this.router.routerState.snapshot;
-    const route: ActivatedRouteSnapshot = this.currentLeafRoute();
+  /** Asks the current route's guards again, so the routes stay the one place that says who can see what. */
+  private async currentRouteGuardsAllow(projectId: string): Promise<boolean> {
     // AuthGuard only checks that the user is logged in, so on its own (the project overview) it says nothing about
-    // whether the user can see the project
-    const guards = (route.routeConfig?.canActivate ?? []).filter(guard => guard !== AuthGuard);
-    if (guards.length === 0) return false;
+    // whether the user can see the project. The router types guards loosely, but the app's are all AccessGuard classes.
+    const guardClasses: ProviderToken<AccessGuard>[] = (this.currentLeafRoute().routeConfig?.canActivate ?? []).filter(
+      (guard): guard is ProviderToken<AccessGuard> => guard !== AuthGuard
+    );
+    if (guardClasses.length === 0) return false;
     try {
-      for (const guard of guards) {
-        // Same lookup as the router: an injectable guard class, otherwise a CanActivateFn
-        const instance: CanActivate | null = this.injector.get(guard as ProviderToken<CanActivate>, null);
-        const result: MaybeAsync<GuardResult> =
-          instance != null
-            ? instance.canActivate(route, state)
-            : runInInjectionContext(this.injector, () => (guard as CanActivateFn)(route, state));
-        if ((isObservable(result) ? await firstValueFrom(result) : await result) !== true) return false;
+      for (const guardClass of guardClasses) {
+        const guard: AccessGuard = this.injector.get(guardClass);
+        if (!(await firstValueFrom(guard.allowTransition(projectId)))) return false;
       }
       return true;
     } catch (error) {
