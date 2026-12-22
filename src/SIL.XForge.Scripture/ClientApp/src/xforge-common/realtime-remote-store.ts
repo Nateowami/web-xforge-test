@@ -1,8 +1,17 @@
 import { Observable } from 'rxjs';
 import { OTType } from 'sharedb/lib/client';
 import { Presence } from 'sharedb/lib/sharedb';
+import { hasStringProp } from '../type-utils';
 import { Snapshot } from './models/snapshot';
 import { QueryParameters } from './query-parameters';
+
+/**
+ * Whether an error is the realtime server refusing to let the user read a doc. ShareDB gives these errors a generic
+ * code, so only the message identifies them.
+ */
+export function isReadDeniedError(error: unknown): boolean {
+  return hasStringProp(error, 'message') && error.message.startsWith('403: Permission denied (read)');
+}
 
 /**
  * This is the abstract base class for real-time remote store implementations. A remote store is responsible for
