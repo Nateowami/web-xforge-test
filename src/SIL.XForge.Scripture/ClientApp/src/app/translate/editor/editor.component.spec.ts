@@ -1282,7 +1282,7 @@ describe('EditorComponent', () => {
       env.routeWithParams({ projectId: 'project01', bookId: 'MAT', chapter: '2' });
       env.wait();
 
-      // The icon is not moved into verse 1 by the anchor, and no verse 1 text is underlined
+      // The icon is at the very start of verse 1, not offset by the anchor, and no verse 1 text is underlined
       const verse1Range: Range = env.component.target!.getSegmentRange('verse_2_1')!;
       expect(env.getNoteThreadEditorPosition('dataid07')).toEqual(verse1Range.index);
       const contents = env.targetEditor.getContents();
@@ -1299,7 +1299,7 @@ describe('EditorComponent', () => {
     }));
 
     it('does not embed chapter number note when chapter has no segments', fakeAsync(() => {
-      // A bare "\c 2" has no segment at all, so there is nowhere to put the icon. This pins the current behavior.
+      // A bare "\c 2" has no segment at all, so there is nowhere to put the icon
       const env = new TestEnvironment(env => {
         const delta = new Delta();
         delta.insert({ chapter: { number: '2', style: 'c' } });
