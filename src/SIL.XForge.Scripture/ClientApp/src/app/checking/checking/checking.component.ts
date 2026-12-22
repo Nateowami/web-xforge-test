@@ -616,20 +616,26 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
               .pipe(quietTakeUntilDestroyed(this.destroyRef))
               .subscribe(() => this.onRemovedFromProject());
 
+            const projectDoc: SFProjectProfileDoc = this.projectDoc;
             // A sync can add or remove books and chapters, including the displayed one
             this.textsChangedSub?.unsubscribe();
             this.textsChangedSub = this.projectDoc.changes$
               .pipe(quietTakeUntilDestroyed(this.destroyRef))
               .subscribe(() => {
+                // Only a text that was listed before this change was removed by it. One missing from an old offline copy
+                // may still be on its way, as the changes made while offline arrive one at a time.
+                const wasListed: boolean =
+                  this.book != null &&
+                  this.books.includes(this.book) &&
+                  (this.chapter == null || this.chapters.includes(this.chapter));
                 this.refreshTextInfo();
-                if (this.book != null && !this.projectHasText(this.book, this.chapter)) {
-                  this.onTextDeleted(routeProjectId);
+                if (wasListed && this.book != null && !this.projectHasText(this.book, this.chapter)) {
+                  this.onTextDeleted(projectDoc);
                 }
               });
 
             // Offline, a routed book or chapter missing from the offline copy still loads (see ensureRoutedTextExists).
             // If the copy was already current, coming back online sends no project changes, so check again then.
-            const projectDoc: SFProjectProfileDoc = this.projectDoc;
             this.reconnectSub?.unsubscribe();
             this.reconnectSub = this.onlineStatusService.onlineStatus$
               .pipe(
@@ -646,7 +652,7 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
                 }
                 // The user may have moved to another book or chapter while the project was being fetched
                 if (this.book === bookNum && this.chapter === chapterNum) {
-                  this.onTextDeleted(projectDoc.id);
+                  this.onTextDeleted(projectDoc);
                 }
               });
           }
@@ -1628,20 +1634,22 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
     if (bookNum == null || this.projectHasText(bookNum, chapterNum)) {
       return true;
     }
-    // Canon.bookIdToNumber() returns 0 for an ID that is not a book, so it can't have been deleted
-    if (bookNum === 0) {
+    const isOnline: boolean = this.onlineStatusService.isOnline;
+    // Canon.bookIdToNumber() returns 0 for an ID that is not a book, so it can't have been deleted. Offline, a missing
+    // book routed without a chapter has no chapter list to choose one from, and may not have been deleted.
+    if (bookNum === 0 || (!isOnline && chapterNum == null)) {
       void this.router.navigateByUrl(`/projects/${projectDoc.id}/checking`, { replaceUrl: true });
       return false;
     }
     // The project's offline copy can be older than the server's, such as when a sync added the book while the user
     // was away, so only say it was deleted once the server agrees. Offline, load the page as usual.
-    if (!this.onlineStatusService.isOnline) {
+    if (!isOnline) {
       return true;
     }
     if (await this.confirmTextExists(projectDoc, bookNum, chapterNum)) {
       return true;
     }
-    this.onTextDeleted(projectDoc.id);
+    this.onTextDeleted(projectDoc);
     return false;
   }
 
@@ -1659,14 +1667,18 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
   }
 
   /** Tells the user the displayed book or chapter no longer exists, then leaves the page. */
-  private onTextDeleted(projectId: string): void {
+  private onTextDeleted(projectDoc: SFProjectProfileDoc): void {
+    // The user may have been removed from the project, or have moved to another, while the server was being asked
+    if (this.projectDoc !== projectDoc) {
+      return;
+    }
     // A sync sends several project changes after removing a text, and each must not open another message
     if (this.leavingDeletedText) {
       return;
     }
     this.leavingDeletedText = true;
     void this.dialogService.message('checking.text_has_been_deleted').then(() => {
-      void this.router.navigateByUrl(`/projects/${projectId}/checking`, { replaceUrl: true });
+      void this.router.navigateByUrl(`/projects/${projectDoc.id}/checking`, { replaceUrl: true });
     });
   }
 
@@ -1681,6 +1693,9 @@ export class CheckingComponent extends DataLoadingComponent implements OnInit, A
       this.questionsQuery.dispose();
     }
     this.questionsQuery = undefined;
+    // Without the project, every book would look deleted
+    this.textsChangedSub?.unsubscribe();
+    this.reconnectSub?.unsubscribe();
     this.projectDoc = undefined;
     this.changeDetector.markForCheck();
   }
