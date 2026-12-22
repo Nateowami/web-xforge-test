@@ -58,6 +58,10 @@ export abstract class NotificationServiceBase {
     return this.onlineService.isOnline && this.onlineService.isBrowserOnline;
   }
 
+  private get isConnected(): boolean {
+    return this.connection.state === HubConnectionState.Connected;
+  }
+
   /**
    * Resolves once notifications for the project will be received. Call this before starting an operation that sends
    * notifications, so that none are missed. Subscribe to the notifications first, so that the connection stays open.
@@ -134,7 +138,7 @@ export abstract class NotificationServiceBase {
   }
 
   private async subscribeToProject(projectId: string): Promise<void> {
-    if (this.connection.state !== HubConnectionState.Connected) {
+    if (!this.isConnected) {
       // If not connected, skip the invocation
       return;
     }
@@ -142,11 +146,12 @@ export abstract class NotificationServiceBase {
     try {
       await this.connection.invoke('subscribeToProject', projectId);
     } catch (err: any) {
-      // Suppress errors caused by connection closing. When the network drops, SignalR closes the connection with
-      // its own error (e.g. "Server timeout elapsed without receiving a message from the server.") and rejects the
-      // pending invocation with that, so an offline app suppresses whatever the message, as startConnection() does.
+      // Suppress errors caused by connection closing. When the connection is lost, SignalR rejects the pending
+      // invocation with whatever closed it (e.g. "Server timeout elapsed without receiving a message from the
+      // server."), and has left the Connected state by the time the rejection is handled. The app may still regard
+      // itself as online, so do not rely on that. An error returned by the server leaves the connection Connected.
       if (
-        !this.appOnline ||
+        !this.isConnected ||
         err.message === "Cannot send data if the connection is not in the 'Connected' State." ||
         err.message?.includes('Invocation canceled due to the underlying connection being closed')
       ) {
