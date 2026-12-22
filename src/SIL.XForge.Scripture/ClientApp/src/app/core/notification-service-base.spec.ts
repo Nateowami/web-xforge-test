@@ -26,6 +26,7 @@ class FakeConnection {
   invokeError?: Error;
   private stopResolvers: (() => void)[] = [];
   private readonly handlers = new Map<string, Set<(...args: any[]) => void>>();
+  readonly reconnectedCallbacks: (() => void)[] = [];
 
   async start(): Promise<void> {
     this.startCount++;
@@ -61,6 +62,17 @@ class FakeConnection {
 
   off(methodName: string, handler: (...args: any[]) => void): void {
     this.handlers.get(methodName)?.delete(handler);
+  }
+
+  onreconnected(callback: () => void): void {
+    this.reconnectedCallbacks.push(callback);
+  }
+
+  /** Simulates SignalR's automatic reconnection succeeding, which always results in a new connection identifier. */
+  reconnect(connectionId: string): void {
+    this.state = HubConnectionState.Connected;
+    this.connectionId = connectionId;
+    this.reconnectedCallbacks.forEach(callback => callback());
   }
 
   /** Simulates the server sending a notification. */
@@ -209,14 +221,34 @@ describe('NotificationServiceBase', () => {
     tick(CONNECTION_IDLE_TIMEOUT_MS);
   }));
 
-  it('subscribes again if SignalR reconnected between checks', fakeAsync(() => {
+  it('subscribes again as soon as SignalR reconnects', fakeAsync(() => {
     const subscription = service.testNotifications$('project01').subscribe();
     flushMicrotasks();
     // The server does not carry subscriptions over to the new connection
-    connection.connectionId = 'reconnected';
+    connection.reconnect('reconnected');
+    flushMicrotasks();
 
-    tick(CONNECTION_CHECK_INTERVAL_MS);
     expect(connection.startCount).toBe(1);
+    expect(connection.invoked).toEqual(['subscribeToProject:project01', 'subscribeToProject:project01']);
+
+    // The next check finds the same connection, so there is nothing more to do
+    tick(CONNECTION_CHECK_INTERVAL_MS);
+    expect(connection.invoked.length).toBe(2);
+    subscription.unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
+  }));
+
+  it('listens for SignalR reconnecting only once, however often the connection is stopped and started', fakeAsync(() => {
+    service.testNotifications$('project01').subscribe().unsubscribe();
+    tick(CONNECTION_IDLE_TIMEOUT_MS);
+    const subscription = service.testNotifications$('project01').subscribe();
+    flushMicrotasks();
+    expect(connection.startCount).toBe(2);
+    expect(connection.invoked).toEqual(['subscribeToProject:project01']);
+    expect(connection.reconnectedCallbacks.length).toBe(1);
+
+    connection.reconnect('reconnected');
+    flushMicrotasks();
     expect(connection.invoked).toEqual(['subscribeToProject:project01', 'subscribeToProject:project01']);
     subscription.unsubscribe();
     tick(CONNECTION_IDLE_TIMEOUT_MS);
@@ -337,9 +369,8 @@ describe('NotificationServiceBase', () => {
     expect(connection.invoked).toEqual([]);
 
     // Subscribes once SignalR has reconnected
-    connection.state = HubConnectionState.Connected;
-    connection.connectionId = 'reconnected';
-    tick(CONNECTION_CHECK_INTERVAL_MS);
+    connection.reconnect('reconnected');
+    flushMicrotasks();
     expect(connection.startCount).toBe(0);
     expect(connection.invoked).toEqual(['subscribeToProject:project01']);
     subscription.unsubscribe();
