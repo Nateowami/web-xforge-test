@@ -49,7 +49,7 @@ export function bookChapterMatchesVerseRef(bookChapter: BookChapter, verseRef: V
 }
 
 /**
- * Whether the book has no verses, i.e. it exists in the project but has no content yet.
+ * Whether the book exists in the project but has no verses, such as a Paratext book with only an \id line.
  */
 export function isEmptyBook(text: TextInfo): boolean {
   return text.chapters.length === 1 && text.chapters[0].lastVerse === 0;
