@@ -249,8 +249,8 @@ export class DraftImportWizardComponent implements OnInit {
         const projectDoc = await this.projectService.get(this.targetProjectId);
         paratextProject.isConnected = true;
 
-        // Until the project's sync finishes, its texts may be missing, and the overwrite check would not see them. As for
-        // a new project, updateConnectStatus() handles the sync finishing.
+        // While the project is syncing, its texts may be missing, so the overwrite check could miss existing content.
+        // updateConnectStatus() runs the check when the sync finishes.
         if ((projectDoc.data?.sync.queuedCount ?? 0) > 0) {
           this.targetProjectDoc$.next(projectDoc);
           return;
@@ -279,7 +279,8 @@ export class DraftImportWizardComponent implements OnInit {
       sourceParatextId: null,
       checkingEnabled: false
     });
-    // Recorded even if loading the project fails below, as connecting it again must join it, not create it a second time
+    // Record the id before loading the project, so that if loading fails, trying again joins the project instead of
+    // creating it a second time
     paratextProject.projectId = this.targetProjectId;
 
     // updateConnectStatus() will handle the sync finishing and move to the next step after "connecting"
@@ -291,8 +292,8 @@ export class DraftImportWizardComponent implements OnInit {
   }
 
   /**
-   * Returns from the "connected" step to project selection, skipping the "connect" step before it, as the project is
-   * connected now. onStepSelectionChange() then removes the connection steps.
+   * Returns from the "connected" step to project selection, skipping the "connect" step because the project is already
+   * connected. onStepSelectionChange() then removes the connection steps.
    */
   backToProjectSelection(): void {
     if (this.stepper == null) return;
@@ -325,7 +326,7 @@ export class DraftImportWizardComponent implements OnInit {
 
   onStepSelectionChange(event: StepperSelectionEvent): void {
     if (event.selectedIndex === 0) {
-      // Once the selected project is connected, returning to project selection removes the connection steps
+      // The connection steps are not needed for a project that is already connected
       if (this.selectedParatextProject?.isConnected) this.needsConnection = false;
       // An error from a failed connection would keep the connect button disabled
       this.connectionError = undefined;
