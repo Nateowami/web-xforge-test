@@ -271,7 +271,7 @@ describe('LynxInsightStateService', () => {
       service.showPendingInsight([testInsights[0], testInsights[1]]);
       expect(await firstValueFrom(service.displayState$)).toEqual(clearedState);
 
-      // The overlay anchors to the rendered insight, so nothing is shown before then
+      // Opening the chapter is not enough, as the overlay anchors to the rendered insight
       activatedBookChapter.next({ bookId: 'MAT', chapter: 2 });
       expect(await firstValueFrom(service.displayState$)).toEqual(clearedState);
 

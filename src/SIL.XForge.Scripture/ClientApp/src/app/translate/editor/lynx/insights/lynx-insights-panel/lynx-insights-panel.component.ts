@@ -524,7 +524,8 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
   }
 
   private isInOtherChapter(insight: LynxInsight): boolean {
-    // The editor may show text of no chapter or of another one (e.g. when the route's chapter does not exist)
+    // When the active chapter is unknown (e.g. the route's chapter does not exist), the editor may be showing no text
+    // or another chapter's text, so do not assume that it shows the insight's chapter
     if (this.activeBookChapter?.bookId == null || this.activeBookChapter?.chapter == null) {
       return true;
     }
@@ -539,7 +540,7 @@ export class LynxInsightsPanelComponent implements AfterViewInit {
   private async navInsight(insight: LynxInsight): Promise<void> {
     const insightBookId: string = Canon.bookNumberToId(insight.textDocId.bookNum);
 
-    // The navigation may recreate the editor and this panel, so the state service keeps the insight until then
+    // The navigation may recreate the editor and this panel, so the state service holds the insight
     this.editorInsightState.setPendingInsight(insight);
     const navigated: boolean = await this.router.navigate([
       '/projects',
