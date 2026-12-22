@@ -86,7 +86,8 @@ export class ScriptureChooserDialogComponent implements OnInit {
    *  is not stored on the device never loads. */
   private static readonly textLoadTimeoutMs: number = 1500;
 
-  /** Chapter (and first verse) whose verses the verse or end verse pane offers. */
+  /** Emits the chapter to offer verses from when the verse or end verse pane is shown. For the end verse pane,
+   *  startingWithVerse is the first verse to offer. */
   private readonly versePaneShown$ = new Subject<{ bookId: string; chapter: string; startingWithVerse?: number }>();
 
   constructor(
@@ -298,7 +299,7 @@ export class ScriptureChooserDialogComponent implements OnInit {
       }),
       share()
     );
-    // Unlike a timeout, which would stop listening, a slow text still filters the verses once it arrives
+    // The timeout operator would unsubscribe from a slow text, but its verse numbers are still wanted when it arrives
     const fallbackIfSlow$: Observable<undefined> = timer(ScriptureChooserDialogComponent.textLoadTimeoutMs).pipe(
       map(() => undefined),
       takeUntil(inText$)
