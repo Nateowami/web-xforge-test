@@ -3865,11 +3865,10 @@ public class ParatextService : DisposableBase, IParatextService
     /// anchor as the text is edited. After an edit inside the selected text, the original selection no longer appears
     /// in the verse, and matching it would guess a new location.
     ///
-    /// SF does not write the new selection back to the Paratext comment, so this only helps while SF's anchor stays
-    /// in step with the text. A change that moves the text without SF updating the anchor (applying a draft to the
-    /// chapter, an edit made with no segment selected, or a write from another tool) leaves the anchor stale. This
-    /// method then returns <c>null</c> and the note is matched from the comment's original selection, which can put
-    /// it partway into an edited word. Paratext itself also keeps matching from the original selection.
+    /// SF's anchor becomes stale when the text changes without SF updating the anchor: applying a draft to the chapter,
+    /// an edit made with no segment selected, or a write from another tool. SF does not write its selection back to
+    /// the Paratext comment, so the note can then only be matched from the comment's original selection, which can put
+    /// it partway into an edited word. Paratext itself always matches from the original selection.
     /// </remarks>
     internal static NoteSelection? SelectionFromSfAnchor(
         NoteSelection commentSelection,
@@ -3883,9 +3882,8 @@ public class ParatextService : DisposableBase, IParatextService
         if (sfAnchorEnd > sfVerseText.Length)
             return null;
 
-        // SF only updates the anchor for edits made in the editor, so it is stale if the text was changed in another
-        // way, such as by applying a draft. An edit inside the selection leaves SF's anchor covering where the
-        // comment's selection matches in the same text.
+        // After an edit inside the selection, an up-to-date anchor still covers where the comment's selection matches
+        // in the same text. If it does not, the anchor is stale.
         (int commentStart, int commentEnd) = FindSelection(commentSelection, sfVerseText);
         if (commentEnd <= commentStart || commentStart < sfAnchor.Start || commentEnd > sfAnchorEnd)
             return null;
