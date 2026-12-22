@@ -442,7 +442,7 @@ describe('TextComponent', () => {
   }));
 
   it('keeps verse segments in a paragraph whose style cannot contain verse text', fakeAsync(() => {
-    // Paratext parses "\v- 2" as an unknown "v-" paragraph that holds the verses after it (an invalid chapter)
+    // Paratext parses "\v- 2" as an unknown "v-" paragraph that holds the verses after it
     const chapterNum = 2;
     const textDocOps: RichText.DeltaOperation[] = [
       { insert: { chapter: { number: chapterNum.toString(), style: 'c' } } },
@@ -456,7 +456,7 @@ describe('TextComponent', () => {
       { insert: { verse: { number: '4', style: 'v' } } },
       { insert: 'Verse four.', attributes: { segment: 'verse_2_4' } },
       { insert: '\n', attributes: { para: { style: 'v-', status: 'unknown' }, 'invalid-block': true } },
-      // as in DeltaUsxMapper, a paragraph after it does not continue the last verse
+      // as in DeltaUsxMapper, the paragraph after a "v-" paragraph does not continue its last verse
       { insert: { blank: true }, attributes: { segment: 'p_2' } },
       { insert: { verse: { number: '5', style: 'v' } } },
       { insert: 'Verse five.', attributes: { segment: 'verse_2_5' } },
