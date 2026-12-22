@@ -57,6 +57,7 @@ import { DisplayConfidenceComponent } from '../../draft-generation/build-confide
 import { DraftGenerationService } from '../../draft-generation/draft-generation.service';
 import { DraftHandlingService } from '../../draft-generation/draft-handling.service';
 import {
+  DraftApplyJobStatus,
   DraftApplyState,
   DraftApplyStatus
 } from '../../draft-generation/draft-import-wizard/draft-import-wizard.component';
@@ -140,6 +141,8 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   private draftDelta?: Delta;
   private targetDelta?: Delta;
   private builds: BuildDto[] = [];
+  /** The projects that this component has started applying a draft to, and that have not finished applying it. */
+  private readonly projectsApplyingDraft = new Set<string>();
 
   constructor(
     private readonly activatedProjectService: ActivatedProjectService,
@@ -238,6 +241,11 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
 
       return currentTime > latestTime ? current : latest;
     }, undefined);
+  }
+
+  /** Whether a draft of any chapter in the project is being applied, which may not be the chapter being viewed. */
+  get isProjectApplyingDraft(): boolean {
+    return this.projectId != null && this.projectsApplyingDraft.has(this.projectId);
   }
 
   get isLatestBuildCompleted(): boolean {
@@ -426,16 +434,46 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
       )
       .subscribe(draftApplyState => this.updateDraftApplyState(projectId, draftApplyState));
 
+    // Notifications do not say which request they are for, so only one draft can be applied to the project at a time
+    this.projectsApplyingDraft.add(projectId);
+    draftApplyProgress.add(() => this.projectsApplyingDraft.delete(projectId));
+
+    // Notifications sent while the connection was lost are not replayed, so the final notification could be missed.
+    // When the connection is back, ask the server whether the draft has finished applying.
+    let jobId: string | undefined;
+    const checkJobStatus = async (): Promise<void> => {
+      if (jobId == null) return;
+      try {
+        const status: DraftApplyJobStatus | undefined =
+          await this.projectService.onlineGetApplyPreTranslationStatus(jobId);
+        // Ignore the status if the final notification arrived while the status was being retrieved
+        if (status?.finished !== true || status.state == null || draftApplyProgress.closed) return;
+        draftApplyProgress.unsubscribe();
+        if (this.isCurrentChapter(appliedTextDocId)) {
+          this.updateDraftApplyState(projectId, status.state);
+        }
+      } catch {
+        // The job status will be checked again the next time the connection is restored
+      }
+    };
+    draftApplyProgress.add(
+      this.draftNotificationService
+        .reconnected$(projectId)
+        .pipe(quietTakeUntilDestroyed(this.destroyRef))
+        .subscribe(() => void checkJobStatus())
+    );
+
     await this.draftNotificationService.whenListening(projectId);
 
     try {
-      await this.projectService.onlineApplyPreTranslationToProject(
+      jobId = await this.projectService.onlineApplyPreTranslationToProject(
         projectId,
         scriptureRange,
         projectId,
         draftTimestamp
       );
-      if (this.isCurrentChapter(appliedTextDocId)) {
+      // The final notification can arrive before this request returns, and nothing would clear the state after that
+      if (this.isCurrentChapter(appliedTextDocId) && !draftApplyProgress.closed) {
         this.draftCheckState = 'draft-applying';
       }
     } catch (err) {
