@@ -681,9 +681,10 @@ export class TextViewModel implements OnDestroy, LynxTextModelConverter {
         const style: string | null = (op.attributes?.para ?? (op.attributes?.book as any))?.style;
         if (style !== 'b') {
           // paragraph
-          // As in DeltaUsxMapper, a paragraph that cannot contain verse text (a title or heading, or an invalid
-          // paragraph such as the "v-" that "\v- 2" is parsed as) is segmented like any other, except that its text
-          // before any verse is named after the paragraph and the next paragraph does not continue its last verse.
+          // Titles, headings and invalid paragraphs should not contain verses, but invalid USFM can put verses in them
+          // (e.g. "\v- 2" is parsed as a "v-" paragraph). They are segmented like other paragraphs, with 2 differences
+          // that match DeltaUsxMapper: text before the first verse is named after the paragraph (e.g. "s_1"), and the
+          // next paragraph does not continue the last verse.
           const canContainVerseText: boolean = style == null || canParaContainVerseText(style);
           for (const _ch of op.insert as any) {
             if (curSegment != null) {
