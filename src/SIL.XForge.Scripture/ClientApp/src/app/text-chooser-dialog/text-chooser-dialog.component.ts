@@ -118,7 +118,7 @@ export class TextChooserDialogComponent {
     const rawSelection = (selection || '').toString();
     if (selection != null && rawSelection.trim() !== '' && rawSelection !== this.rawTextSelection) {
       // all non-empty verse elements in the selection
-      const segments = Array.from(this.getSegments()).filter(segment => selection.containsNode(segment, true));
+      const segments = this.verseSegments().filter(segment => selection.containsNode(segment, true));
 
       if (segments.filter(segment => segment.querySelector('usx-blank') == null).length === 0) {
         return;
@@ -376,14 +376,42 @@ export class TextChooserDialogComponent {
     const endSegmentLengthWithoutTrailingWhitespace = endNodeText.trimEnd().length;
     const endSegmentClipped = endOffset - endTrimLength < endSegmentLengthWithoutTrailingWhitespace;
 
+    // Find the range of verses that has been selected. If only whitespace was selected in the first segment, then the
+    // selection starts in the next segment, and the starting verse is the verse of that next segment.
+    const firstVerseSegment = startText.trim() === '' && segments.length > 1 ? segments[1] : segments[0];
+    const lastVerseSegment =
+      endText.trim() === '' && segments.length > 1 ? segments[segments.length - 2] : segments[segments.length - 1];
+    const firstVerseNum = this.getVerseFromElement(firstVerseSegment);
+    const firstVerseRef: VerseRef | undefined = this.getVerseRefFromElement(firstVerseSegment);
+    const lastVerseRef: VerseRef | undefined = this.getVerseRefFromElement(lastVerseSegment);
+    // The last verse may be a combined verse such as 2-3, in which case the range ends at its last verse number
+    const lastVerseNums: number[] = lastVerseRef == null ? [firstVerseNum] : getVerseNumbers(lastVerseRef);
+    const lastVerseNum: number = lastVerseNums[lastVerseNums.length - 1];
+
+    const isWithinCombinedVerse: boolean =
+      lastVerseRef != null && lastVerseRef.verse === firstVerseRef?.verse && lastVerseNums.length > 1;
+
+    let verse: string;
+    if (lastVerseRef?.verse != null && isWithinCombinedVerse) {
+      // The selection is within a single combined verse, so use its verse string as is. Rebuilding it as a range
+      // would turn e.g. verses 6,8 into 6-8, which includes verse 7.
+      verse = lastVerseRef.verse;
+    } else {
+      verse = firstVerseNum === lastVerseNum ? firstVerseNum.toString() : firstVerseNum + '-' + lastVerseNum;
+    }
+
     // Even if the entirety of the first or last segment was selected, it's possible that segment isn't the only segment
     // for that verse. Assemble a list of segments that are in the same verse as the selection's first segment's verse.
     // Filter out those that have only white space.
-    const firstVerseSegments = Array.from(this.getSegments(this.getVerseFromElement(segments[0]))).filter(
+    // What counts as the same verse has to match the reference. When the reference is the verse string of a combined
+    // verse, e.g. 24b-25, then 24a is a different verse. Otherwise the reference has only verse numbers, so 24a and 24b
+    // are both part of verse 24.
+    const firstVerseSegments: Element[] = this.getSegmentsInSameVerse(segments[0], isWithinCombinedVerse).filter(
       el => this.textContent(el).trim() !== ''
     );
-    const lastVerseSegments = Array.from(
-      this.getSegments(this.getVerseFromElement(segments[segments.length - 1]))
+    const lastVerseSegments: Element[] = this.getSegmentsInSameVerse(
+      segments[segments.length - 1],
+      isWithinCombinedVerse
     ).filter(el => this.textContent(el).trim() !== '');
 
     // Determine whether ellipses should be shown before the selected text. If some but not all of the first
@@ -407,27 +435,6 @@ export class TextChooserDialogComponent {
         !segments[segments.length - 1].isSameNode(lastVerseSegments[lastVerseSegments.length - 1])) ||
       (endText.trim() === '' && lastVerseSegments.some(segment => segment.isSameNode(segments[segments.length - 2])));
 
-    // Find the range of verses that has been selected. If only whitespace was selected in the first segment, then the
-    // selection starts in the next segment, and the starting verse is the verse of that next segment.
-    const firstVerseSegment = startText.trim() === '' && segments.length > 1 ? segments[1] : segments[0];
-    const lastVerseSegment =
-      endText.trim() === '' && segments.length > 1 ? segments[segments.length - 2] : segments[segments.length - 1];
-    const firstVerseNum = this.getVerseFromElement(firstVerseSegment);
-    const firstVerseRef: VerseRef | undefined = this.getVerseRefFromElement(firstVerseSegment);
-    const lastVerseRef: VerseRef | undefined = this.getVerseRefFromElement(lastVerseSegment);
-    // The last verse may be a combined verse such as 2-3, in which case the range ends at its last verse number
-    const lastVerseNums: number[] = lastVerseRef == null ? [firstVerseNum] : getVerseNumbers(lastVerseRef);
-    const lastVerseNum: number = lastVerseNums[lastVerseNums.length - 1];
-
-    let verse: string;
-    if (lastVerseRef != null && lastVerseRef.verse === firstVerseRef?.verse && lastVerseNums.length > 1) {
-      // The selection is within a single combined verse, so use its verse string as is. Rebuilding it as a range
-      // would turn e.g. verses 6,8 into 6-8, which includes verse 7.
-      verse = lastVerseRef.verse;
-    } else {
-      verse = firstVerseNum === lastVerseNum ? firstVerseNum.toString() : firstVerseNum + '-' + lastVerseNum;
-    }
-
     return {
       startClipped,
       endClipped,
@@ -445,8 +452,11 @@ export class TextChooserDialogComponent {
     return getVerseRefFromSegmentRef(this.bookNum, element.getAttribute('data-segment') ?? '');
   }
 
-  private getSegments(verse?: number): Element[] {
-    return this.verseSegments().filter(el => (verse == null ? true : verse === this.getVerseFromElement(el)));
+  /** Gets segments with the same verse string (e.g. 24b-25), or else those with the same leading verse number. */
+  private getSegmentsInSameVerse(element: Element, compareVerseStr: boolean): Element[] {
+    const verseOf = (el: Element): string | number | undefined =>
+      compareVerseStr ? this.getVerseRefFromElement(el)?.verse : this.getVerseFromElement(el);
+    return this.verseSegments().filter(el => verseOf(el) === verseOf(element));
   }
 
   private isInASegment(node: Node): boolean {
