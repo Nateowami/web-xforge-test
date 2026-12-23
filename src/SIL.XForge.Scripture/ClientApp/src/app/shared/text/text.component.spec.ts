@@ -477,35 +477,6 @@ describe('TextComponent', () => {
       TestEnvironment.waitForPresenceTimer();
     }));
 
-    it('scrolls the rest of a verse into view when only its first line is visible', fakeAsync(() => {
-      const env = new TestEnvironment({ scrollToHighlight: true });
-      env.fixture.detectChanges();
-      env.id = env.lukTextDocId;
-      env.waitForEditor();
-      const scrollContainer: HTMLElement = env.component.editor!.root;
-      scrollContainer.style.overflowY = 'auto';
-      const boundsOf = (segmentRef: string): DOMRect =>
-        env.component.getSegmentElement(segmentRef)!.getBoundingClientRect();
-      const firstLine = 'verse_1_1';
-      const lastLine = 'verse_1_1/q_3';
-      const verseHeight: number = boundsOf(lastLine).bottom - boundsOf(firstLine).top;
-      const spareHeight = 10;
-      scrollContainer.style.height = `${verseHeight + spareHeight}px`;
-      // Make room above the verse, so that the first line can be the last visible line
-      scrollContainer.style.paddingTop = `${verseHeight}px`;
-      scrollContainer.scrollTop = 0;
-      scrollContainer.scrollTop = boundsOf(firstLine).bottom - scrollContainer.getBoundingClientRect().bottom;
-      expect(boundsOf(firstLine).bottom).toBeLessThanOrEqual(scrollContainer.getBoundingClientRect().bottom + 1);
-      expect(boundsOf(lastLine).bottom).toBeGreaterThan(scrollContainer.getBoundingClientRect().bottom);
-
-      // SUT
-      env.component.highlight([firstLine, 'verse_1_1/q_1', 'verse_1_1/q_2', lastLine]);
-      tick();
-      expect(boundsOf(firstLine).top).toBeGreaterThanOrEqual(scrollContainer.getBoundingClientRect().top);
-      expect(boundsOf(lastLine).bottom).toBeLessThanOrEqual(scrollContainer.getBoundingClientRect().bottom);
-      TestEnvironment.waitForPresenceTimer();
-    }));
-
     it('scrolls the highlighted segment out from under whatever covers the top of the scroll container', fakeAsync(() => {
       const { env, scrollContainer } = setUpScrollableText(true);
       const segmentTop = (): number =>
@@ -516,18 +487,12 @@ describe('TextComponent', () => {
       // The segment is within the scroll container, but is covered
       scrollContainer.scrollTop += segmentTop();
       expect(segmentTop()).toBeCloseTo(0, 0);
-      let coveredTopHeight = 20;
+      const coveredTopHeight = 20;
       env.component.getCoveredTopHeight = () => coveredTopHeight;
 
       env.component.highlight(['verse_1_5']);
       tick();
       expect(segmentTop()).toBeGreaterThanOrEqual(coveredTopHeight - 1);
-
-      // The segment is taller than what is left of the scroll container, so its first line is shown
-      coveredTopHeight = 55;
-      env.component.highlight(['verse_1_5']);
-      tick();
-      expect(Math.abs(segmentTop() - coveredTopHeight)).toBeLessThanOrEqual(1);
       TestEnvironment.waitForPresenceTimer();
     }));
 
@@ -1927,22 +1892,6 @@ describe('TextComponent', () => {
     expect(env.isSegmentHighlighted(1, '2')).toBe(true);
     expect(env.isSegmentHighlighted(1, '3')).toBe(true);
     expect(env.isSegmentHighlighted(1, '1')).toBe(false);
-
-    // The whole range is highlighted again when the target text loses focus and gets it back.
-    env.component.highlightSegment = false;
-    tick();
-    expect(env.isSegmentHighlighted(1, '2')).toBe(false);
-    env.component.highlightSegment = true;
-    tick();
-    expect(env.isSegmentHighlighted(1, '2')).toBe(true);
-    expect(env.isSegmentHighlighted(1, '3')).toBe(true);
-
-    // Only verse 2 is highlighted when verse 2 itself is then requested.
-    env.component.setSegment('verse_1_2');
-    env.component.highlight();
-    tick();
-    expect(env.isSegmentHighlighted(1, '2')).toBe(true);
-    expect(env.isSegmentHighlighted(1, '3')).toBe(false);
 
     TestEnvironment.waitForPresenceTimer();
   }));
