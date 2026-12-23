@@ -183,7 +183,7 @@ describe('TextChooserDialogComponent', () => {
   }));
 
   it('expands to the whole delimited word when Thai script words are separated by spaces', fakeAsync(async () => {
-    // Select 'เลี้ยง', as above
+    // Select 'เลี้ยง', which the browser's Thai dictionary considers a separate word inside 'คนเลี้ยงแกะ'
     const env = new TestEnvironment({ start: 13, end: 19 }, 'verse_1_15', 'verse_1_15');
     env.fireSelectionChange();
     expect(env.selectedText).toEqual('…คนเลี้ยงแกะ… (Matthew 1:15)');
