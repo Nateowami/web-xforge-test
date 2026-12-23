@@ -49,7 +49,12 @@
             </span>
           </div>
           @if (row.syncState === "syncing") {
-            <app-sync-progress [projectDoc]="row.projectDoc" [compact]="true"></app-sync-progress>
+            <!-- Setting the project doc opens a SignalR connection, which shows an error dialog if it fails. So only set it
+            once the server has queued the sync. Until then this shows an indeterminate "Initializing sync..." bar. -->
+            <app-sync-progress
+              [projectDoc]="row.wasSyncing ? row.projectDoc : undefined"
+              [compact]="true"
+            ></app-sync-progress>
           }
         </div>
       }
