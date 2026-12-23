@@ -755,7 +755,7 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
         const fullReference: string =
           refStartsWithBook || defaultBookId == null ? reference : defaultBookId + ' ' + reference;
         const verseRef = new VerseRef(fullReference);
-        if (!VERSE_PART_REGEXP.test(verseRef.verse) || !verseRef.valid) {
+        if (!VERSE_PART_REGEXP.test(verseRef.verse) || !this.areVersesInOrder(verseRef)) {
           invalidRows.push([rowNumber, reference, questionText]);
           continue;
         }
@@ -782,6 +782,25 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
   private isChapterInProject(verseRef: VerseRef): boolean {
     const text = this.data.textsByBookId[verseRef.book];
     return text != null && text.chapters.some(chapter => chapter.number === verseRef.chapterNum);
+  }
+
+  /**
+   * Whether each verse listed in the reference comes after the one before it, so that "10-6" and "6-6" are rejected.
+   * VerseRef.valid ignores segment letters, and so considers "6a-6b" to be a repeated verse.
+   */
+  private areVersesInOrder(verseRef: VerseRef): boolean {
+    const verses: VerseRef[] = verseRef.allVerses(true);
+    return verses.every((verse, index) => {
+      if (index === 0) return true;
+      const previous: VerseRef = verses[index - 1];
+      if (verse.verseNum !== previous.verseNum) return verse.verseNum > previous.verseNum;
+      return this.getSegmentLetter(verse) > this.getSegmentLetter(previous);
+    });
+  }
+
+  /** Gets the lowercase segment letter of a single verse (e.g. "b" for "6B"), or the empty string if it has none. */
+  private getSegmentLetter(verseRef: VerseRef): string {
+    return verseRef.verse.replace(/\d+/, '').toLowerCase();
   }
 
   // TODO should consider verse ranges, rather than just starting verse
