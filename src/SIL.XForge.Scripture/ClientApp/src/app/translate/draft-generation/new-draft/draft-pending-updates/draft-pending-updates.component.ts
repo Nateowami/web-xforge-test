@@ -223,8 +223,8 @@ export class DraftPendingUpdatesComponent implements OnInit {
   }
 
   /**
-   * Handles a failure to connect a project or to even enqueue its sync, distinguishing a lost connection from a real
-   * error, which is reported.
+   * Handles a failure to connect a project or to enqueue its sync. If the server can't be reached, the row is marked
+   * unreachable. Otherwise the error is reported and the row is marked failed.
    */
   private async handleSyncRequestFailure(row: PendingProjectRow, error: unknown): Promise<void> {
     // isOnline can still be true for a while after the connection drops, so also ping the server.
