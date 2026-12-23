@@ -79,6 +79,23 @@ describe('LynxInsightScrollPositionIndicatorComponent', () => {
 
     expect(env.markerPositions).toEqual(['12.5%']);
   });
+
+  it('keeps the marker positions while the editor is hidden', async () => {
+    env = new TestEnvironment();
+    env.init();
+    await env.settle();
+    expect(env.markerPositions).toEqual(['25%']);
+
+    // Like switching to another tab in the same tab group
+    env.editorRoot.style.display = 'none';
+    await env.settle();
+    expect(env.markerPositions).toEqual(['25%']);
+
+    // Insights can also be updated while the editor is hidden
+    env.insights$.next([env.insight]);
+    await env.settle();
+    expect(env.markerPositions).toEqual(['25%']);
+  });
 });
 
 class TestEnvironment {
@@ -96,6 +113,7 @@ class TestEnvironment {
     source: 'source',
     description: 'description'
   };
+  readonly insights$ = new BehaviorSubject<LynxInsight[]>([this.insight]);
 
   constructor() {
     this.editorRoot.style.width = '400px';
@@ -109,7 +127,7 @@ class TestEnvironment {
       top: 40000 / this.editorRoot.clientWidth
     }));
     when(mockEditorReadyService.listenEditorReadyState(anything())).thenReturn(new BehaviorSubject(true));
-    when(mockInsightStateService.filteredChapterInsights$).thenReturn(new BehaviorSubject([this.insight]));
+    when(mockInsightStateService.filteredChapterInsights$).thenReturn(this.insights$);
 
     this.fixture = TestBed.createComponent(LynxInsightScrollPositionIndicatorComponent);
     this.component = this.fixture.componentInstance;
