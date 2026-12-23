@@ -537,6 +537,54 @@ describe('ImportQuestionsDialogComponent', () => {
     env.click(env.backButton);
   }));
 
+  it('treats CSV rows with malformed references as invalid', fakeAsync(() => {
+    const env = new TestEnvironment();
+    // VerseRef parses all of these. It reads the ones without a dash or comma as a single verse.
+    const malformedReferences = ['MAT 1:3–99', 'MAT 1:3c', 'MAT 1:3;5', 'MAT 1:3.', 'MAT 1:1-3-99'];
+
+    env.selectFileWithContents([
+      ['Reference', 'Questions'],
+      ...malformedReferences.map(reference => [reference, 'Question with a malformed reference']),
+      ['MAT 1:3a-4b', 'Question with segment letters']
+    ]);
+
+    expect(env.tableRows.map(row => env.getColumnTwoText(row))).toEqual(malformedReferences);
+    for (const row of env.tableRows) {
+      expect(env.getNotInProjectTextMessage(row)).toBeUndefined();
+    }
+
+    env.click(env.continueImportButton);
+
+    expect(env.tableRows.length).toBe(1);
+    expect(env.getRowReference(env.tableRows[0])).toEqual('MAT 1:3a-4b');
+    env.click(env.backButton);
+  }));
+
+  it('checks every verse of a list in a CSV reference', fakeAsync(() => {
+    // MAT 1 has 5 verses in the project
+    const env = new TestEnvironment();
+
+    env.selectFileWithContents([
+      ['Reference', 'Questions'],
+      ['MAT 1:1,3-4,5', 'Question for a valid list'],
+      ['MAT 1:3,99,5', 'Question for a list with a middle verse that is out of order'],
+      ['MAT 1:3,6,7', 'Question for a list that runs past the end of the chapter']
+    ]);
+
+    const invalidRows = env.tableRows;
+    expect(invalidRows.length).toBe(2);
+    expect(env.getColumnTwoText(invalidRows[0])).toEqual('MAT 1:3,99,5');
+    expect(env.getNotInProjectTextMessage(invalidRows[0])).toBeUndefined();
+    expect(env.getColumnTwoText(invalidRows[1])).toContain('MAT 1:3,6,7');
+    expect(env.getNotInProjectTextMessage(invalidRows[1])).toEqual("This verse is not in the project's text");
+
+    env.click(env.continueImportButton);
+
+    expect(env.tableRows.length).toBe(1);
+    expect(env.getRowReference(env.tableRows[0])).toEqual('MAT 1:1,3-4,5');
+    env.click(env.backButton);
+  }));
+
   it('allows reference and questions columns to be anywhere and ignores irrelevant columns', fakeAsync(() => {
     // (also, it infers the book from the file name)
     const env = new TestEnvironment({ includeAllBooks: true });
