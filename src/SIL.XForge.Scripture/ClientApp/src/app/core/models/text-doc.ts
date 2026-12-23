@@ -107,8 +107,9 @@ export class TextDoc extends RealtimeDoc<TextData, TextData, Range> {
         // Reset text so no double-ups
         textBetweenRelatedSegments = '';
       } else {
-        // Only track text once an initial segment has been found
-        if (text !== '') {
+        // Only track text once an initial segment has been found. Leave out other verses, which can only be between
+        // related segments when the requested verse is a list, e.g. verse 6 for 5,7.
+        if (text !== '' && segmentVerse == null) {
           textBetweenRelatedSegments += op.insert;
         }
       }
