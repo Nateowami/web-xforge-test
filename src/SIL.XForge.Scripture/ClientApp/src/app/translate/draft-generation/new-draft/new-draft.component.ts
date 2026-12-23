@@ -183,7 +183,9 @@ export class NewDraftComponent {
 
     this.initTrainingDataFiles(this.initData.projectId);
     // The logic handler only reaches 'input' once the project doc has loaded, so this resolves at once
-    this.watchInvolvedProjects(await firstValueFrom(this.activatedProjectService.projectDoc$.pipe(filterNullish())));
+    const projectWatcher = this.watchInvolvedProjects(
+      await firstValueFrom(this.activatedProjectService.projectDoc$.pipe(filterNullish()))
+    );
 
     const sources = this.logicHandler.sources;
     const targetTag = this.activatedProjectService.projectDoc?.data?.writingSystem.tag;
@@ -202,7 +204,7 @@ export class NewDraftComponent {
       this.useEcho = draftConfig?.useEcho ?? false;
     }
 
-    const projects = await projectsPromise;
+    const [projects] = await Promise.all([projectsPromise, projectWatcher.initialCheck]);
     if (projects != null) {
       this.detectPendingUpdates(projects);
       this.detectMissingParentProjects(projects);
@@ -370,17 +372,20 @@ export class NewDraftComponent {
 
   /**
    * Leaves the wizard when an involved project changes underneath it (see {@link NewDraftProjectWatcher}): a sync aborts
-   * with 'project_syncing', and a draft started elsewhere goes to the draft generation page, which shows its progress.
+   * with 'project_syncing', and a draft started elsewhere (including one already running when the wizard is opened)
+   * goes to the draft generation page, which shows its progress.
    * Watches from the start of input, including the pending-updates pre-step.
    */
-  private watchInvolvedProjects(targetDoc: SFProjectProfileDoc): void {
-    this.projectWatcher = new NewDraftProjectWatcher(
+  private watchInvolvedProjects(targetDoc: SFProjectProfileDoc): NewDraftProjectWatcher {
+    const projectWatcher = new NewDraftProjectWatcher(
       targetDoc,
       this.projectService,
+      this.draftGenerationService,
       this.errorReportingService,
       this.destroyRef
     );
-    this.projectWatcher.leave$.pipe(take(1), quietTakeUntilDestroyed(this.destroyRef)).subscribe(reason => {
+    this.projectWatcher = projectWatcher;
+    projectWatcher.leave$.pipe(take(1), quietTakeUntilDestroyed(this.destroyRef)).subscribe(reason => {
       if (reason === 'project_syncing') {
         this.logicHandler.abort('project_syncing');
         return;
@@ -388,6 +393,7 @@ export class NewDraftComponent {
       void this.dialogService.message('draft_generation.draft_already_running');
       this.goBack();
     });
+    return projectWatcher;
   }
 
   /**
