@@ -505,5 +505,12 @@
     "save": "Save",
     "select_scripture": "Select scripture to attach to your answer",
     "select_text_error_message": "Select verses to attach to your answer."
+  },
+  "warnings": {
+    "logout_and_discard_offline_changes": "Log out and discard offline changes",
+    "logout_and_discard_unsaved_changes": "Log out and discard unsaved changes",
+    "stay_logged_in": "Stay logged in",
+    "unsaved_changes": "Some of your changes have not been saved to the server yet. Logging out now will discard them.",
+    "unsaved_offline_changes": "You have changes that were made while you were offline that have not been saved to the server. Logging out now will discard them."
   }
 }
