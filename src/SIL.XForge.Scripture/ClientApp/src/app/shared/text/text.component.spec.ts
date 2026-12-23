@@ -1635,6 +1635,29 @@ describe('TextComponent', () => {
     expect(env.component.getVerseSegments(range)).toEqual(['verse_1_2-4', 'verse_1_2-4/p_1', 'verse_1_5']);
   }));
 
+  it('matches a segment for a list of verses for each verse in the list', fakeAsync(() => {
+    const textDocOps: RichText.DeltaOperation[] = [
+      { insert: { chapter: { number: '1', style: 'c' } } },
+      { insert: { verse: { number: '4', style: 'v' } } },
+      { insert: 'Verse 4.', attributes: { segment: 'verse_1_4' } },
+      { insert: { verse: { number: '5,7', style: 'v' } } },
+      { insert: 'Verses 5 and 7.', attributes: { segment: 'verse_1_5,7' } },
+      { insert: { verse: { number: '6', style: 'v' } } },
+      { insert: 'Verse 6.', attributes: { segment: 'verse_1_6' } },
+      { insert: { verse: { number: '8', style: 'v' } } },
+      { insert: 'Verse 8.', attributes: { segment: 'verse_1_8' } },
+      { insert: '\n', attributes: { para: { style: 'p' } } }
+    ];
+    const env = new TestEnvironment({ chapterNum: 1, textDoc: textDocOps });
+    env.waitForEditor();
+
+    expect(env.component.getVerseSegments(new VerseRef('MAT 1:4'))).toEqual(['verse_1_4']);
+    expect(env.component.getVerseSegments(new VerseRef('MAT 1:5'))).toEqual(['verse_1_5,7']);
+    expect(env.component.getVerseSegments(new VerseRef('MAT 1:6'))).toEqual(['verse_1_6']);
+    expect(env.component.getVerseSegments(new VerseRef('MAT 1:7'))).toEqual(['verse_1_5,7']);
+    expect(env.component.getVerseSegments(new VerseRef('MAT 1:8'))).toEqual(['verse_1_8']);
+  }));
+
   it('embeds a note on a verse that is now inside a combined verse at the start of the combined verse', fakeAsync(() => {
     const textDocOps: RichText.DeltaOperation[] = [
       { insert: { chapter: { number: '1', style: 'c' } } },

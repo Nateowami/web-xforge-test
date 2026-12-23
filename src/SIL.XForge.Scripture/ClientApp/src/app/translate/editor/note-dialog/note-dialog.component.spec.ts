@@ -134,6 +134,18 @@ describe('NoteDialogComponent', () => {
     expect(segmentText).not.toContain('verse 3.');
   }));
 
+  it('shows changes using each verse when the list of verses of the note has been separated', fakeAsync(() => {
+    const noteThread: NoteThread = TestEnvironment.getNoteThread();
+    noteThread.verseRef = fromVerseRef(new VerseRef('MAT 1:5,7'));
+    env = new TestEnvironment({ noteThread });
+    env.toggleSegmentButton();
+    const segmentText: string = env.segmentText.nativeElement.textContent;
+    // The text of verse 5 in the test data does not include its verse number
+    expect(segmentText).toMatch(/^target: chapter 1, \n/);
+    expect(segmentText).not.toContain('verse 6.');
+    expect(segmentText).toContain('target: chapter 1, verse 7.');
+  }));
+
   it('should not show deleted notes', fakeAsync(() => {
     env = new TestEnvironment({ noteThread: TestEnvironment.getNoteThread() });
     expect(env.notes.length).toBe(4);
