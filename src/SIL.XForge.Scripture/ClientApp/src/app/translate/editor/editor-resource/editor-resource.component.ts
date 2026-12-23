@@ -1,4 +1,5 @@
 import { AfterViewInit, Component, DestroyRef, Input, OnChanges, SimpleChanges, ViewChild } from '@angular/core';
+import { VerseRef } from '@sillsdev/scripture';
 import { combineLatest, EMPTY, startWith, Subject, switchMap } from 'rxjs';
 import { FontService } from 'xforge-common/font.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
@@ -6,6 +7,7 @@ import { SFProjectProfileDoc } from '../../../core/models/sf-project-profile-doc
 import { SFProjectService } from '../../../core/sf-project.service';
 import { TextComponent } from '../../../shared/text/text.component';
 import { formatFontSizeToRems } from '../../../shared/utils';
+import { getVerseRefFromSegmentRef } from '../../../shared/verse-utils';
 import { CopyrightBannerComponent } from '../../../shared/copyright-banner/copyright-banner.component';
 import { TextDocIdPipe } from '../../../shared/text/text-doc-id.pipe';
 @Component({
@@ -18,7 +20,9 @@ export class EditorResourceComponent implements AfterViewInit, OnChanges {
   @Input() projectId?: string;
   @Input() bookNum?: number;
   @Input() chapter?: number;
+  /** The segment selected in the target text. */
   @Input() segmentRef?: string;
+  /** Whether the target text is focused, so its verse is highlighted. */
   @Input() highlightSegment?: boolean;
 
   @ViewChild(TextComponent) resourceText!: TextComponent;
@@ -39,16 +43,33 @@ export class EditorResourceComponent implements AfterViewInit, OnChanges {
   ) {}
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes.highlightSegment?.currentValue === true && this.resourceText != null) {
-      // Clicking in the resource changes the current segment of its text. Angular does not set the text's segmentRef again
-      // if the target's segment is still the same, so set it here, which is before the text highlights its segment.
-      this.resourceText.segmentRef = this.segmentRef ?? '';
+    if (changes.segmentRef != null || changes.highlightSegment != null) {
+      this.highlightTargetVerse();
     }
     this.inputChanged$.next();
   }
 
   ngAfterViewInit(): void {
     this.initProjectDetails();
+  }
+
+  /**
+   * Highlights the verse that is selected in the target text, or clears the highlight if the target is not focused or no
+   * segment is selected. The segments are given to the text explicitly, rather than by setting its current segment,
+   * because clicking in the resource changes the text's current segment.
+   */
+  protected highlightTargetVerse(): void {
+    // The text is not in the template until there is a project, and its loaded event calls this again
+    if (this.resourceText == null) {
+      return;
+    }
+    let segmentRefs: string[] = [];
+    if (this.highlightSegment === true && this.segmentRef != null && this.bookNum != null) {
+      const verseRef: VerseRef | undefined = getVerseRefFromSegmentRef(this.bookNum, this.segmentRef);
+      // A segment outside of any verse, such as a heading, is matched by its own ref
+      segmentRefs = verseRef == null ? [this.segmentRef] : this.resourceText.getVerseSegments(verseRef);
+    }
+    this.resourceText.highlight(segmentRefs);
   }
 
   private initProjectDetails(): void {
