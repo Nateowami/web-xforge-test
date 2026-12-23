@@ -6,6 +6,11 @@ import { attributeFromMouseEvent } from './utils';
 const VERSE_FROM_SEGMENT_REF_REGEX = /verse_\d+_(\d+[\u200f]?[a-z]?[,-]?\d*[a-z]?[^\/]?)/;
 // Regular expression for the verse segment ref of scripture content
 export const VERSE_REGEX = /verse_[0-9]+_[0-9]+/;
+// One verse as a user may type it in a reference: a number with an optional "a" or "b" segment letter
+const SINGLE_VERSE_PATTERN = '\\d+[ab]?';
+const VERSE_OR_RANGE_PATTERN = `${SINGLE_VERSE_PATTERN}(-${SINGLE_VERSE_PATTERN})?`;
+export const SINGLE_VERSE_REGEX = new RegExp(`^${SINGLE_VERSE_PATTERN}$`, 'i');
+const VERSE_LIST_REGEX = new RegExp(`^${VERSE_OR_RANGE_PATTERN}(,${VERSE_OR_RANGE_PATTERN})*$`, 'i');
 export const RIGHT_TO_LEFT_MARK = '\u200f';
 export const LEFT_TO_RIGHT_EMBEDDING = '\u202A';
 export const POP_DIRECTIONAL_FORMATTING = '\u202C';
@@ -39,6 +44,20 @@ export function getVerseStrFromSegmentRef(segmentRef: string): string | undefine
 
 export function verseSlug(verse: VerseRef): string {
   return 'verse_' + verse.chapterNum + '_' + (verse.verse == null ? verse.verseNum : verse.verse);
+}
+
+/**
+ * Whether the verse part of a reference is a comma-separated list of verses or verse ranges, in ascending order with no
+ * repeats (e.g. "6", "6a", "6-21", "6a-6b", "6-8,10b"). VerseRef does not check this: it accepts any characters after
+ * the first verse number (e.g. "6=21"), and VerseRef.valid considers "6a-6b" to be a repeated verse.
+ */
+export function isWellFormedVerseStr(verseStr: string): boolean {
+  if (!VERSE_LIST_REGEX.test(verseStr)) return false;
+
+  const verses: string[] = verseStr.split(/[,-]/);
+  // Numeric collation orders "6" < "6a" < "6b" < "10", and base sensitivity ignores the case of the segment letter
+  const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+  return verses.every((verse, index) => index === 0 || collator.compare(verses[index - 1], verse) < 0);
 }
 
 /**
