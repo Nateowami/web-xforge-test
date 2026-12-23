@@ -1,9 +1,10 @@
 import { Canon, VerseRef } from '@sillsdev/scripture';
 import { attributeFromMouseEvent } from './utils';
 
-// Regular expression for getting the verse from a segment ref
-// Some projects will have the right to left marker in the segment attribute which we need to account for
-const VERSE_FROM_SEGMENT_REF_REGEX = /verse_\d+_(\d+[\u200f]?[a-z]?[,-]?\d*[a-z]?[^\/]?)/;
+// Regular expression for getting the verse from a segment ref. The verse is everything up to the slash, if any, since it
+// can be a list or range of any length. e.g. verse_1_3,4-6/p_1
+// Some projects will have right to left marks in the segment attribute, which are part of the match
+const VERSE_FROM_SEGMENT_REF_REGEX = /verse_\d+_(\d[^\/]*)/;
 // Regular expression for the verse segment ref of scripture content
 export const VERSE_REGEX = /verse_[0-9]+_[0-9]+/;
 export const RIGHT_TO_LEFT_MARK = '\u200f';
@@ -30,17 +31,22 @@ export function getVerseRefFromSegmentRef(bookNum: number, segmentRef: string): 
   if (baseRef == null) {
     return undefined;
   }
-  const parts = baseRef.split('_');
+  const parts = removeRightToLeftMarks(baseRef).split('_');
   return new VerseRef(Canon.bookNumberToId(bookNum), parts[1], parts[2]);
 }
 
-/** Returns the verse string from a segment ref. e.g. 6, 6a, 6-7, 6,8 */
+/** Returns the verse string from a segment ref. e.g. 6, 6a, 6-7, 6,8 or 3,4-6 */
 export function getVerseStrFromSegmentRef(segmentRef: string): string | undefined {
   const match: RegExpExecArray | null = VERSE_FROM_SEGMENT_REF_REGEX.exec(segmentRef);
   if (match != null) {
-    return match[1].replace(RIGHT_TO_LEFT_MARK, '');
+    return removeRightToLeftMarks(match[1]);
   }
   return undefined;
+}
+
+/** Removes all right to left marks. VerseRef only removes the first one, and a list of verses can have several. */
+function removeRightToLeftMarks(str: string): string {
+  return str.replaceAll(RIGHT_TO_LEFT_MARK, '');
 }
 
 /**
@@ -131,7 +137,7 @@ export function verseRefFromMouseEvent(event: MouseEvent, bookNum: number): Vers
   if (clickSegment == null) {
     return undefined;
   }
-  const segmentParts = clickSegment.split('_', 3);
+  const segmentParts = removeRightToLeftMarks(clickSegment).split('_', 3);
   const versePart = segmentParts[2].split('/')[0];
   return new VerseRef(Canon.bookNumberToId(bookNum), segmentParts[1], versePart);
 }
