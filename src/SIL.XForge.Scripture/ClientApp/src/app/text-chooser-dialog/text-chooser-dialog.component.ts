@@ -393,8 +393,7 @@ export class TextChooserDialogComponent {
 
     let verse: string;
     if (lastVerseRef?.verse != null && isWithinCombinedVerse) {
-      // The selection is within a single combined verse, so use its verse string as is. Rebuilding it as a range
-      // would turn e.g. verses 6,8 into 6-8, which includes verse 7.
+      // Use the verse string as is. Rebuilding it as a range would turn e.g. 6,8 into 6-8, which includes verse 7.
       verse = lastVerseRef.verse;
     } else {
       verse = firstVerseNum === lastVerseNum ? firstVerseNum.toString() : firstVerseNum + '-' + lastVerseNum;
@@ -452,7 +451,11 @@ export class TextChooserDialogComponent {
     return getVerseRefFromSegmentRef(this.bookNum, element.getAttribute('data-segment') ?? '');
   }
 
-  /** Gets segments with the same verse string (e.g. 24b-25), or else those with the same leading verse number. */
+  /**
+   * Gets all segments in the chapter that are in the same verse as the given segment, including the segment itself.
+   * @param compareVerseStr true to compare whole verse strings (e.g. 24b-25), false to compare only the leading verse
+   * numbers (e.g. 24)
+   */
   private getSegmentsInSameVerse(element: Element, compareVerseStr: boolean): Element[] {
     const verseOf = (el: Element): string | number | undefined =>
       compareVerseStr ? this.getVerseRefFromElement(el)?.verse : this.getVerseFromElement(el);
