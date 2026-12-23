@@ -55,7 +55,10 @@ export function isPendingFileDeletion(
   return fileData.deleteRef != null && fileData.projectRef != null;
 }
 
-/** Whether the file was added locally and has not yet been uploaded to the server. */
+/**
+ * Whether the file was added locally and has not yet been uploaded to the server. This is also true of a pending
+ * deletion, so check isPendingFileDeletion first where the difference matters.
+ */
 export function isPendingFileUpload(fileData: FileOfflineData): fileData is FileOfflineData & { projectRef: string } {
   return fileData.onlineUrl == null && fileData.projectRef != null;
 }
