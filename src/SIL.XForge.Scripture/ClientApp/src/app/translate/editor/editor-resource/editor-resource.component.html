@@ -8,12 +8,11 @@
         [id]="projectId | textDocId: bookNum : chapter"
         [isReadOnly]="true"
         [subscribeToUpdates]="false"
-        [highlightSegment]="highlightSegment ?? false"
-        [segmentRef]="segmentRef ?? ''"
         [scrollToHighlight]="true"
         [isRightToLeft]="isRightToLeft"
         [fontSize]="fontSize"
         [style.--project-font]="font"
+        (loaded)="highlightTargetVerse()"
       ></app-text>
     </div>
   </div>
