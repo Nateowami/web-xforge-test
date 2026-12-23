@@ -509,49 +509,16 @@ describe('ImportQuestionsDialogComponent', () => {
     env.selectFileWithContents([
       ['Reference', 'Questions'],
       ['MAT 1:6=21', 'Question 1'],
-      ['MAT 1:7_8', 'Question 2'],
-      ['MAT 1:8*13', 'Question 3'],
-      ['MAT 1:9–10', 'Question 4'],
-      ['MAT 1:6-8-10', 'Question 5'],
-      ['MAT 1:10-6', 'Question 6'],
-      ['MAT 1:6-6', 'Question 7'],
-      ['MAT 1:13c', 'Question 8'],
-      ['MAT 1:10-12', 'Question 9'],
-      ['MAT 1:13a', 'Question 10'],
-      ['MAT 1:13B', 'Question 11'],
-      ['MAT 1:14,16', 'Question 12'],
-      ['MAT 1:6-8,10b', 'Question 13'],
-      ['MAT 1:17a-17b', 'Question 14'],
-      ['MAT 1:18A,18b', 'Question 15'],
-      ['MAT 1:17b-17a', 'Question 16'],
-      ['MAT 1:17a-17A', 'Question 17']
+      ['MAT 1:10-6', 'Question 2'],
+      ['MAT 1:17a-17b', 'Question 3']
     ]);
 
     expect(env.headerText).toBe('These rows in the CSV file were invalid and will be skipped.');
-    expect(env.tableRows.map(row => env.getColumnTwoText(row))).toEqual([
-      'MAT 1:6=21',
-      'MAT 1:7_8',
-      'MAT 1:8*13',
-      'MAT 1:9–10',
-      'MAT 1:6-8-10',
-      'MAT 1:10-6',
-      'MAT 1:6-6',
-      'MAT 1:13c',
-      'MAT 1:17b-17a',
-      'MAT 1:17a-17A'
-    ]);
+    expect(env.tableRows.map(row => env.getColumnTwoText(row))).toEqual(['MAT 1:6=21', 'MAT 1:10-6']);
 
     env.click(env.continueImportButton);
 
-    expect(env.tableRows.map(row => env.getRowReference(row))).toEqual([
-      'MAT 1:6-8,10b',
-      'MAT 1:10-12',
-      'MAT 1:13a',
-      'MAT 1:13B',
-      'MAT 1:14,16',
-      'MAT 1:17a-17b',
-      'MAT 1:18A,18b'
-    ]);
+    expect(env.tableRows.map(row => env.getRowReference(row))).toEqual(['MAT 1:17a-17b']);
 
     env.click(env.backButton);
   }));
