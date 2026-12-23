@@ -507,9 +507,13 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
    * draft segment that overlaps the target segment's verses.
    */
   private highlightTargetVerse(): void {
+    if (this.highlightSegment !== true) {
+      this.draftText?.clearHighlight();
+      return;
+    }
     // The draft text is not bound to a text doc, so it cannot work out the verse's segments itself
     const verseRef: VerseRef | undefined =
-      this.highlightSegment === true && this.segmentRef != null && this.bookNum != null
+      this.segmentRef != null && this.bookNum != null
         ? getVerseRefFromSegmentRef(this.bookNum, this.segmentRef)
         : undefined;
     let segmentRefs: string[] = [];
