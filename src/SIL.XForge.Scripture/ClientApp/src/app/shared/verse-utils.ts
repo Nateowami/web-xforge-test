@@ -1,9 +1,10 @@
 import { Canon, VerseRef } from '@sillsdev/scripture';
 import { attributeFromMouseEvent } from './utils';
 
-// Regular expression for getting the verse from a segment ref
+// Regular expression for getting the verse from a segment ref. The verse is everything up to the slash that starts a
+// suffix such as /p_1, because a combined verse can have any number of separators, e.g. 6,8,10
 // Some projects will have the right to left marker in the segment attribute which we need to account for
-const VERSE_FROM_SEGMENT_REF_REGEX = /verse_\d+_(\d+[\u200f]?[a-z]?[,-]?\d*[a-z]?[^\/]?)/;
+const VERSE_FROM_SEGMENT_REF_REGEX = /verse_\d+_(\d[^/]*)/;
 // Regular expression for the verse segment ref of scripture content
 export const VERSE_REGEX = /verse_[0-9]+_[0-9]+/;
 export const RIGHT_TO_LEFT_MARK = '\u200f';
@@ -21,18 +22,18 @@ export function getBaseVerse(segmentRef: string): string | undefined {
 
 export function getVerseRefFromSegmentRef(bookNum: number, segmentRef: string): VerseRef | undefined {
   const baseRef: string | undefined = getBaseVerse(segmentRef);
-  if (baseRef == null) {
+  const verseStr: string | undefined = getVerseStrFromSegmentRef(segmentRef);
+  if (baseRef == null || verseStr == null) {
     return undefined;
   }
-  const parts = baseRef.split('_');
-  return new VerseRef(Canon.bookNumberToId(bookNum), parts[1], parts[2]);
+  return new VerseRef(Canon.bookNumberToId(bookNum), baseRef.split('_')[1], verseStr);
 }
 
-/** Returns the verse string from a segment ref. e.g. 6, 6a, 6-7, 6,8 */
+/** Returns the whole verse string from a segment ref, without right to left marks. e.g. 6, 6a, 6-7, 6,8,10 */
 export function getVerseStrFromSegmentRef(segmentRef: string): string | undefined {
   const match: RegExpExecArray | null = VERSE_FROM_SEGMENT_REF_REGEX.exec(segmentRef);
   if (match != null) {
-    return match[1].replace(RIGHT_TO_LEFT_MARK, '');
+    return match[1].replaceAll(RIGHT_TO_LEFT_MARK, '');
   }
   return undefined;
 }
@@ -117,7 +118,5 @@ export function verseRefFromMouseEvent(event: MouseEvent, bookNum: number): Vers
   if (clickSegment == null) {
     return undefined;
   }
-  const segmentParts = clickSegment.split('_', 3);
-  const versePart = segmentParts[2].split('/')[0];
-  return new VerseRef(Canon.bookNumberToId(bookNum), segmentParts[1], versePart);
+  return getVerseRefFromSegmentRef(bookNum, clickSegment);
 }
