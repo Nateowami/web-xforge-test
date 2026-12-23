@@ -63,8 +63,12 @@ export class EditorResourceComponent implements AfterViewInit, OnChanges {
     if (this.resourceText == null) {
       return;
     }
+    if (this.highlightSegment !== true) {
+      this.resourceText.clearHighlight();
+      return;
+    }
     let segmentRefs: string[] = [];
-    if (this.highlightSegment === true && this.segmentRef != null && this.bookNum != null) {
+    if (this.segmentRef != null && this.bookNum != null) {
       const verseRef: VerseRef | undefined = getVerseRefFromSegmentRef(this.bookNum, this.segmentRef);
       // A segment outside of any verse, such as a heading, is matched by its own ref
       segmentRefs = verseRef == null ? [this.segmentRef] : this.resourceText.getVerseSegments(verseRef);
