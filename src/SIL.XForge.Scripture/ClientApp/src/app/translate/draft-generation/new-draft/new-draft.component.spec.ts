@@ -1286,7 +1286,7 @@ describe('NewDraftComponent', () => {
 
       env.component.generateDraftClicked().catch(() => {}); // the failure propagates to the caller; swallow it here
       tick();
-      // The backend marks the draft in progress, fails (e.g. the target sync is not allowed), and clears the flag
+      // The backend marks the draft in progress, fails (e.g. the sync cannot be queued), and clears the flag
       env.setTargetDraftInProgress(true);
       tick();
       env.setTargetDraftInProgress(false);
