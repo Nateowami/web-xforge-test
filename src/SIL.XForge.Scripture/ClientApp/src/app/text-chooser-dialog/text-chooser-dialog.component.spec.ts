@@ -174,6 +174,22 @@ describe('TextChooserDialogComponent', () => {
     env.closeDialog();
   }));
 
+  it('expands to the whole delimited word when words are separated by zero width spaces', fakeAsync(async () => {
+    // Select 'เลี้ยง', which the browser's Thai dictionary considers a separate word inside 'คนเลี้ยงแกะ'
+    const env = new TestEnvironment({ start: 13, end: 19 }, 'verse_1_14', 'verse_1_14');
+    env.fireSelectionChange();
+    expect(env.selectedText).toEqual('…คนเลี้ยงแกะ… (Matthew 1:14)');
+    env.closeDialog();
+  }));
+
+  it('expands to the whole delimited word when Thai script words are separated by spaces', fakeAsync(async () => {
+    // Select 'เลี้ยง', as above
+    const env = new TestEnvironment({ start: 13, end: 19 }, 'verse_1_15', 'verse_1_15');
+    env.fireSelectionChange();
+    expect(env.selectedText).toEqual('…คนเลี้ยงแกะ… (Matthew 1:15)');
+    env.closeDialog();
+  }));
+
   it('indicates when not all segments of the end verse were selected', fakeAsync(async () => {
     const env = new TestEnvironment({ start: 3, end: TestEnvironment.segmentLen(4) }, 'verse_1_3', 'verse_1_4');
     env.fireSelectionChange();
@@ -639,6 +655,10 @@ class TestEnvironment {
     delta.insert('next verse', { segment: 'verse_1_12' });
     delta.insert({ verse: { number: '13', style: 'v' } });
     delta.insert('士師が世を治めていたころ、国に飢饉があった。そこで、ある人が', { segment: 'verse_1_13' });
+    delta.insert({ verse: { number: '14', style: 'v' } });
+    delta.insert('ดาวิด\u200Bเป็น\u200Bคนเลี้ยงแกะ\u200Bที่ดี', { segment: 'verse_1_14' });
+    delta.insert({ verse: { number: '15', style: 'v' } });
+    delta.insert('ดาวิด เป็น คนเลี้ยงแกะ ที่ดี', { segment: 'verse_1_15' });
     return delta;
   }
 
