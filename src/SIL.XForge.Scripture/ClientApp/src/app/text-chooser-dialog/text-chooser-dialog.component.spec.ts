@@ -285,6 +285,45 @@ describe('TextChooserDialogComponent', () => {
     flush();
   }));
 
+  it('keeps the whole verse string of a combined verse with several separators', fakeAsync(async () => {
+    const env = new TestEnvironment(
+      { start: 0, end: TestEnvironment.segmentLen('18,20,22-23') },
+      'verse_1_18,20,22-23',
+      'verse_1_18,20,22-23'
+    );
+    env.fireSelectionChange();
+    expect(env.selectedText).toEqual('verses eighteen to twenty-three (Matthew 1:18,20,22-23)');
+    env.click(env.saveButton);
+    expect(await env.resultPromise).toEqual({
+      verses: { bookNum: 40, chapterNum: 1, verseNum: 18, verse: '18,20,22-23' },
+      text: 'verses eighteen to twenty-three',
+      startClipped: false,
+      endClipped: false
+    });
+    flush();
+  }));
+
+  it('ends the verse range at the last number of a combined verse with several separators', fakeAsync(() => {
+    const env = new TestEnvironment({ start: 0, end: 6 }, 'verse_1_15,17', 'verse_1_18,20,22-23');
+    env.fireSelectionChange();
+    expect(env.selectedText).toEqual('verses fifteen and seventeen verses… (Matthew 1:15-23)');
+    env.closeDialog();
+  }));
+
+  it('includes both verses when a verse part is followed by a combined verse with the same number', fakeAsync(() => {
+    const env = new TestEnvironment({ start: 0, end: 4 }, 'verse_1_24a', 'verse_1_24b-25');
+    env.fireSelectionChange();
+    expect(env.selectedText).toEqual('first part rest… (Matthew 1:24-25)');
+    env.closeDialog();
+  }));
+
+  it('keeps the verse string when the selection spans paragraphs of one combined verse', fakeAsync(() => {
+    const env = new TestEnvironment({ start: 0, end: 4 }, 'verse_1_24b-25', 'verse_1_24b-25/p_1');
+    env.fireSelectionChange();
+    expect(env.selectedText).toContain('(Matthew 1:24b-25)');
+    env.closeDialog();
+  }));
+
   it('shows the correct verse range when first or last segment has only white space selected', fakeAsync(async () => {
     const env = new TestEnvironment({ start: TestEnvironment.segmentLen(7) - 1, end: 1 }, 'verse_1_7', 'verse_1_9');
     env.fireSelectionChange();
@@ -660,6 +699,14 @@ class TestEnvironment {
     delta.insert('verses thirteen and fourteen', { segment: 'verse_1_13-14' });
     delta.insert({ verse: { number: '15,17', style: 'v' } });
     delta.insert('verses fifteen and seventeen', { segment: 'verse_1_15,17' });
+    delta.insert({ verse: { number: '18,20,22-23', style: 'v' } });
+    delta.insert('verses eighteen to twenty-three', { segment: 'verse_1_18,20,22-23' });
+    delta.insert({ verse: { number: '24a', style: 'v' } });
+    delta.insert('first part', { segment: 'verse_1_24a' });
+    delta.insert({ verse: { number: '24b-25', style: 'v' } });
+    delta.insert('rest of the verses', { segment: 'verse_1_24b-25' });
+    delta.insert('\n', { para: { style: 'p' } });
+    delta.insert('more of the verses', { segment: 'verse_1_24b-25/p_1' });
     return delta;
   }
 
