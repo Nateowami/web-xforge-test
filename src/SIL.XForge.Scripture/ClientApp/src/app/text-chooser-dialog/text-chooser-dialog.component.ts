@@ -79,6 +79,8 @@ export class TextChooserDialogComponent {
   private readonly verseSegmentSelector = 'usx-segment[data-segment^=verse_]';
   // Notes, alternate verse numbers (\va) and published verse numbers (\vp) are not part of the scripture text
   private readonly ignoredElementSelector = 'usx-note, usx-char[data-style~=va], usx-char[data-style~=vp]';
+  // Script_Extensions (scx) rather than Script, so that characters shared between scripts (、 。 ー) match too
+  private readonly unspacedScriptRegex = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}]/u;
   private wordSegmenter: Intl.Segmenter | undefined;
 
   constructor(
@@ -330,11 +332,11 @@ export class TextChooserDialogComponent {
       // Finally we have to subtract startOffset from the result, because startTrimLength is relative to the start of
       // the selection, not the start of the segment. This will result in a negative value for startTrimLength, meaning
       // add to the start, rather than trim.
-      // The regex finds no boundaries in scripts that don't separate words with spaces (e.g. Japanese), so also use
-      // the closest word boundary found by the browser's word segmenter.
+      // The regex finds no boundaries in Japanese or Chinese text, which has no spaces between words, so also use the
+      // closest word boundary found by the browser's word segmenter.
       const wordStart = Math.max(
         /[\s\S]*(?:\u200B|\b|\s|^)(?=[\s\S])/.exec(startNodeText.substring(0, startOffset + 1))![0].length,
-        ...this.wordBoundaries(startNodeText).filter(boundary => boundary <= startOffset)
+        ...this.unspacedWordBoundaries(startNodeText).filter(boundary => boundary <= startOffset)
       );
       startTrimLength = wordStart - startOffset;
     }
@@ -355,7 +357,7 @@ export class TextChooserDialogComponent {
       // As above, also use the closest boundary found by the word segmenter.
       const wordEnd = Math.min(
         endOffset + endNodeText.substring(endOffset - 1).search(/[\s\S](?:\u200B|\b|\s|$)/),
-        ...this.wordBoundaries(endNodeText).filter(boundary => boundary >= endOffset)
+        ...this.unspacedWordBoundaries(endNodeText).filter(boundary => boundary >= endOffset)
       );
       endTrimLength = endOffset - wordEnd;
     }
@@ -438,14 +440,20 @@ export class TextChooserDialogComponent {
     };
   }
 
-  /** Gets the indexes at which words start or end in the text, according to the browser's Unicode word segmenter. */
-  private wordBoundaries(text: string): number[] {
+  /**
+   * Gets the indexes at which Japanese and Chinese words start or end in the text, according to the browser's word
+   * segmenter. Other scripts are left out on purpose. For Thai, Lao, Khmer and Myanmar scripts the segmenter uses a
+   * dictionary of the national language, so in a minority language written in one of those scripts it would find
+   * boundaries inside words, even when spaces or zero width spaces separate the words.
+   */
+  private unspacedWordBoundaries(text: string): number[] {
     if (typeof Intl.Segmenter !== 'function') {
       return [];
     }
     this.wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' });
-    const segments = this.wordSegmenter.segment(text);
-    return [...Array.from(segments, segment => segment.index), text.length];
+    return Array.from(this.wordSegmenter.segment(text))
+      .filter(({ segment }) => this.unspacedScriptRegex.test(segment))
+      .flatMap(({ segment, index }) => [index, index + segment.length]);
   }
 
   private getVerseFromElement(element: Element): number {
