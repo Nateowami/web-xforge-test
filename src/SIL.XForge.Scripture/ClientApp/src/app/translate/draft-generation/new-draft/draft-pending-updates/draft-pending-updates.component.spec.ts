@@ -331,7 +331,7 @@ describe('DraftPendingUpdatesComponent', () => {
       expect(env.component.rows[0].syncState).toBe('syncing');
       verify(env.mockedProjectService.onlineCreateResourceProject('pt1')).once();
       verify(env.mockedProjectService.onlineSync('proj1')).twice();
-      // Loading the doc is what precedes watching it, so a second load would mean a second subscription.
+      // The doc is watched each time it is loaded, so a second load would mean a second subscription.
       verify(env.mockedProjectService.get('proj1')).once();
 
       let emitted: string[] | undefined;
