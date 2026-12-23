@@ -2,15 +2,17 @@ import { DestroyRef } from '@angular/core';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
-import { Subject } from 'rxjs';
+import { NEVER, Subject } from 'rxjs';
 import { anything, capture, instance, mock, verify, when } from 'ts-mockito';
 import { AuthService } from 'xforge-common/auth.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
+import { createTestFeatureFlag, FeatureFlagService } from 'xforge-common/feature-flags/feature-flag.service';
 import { OnlineStatusService, USER_FACING_PING_TIMEOUT_MS } from 'xforge-common/online-status.service';
 import { getTestTranslocoModule } from 'xforge-common/test-utils';
 import { UserService } from 'xforge-common/user.service';
 import { SFProjectDoc } from '../../../../core/models/sf-project-doc';
 import { PermissionsService } from '../../../../core/permissions.service';
+import { ProjectNotificationService } from '../../../../core/project-notification.service';
 import { SFProjectService } from '../../../../core/sf-project.service';
 import { DraftPendingUpdatesComponent } from './draft-pending-updates.component';
 
@@ -507,6 +509,30 @@ describe('DraftPendingUpdatesComponent', () => {
       expect(env.text).toContain('Draft generation is not available offline.');
       expect(env.button('Retry').disabled).toBeTrue();
     });
+
+    it('only subscribes to sync progress once the server has queued the sync', async () => {
+      const env = new TestEnvironment([makeProject('proj1', 'P1', SFProjectRole.ParatextAdministrator)], {
+        render: true
+      });
+      when(env.mockedProjectService.onlineSync('proj1')).thenResolve();
+      env.fixture!.detectChanges();
+      await env.fixture!.whenStable();
+      env.fixture!.detectChanges();
+
+      env.button('Sync').click();
+      env.fixture!.detectChanges();
+      await env.fixture!.whenStable();
+
+      expect(env.text).toContain('Initializing sync');
+      verify(env.mockedProjectNotificationService.syncProgress$(anything())).never();
+
+      // SUT
+      env.startSync('proj1');
+      env.fixture!.detectChanges();
+      await env.fixture!.whenStable();
+
+      verify(env.mockedProjectNotificationService.syncProgress$('proj1')).once();
+    });
   });
 
   describe('syncAllAsync', () => {
@@ -853,6 +879,7 @@ class TestEnvironment {
   readonly mockedProjectService = mock(SFProjectService);
   readonly mockedErrorReportingService = mock(ErrorReportingService);
   readonly mockedOnlineStatusService = mock(OnlineStatusService);
+  readonly mockedProjectNotificationService = mock(ProjectNotificationService);
   readonly destroyRef = new FakeDestroyRef();
   private readonly mockedUserService = mock(UserService);
   private readonly projectDocs = new Map<string, { data: any; remoteChanges$: Subject<void> }>();
@@ -863,7 +890,9 @@ class TestEnvironment {
   constructor(projects: ProjectSpec[], options: { render?: boolean } = {}) {
     when(this.mockedUserService.currentUserId).thenReturn(USER_ID);
     when(this.mockedOnlineStatusService.isOnline).thenReturn(true);
+    when(this.mockedOnlineStatusService.isBrowserOnline).thenReturn(true);
     when(this.mockedOnlineStatusService.checkOnline(anything())).thenResolve(true);
+    when(this.mockedProjectNotificationService.syncProgress$(anything())).thenReturn(NEVER);
 
     for (const spec of projects) {
       if (spec.failsToLoad) {
@@ -876,7 +905,11 @@ class TestEnvironment {
         sync: { queuedCount: spec.queuedCount },
         ...(spec.paratextId != null ? { paratextId: spec.paratextId } : {})
       });
-      const doc = { data: projectData, remoteChanges$: new Subject<void>() } as unknown as SFProjectDoc;
+      const doc = {
+        id: spec.projectId,
+        data: projectData,
+        remoteChanges$: new Subject<void>()
+      } as unknown as SFProjectDoc;
       this.projectDocs.set(spec.projectId, doc as any);
       when(this.mockedProjectService.get(spec.projectId)).thenResolve(doc);
     }
@@ -889,13 +922,17 @@ class TestEnvironment {
     );
 
     if (options.render) {
+      const mockedFeatureFlagService = mock(FeatureFlagService);
+      when(mockedFeatureFlagService.stillness).thenReturn(createTestFeatureFlag(false));
       TestBed.configureTestingModule({
         imports: [getTestTranslocoModule()],
         providers: [
           { provide: SFProjectService, useValue: instance(this.mockedProjectService) },
           { provide: PermissionsService, useValue: permissionsService },
           { provide: ErrorReportingService, useValue: instance(this.mockedErrorReportingService) },
-          { provide: OnlineStatusService, useValue: instance(this.mockedOnlineStatusService) }
+          { provide: OnlineStatusService, useValue: instance(this.mockedOnlineStatusService) },
+          { provide: ProjectNotificationService, useValue: instance(this.mockedProjectNotificationService) },
+          { provide: FeatureFlagService, useValue: instance(mockedFeatureFlagService) }
         ]
       });
       this.fixture = TestBed.createComponent(DraftPendingUpdatesComponent);
