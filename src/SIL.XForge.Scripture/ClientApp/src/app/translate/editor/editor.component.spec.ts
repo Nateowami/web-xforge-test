@@ -3879,6 +3879,34 @@ describe('EditorComponent', () => {
         env.dispose();
       }));
 
+      it('should tell the draft tab which target segment is selected and whether the target is focused', fakeAsync(() => {
+        const env = new TestEnvironment();
+        when(mockedPermissionsService.canAccessDrafts(anything(), anything())).thenReturn(true);
+        when(mockedSFProjectService.hasDraft(anything(), anything(), anything())).thenReturn(true);
+        env.routeWithParams({ projectId: 'project01', bookId: 'MAT', chapter: '1' });
+        env.wait();
+        const draft: EditorDraftComponent = env.fixture.debugElement.query(
+          By.directive(EditorDraftComponent)
+        ).componentInstance;
+
+        // SUT
+        for (const segmentRef of ['verse_1_2', 'verse_1_3']) {
+          const range: Range = env.component.target!.getSegmentRange(segmentRef)!;
+          env.targetEditor.setSelection(range.index, 0, 'user');
+          env.component.targetFocused = true;
+          env.wait();
+          expect(draft.segmentRef).toEqual(segmentRef);
+          expect(draft.highlightSegment).toBe(true);
+        }
+
+        env.component.targetFocused = false;
+        env.wait();
+        expect(draft.segmentRef).toEqual('verse_1_3');
+        expect(draft.highlightSegment).toBe(false);
+
+        env.dispose();
+      }));
+
       it('should hide the draft preview tab when user is commenter', fakeAsync(() => {
         const env = new TestEnvironment();
         env.setCommenterUser();
