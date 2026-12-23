@@ -13,7 +13,7 @@ import {
 } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
 import { TranslocoModule } from '@ngneat/transloco';
-import { VerseRef } from '@sillsdev/scripture';
+import { Canon, VerseRef } from '@sillsdev/scripture';
 import { toVerseRef, VerseRefData } from 'realtime-server/lib/esm/scriptureforge/models/verse-ref-data';
 import { fromEvent } from 'rxjs';
 import { auditTime } from 'rxjs/operators';
@@ -28,7 +28,7 @@ import {
   ScriptureChooserDialogData
 } from '../scripture-chooser-dialog/scripture-chooser-dialog.component';
 import { TextComponent } from '../shared/text/text.component';
-import { getVerseNumbers, getVerseRefFromSegmentRef } from '../shared/verse-utils';
+import { getVerseNumbers, RIGHT_TO_LEFT_MARK } from '../shared/verse-utils';
 
 export interface TextChooserDialogData {
   bookNum: number;
@@ -413,17 +413,19 @@ export class TextChooserDialogComponent {
     const lastVerseSegment =
       endText.trim() === '' && segments.length > 1 ? segments[segments.length - 2] : segments[segments.length - 1];
     const firstVerseNum = this.getVerseFromElement(firstVerseSegment);
+    const firstVerseStr: string = this.getVerseStrFromElement(firstVerseSegment);
+    const lastVerseStr: string = this.getVerseStrFromElement(lastVerseSegment);
     // The last verse may be a combined verse such as 2-3, in which case the range ends at its last verse number
-    const lastVerseRef = getVerseRefFromSegmentRef(this.bookNum, lastVerseSegment.getAttribute('data-segment')!);
-    const lastVerseNums = lastVerseRef == null ? [] : getVerseNumbers(lastVerseRef);
-    const lastVerseNum =
-      lastVerseNums.length > 0 ? lastVerseNums[lastVerseNums.length - 1] : this.getVerseFromElement(lastVerseSegment);
+    const lastVerseNums: number[] = getVerseNumbers(
+      new VerseRef(Canon.bookNumberToId(this.bookNum), this.chapterNum.toString(), lastVerseStr)
+    );
+    const lastVerseNum: number = lastVerseNums[lastVerseNums.length - 1];
 
     let verse: string;
-    if (lastVerseRef?.verse != null && lastVerseNums.length > 1 && lastVerseRef.verseNum === firstVerseNum) {
+    if (firstVerseStr === lastVerseStr && lastVerseNums.length > 1) {
       // The selection is within a single combined verse, so use its verse string as is. Rebuilding it as a range
       // would turn e.g. verses 6,8 into 6-8, which includes verse 7.
-      verse = lastVerseRef.verse;
+      verse = lastVerseStr;
     } else {
       verse = firstVerseNum === lastVerseNum ? firstVerseNum.toString() : firstVerseNum + '-' + lastVerseNum;
     }
@@ -439,6 +441,12 @@ export class TextChooserDialogComponent {
 
   private getVerseFromElement(element: Element): number {
     return parseInt(element.getAttribute('data-segment')!.split('_', 3)[2], 10);
+  }
+
+  /** Gets the whole verse string of a segment, e.g. 6, 6a, 6-7, or 6,8,10 */
+  private getVerseStrFromElement(element: Element): string {
+    // Not getVerseStrFromSegmentRef(), which cuts off a verse string that has more than one separator, such as 6,8,10
+    return element.getAttribute('data-segment')!.split('_', 3)[2].split('/')[0].replaceAll(RIGHT_TO_LEFT_MARK, '');
   }
 
   private getSegments(verse?: number): Element[] {
