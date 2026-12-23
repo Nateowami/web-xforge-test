@@ -559,10 +559,12 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
     /// Starts the sync for the specified project.
     /// </summary>
     /// <param name="curUserId">The current user identifier.</param>
-    /// <param name="projectId">The paratext project identifier.</param>
+    /// <param name="projectId">The Scripture Forge project identifier.</param>
     /// <returns>The job identifier.</returns>
     /// <exception cref="DataNotFoundException">The project or user does not exist.</exception>
-    /// <exception cref="ForbiddenException">The user is not an administrator or translator.</exception>
+    /// <exception cref="ForbiddenException">
+    /// The user is not an administrator or translator, or sync is disabled for the project.
+    /// </exception>
     /// <exception cref="ParatextTokenExpiredException">
     /// The user's tokens to access the Paratext Registry or Archives have expired and cannot be refreshed.
     /// </exception>
