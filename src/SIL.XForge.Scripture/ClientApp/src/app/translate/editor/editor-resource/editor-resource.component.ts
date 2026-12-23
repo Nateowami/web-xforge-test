@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, DestroyRef, Input, OnChanges, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, Input, OnChanges, SimpleChanges, ViewChild } from '@angular/core';
 import { combineLatest, EMPTY, startWith, Subject, switchMap } from 'rxjs';
 import { FontService } from 'xforge-common/font.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
@@ -38,7 +38,12 @@ export class EditorResourceComponent implements AfterViewInit, OnChanges {
     private readonly fontService: FontService
   ) {}
 
-  ngOnChanges(): void {
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes.highlightSegment?.currentValue === true && this.resourceText != null) {
+      // Clicking in the resource changes the current segment of its text. Angular does not set the text's segmentRef again
+      // if the target's segment is still the same, so set it here, which is before the text highlights its segment.
+      this.resourceText.segmentRef = this.segmentRef ?? '';
+    }
     this.inputChanged$.next();
   }
 
