@@ -234,8 +234,13 @@ export class IndexeddbOfflineStore extends OfflineStore {
 
   private async closeDB(): Promise<void> {
     if (this.openDBPromise != null) {
-      const db = await this.openDBPromise;
-      db.close();
+      let db: IDBDatabase | undefined;
+      try {
+        db = await this.openDBPromise;
+      } catch {
+        // The database failed to open, so there is no connection to close. Whoever tried to use it got the error.
+      }
+      db?.close();
       this.openDBPromise = undefined;
     }
   }
