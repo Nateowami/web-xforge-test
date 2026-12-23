@@ -1,4 +1,5 @@
 import { DestroyRef } from '@angular/core';
+import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { firstValueFrom, Observable, Subject } from 'rxjs';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
@@ -44,8 +45,6 @@ export class NewDraftProjectWatcher {
   readonly initialCheck: Promise<void>;
 
   private syncWatchArmed = false;
-  private wasDraftInProgress: boolean;
-  private draftStarted = false;
   private ownBuildRequestInFlight = false;
 
   constructor(
@@ -55,15 +54,15 @@ export class NewDraftProjectWatcher {
     private readonly errorReportingService: ErrorReportingService,
     private readonly destroyRef: DestroyRef
   ) {
-    this.wasDraftInProgress = this.isDraftInProgress();
-    this.watch(targetDoc, true);
-    this.initialCheck = this.wasDraftInProgress ? this.checkForActiveBuild() : Promise.resolve();
+    this.reportWhenTurnedOn(targetDoc, isDraftInProgress, () => this.reportDraftStarted());
+    this.initialCheck = isDraftInProgress(targetDoc.data) ? this.checkForActiveBuild() : Promise.resolve();
   }
 
   /** Starts reporting syncs of the target and the given source projects. Later calls do nothing. */
   armSyncWatch(sourceProjectIds: string[]): void {
     if (this.syncWatchArmed) return;
     this.syncWatchArmed = true;
+    this.watchForSync(this.targetDoc);
     for (const projectId of new Set(sourceProjectIds)) {
       void this.watchSource(projectId);
     }
@@ -78,14 +77,14 @@ export class NewDraftProjectWatcher {
     // This is undefined, i.e. the flag is treated as left over, if the user is offline or the request fails
     const build = await firstValueFrom(this.draftGenerationService.getBuildProgress(this.targetDoc.id));
     // The flag may have changed during the request: off if the build ended, or off and on for an already reported start
-    if (build == null || !activeBuildStates.includes(build.state) || !this.isDraftInProgress()) return;
+    if (build == null || !activeBuildStates.includes(build.state) || !isDraftInProgress(this.targetDoc.data)) return;
     this.reportDraftStarted();
   }
 
   private async watchSource(projectId: string): Promise<void> {
     try {
       // Profile docs carry the sync status
-      this.watch(await this.projectService.getProfile(projectId), false);
+      this.watchForSync(await this.projectService.getProfile(projectId));
     } catch (error) {
       this.errorReportingService.silentError(
         'Failed to watch a project for sync during drafting',
@@ -94,35 +93,32 @@ export class NewDraftProjectWatcher {
     }
   }
 
-  private watch(projectDoc: SFProjectProfileDoc, isTarget: boolean): void {
-    let wasSyncing = projectDoc.data != null && isSFProjectSyncing(projectDoc.data);
-    projectDoc.remoteChanges$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(() => {
-      if (projectDoc.data == null || this.draftStarted) return;
-      const syncing = isSFProjectSyncing(projectDoc.data);
-      const syncStarted = this.syncWatchArmed && syncing && !wasSyncing;
-      wasSyncing = syncing;
+  private watchForSync(projectDoc: SFProjectProfileDoc): void {
+    this.reportWhenTurnedOn(projectDoc, isSFProjectSyncing, () => this.leaveReasons$.next('project_syncing'));
+  }
 
-      if (isTarget) {
-        const draftInProgress = this.isDraftInProgress();
-        const draftStarted = draftInProgress && !this.wasDraftInProgress;
-        this.wasDraftInProgress = draftInProgress;
-        if (draftStarted && !this.ownBuildRequestInFlight) {
-          this.reportDraftStarted();
-          return;
-        }
-      }
-      if (syncStarted && !this.ownBuildRequestInFlight) this.leaveReasons$.next('project_syncing');
+  /** Calls `report` when a remote change turns `isOn` from false to true, except by this user's own build request. */
+  private reportWhenTurnedOn(
+    projectDoc: SFProjectProfileDoc,
+    isOn: (project: SFProjectProfile) => boolean,
+    report: () => void
+  ): void {
+    let wasOn: boolean = projectDoc.data != null && isOn(projectDoc.data);
+    projectDoc.remoteChanges$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (projectDoc.data == null) return;
+      const turnedOn: boolean = !wasOn && isOn(projectDoc.data);
+      wasOn = isOn(projectDoc.data);
+      if (turnedOn && !this.ownBuildRequestInFlight) report();
     });
   }
 
+  /** Reports the draft start and ends `leave$`, after which any further report has no effect. */
   private reportDraftStarted(): void {
-    if (this.draftStarted) return;
-    this.draftStarted = true;
     this.leaveReasons$.next('draft_started');
     this.leaveReasons$.complete();
   }
+}
 
-  private isDraftInProgress(): boolean {
-    return this.targetDoc.data?.translateConfig.draftConfig.draftInProgress === true;
-  }
+function isDraftInProgress(project: SFProjectProfile | undefined): boolean {
+  return project?.translateConfig.draftConfig.draftInProgress === true;
 }
