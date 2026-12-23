@@ -5090,7 +5090,9 @@ public class MachineApiServiceTests
             CancellationToken.None
         );
 
-        await env.ProjectService.Received(1).SyncAsync(User01, Project01);
+        await env
+            .SyncService.Received(1)
+            .SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project01 && s.UserId == User01 && !s.TargetOnly));
         env.BackgroundJobClient.Received(1).Create(Arg.Any<Job>(), Arg.Any<IState>());
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.IsNotNull(env.ProjectSecrets.Get(Project01).ServalData?.PreTranslationQueuedAt);
@@ -5139,7 +5141,9 @@ public class MachineApiServiceTests
             CancellationToken.None
         );
 
-        await env.ProjectService.Received(1).SyncAsync(User01, Project01);
+        await env
+            .SyncService.Received(1)
+            .SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project01 && s.UserId == User01 && !s.TargetOnly));
         env.BackgroundJobClient.Received(1).Create(Arg.Any<Job>(), Arg.Any<IState>());
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.IsNotNull(env.ProjectSecrets.Get(Project01).ServalData?.PreTranslationQueuedAt);
@@ -5234,7 +5238,9 @@ public class MachineApiServiceTests
                 scopes: [EventScope.Drafting],
                 eventTypes: [nameof(MachineProjectService.BuildProjectAsync)]
             );
-        await env.ProjectService.Received(1).SyncAsync(User01, Project01);
+        await env
+            .SyncService.Received(1)
+            .SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project01 && s.UserId == User01 && !s.TargetOnly));
         env.BackgroundJobClient.Received(1).Create(Arg.Any<Job>(), Arg.Any<IState>());
     }
 
@@ -5273,7 +5279,9 @@ public class MachineApiServiceTests
                 scopes: [EventScope.Drafting],
                 eventTypes: [nameof(MachineProjectService.BuildProjectAsync)]
             );
-        await env.ProjectService.Received(1).SyncAsync(User01, Project01);
+        await env
+            .SyncService.Received(1)
+            .SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project01 && s.UserId == User01 && !s.TargetOnly));
         env.BackgroundJobClient.Received(1).Create(Arg.Any<Job>(), Arg.Any<IState>());
     }
 
@@ -5316,7 +5324,7 @@ public class MachineApiServiceTests
         );
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.AreEqual(queuedAt, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
-        await env.ProjectService.DidNotReceiveWithAnyArgs().SyncAsync(User01, Project01);
+        await env.SyncService.DidNotReceiveWithAnyArgs().SyncAsync(Arg.Any<SyncConfig>());
         env.BackgroundJobClient.DidNotReceive().Create(Arg.Any<Job>(), Arg.Any<IState>());
     }
 
@@ -5346,7 +5354,7 @@ public class MachineApiServiceTests
 
         // The winning request's claim must not be released by the losing request
         Assert.AreEqual(queuedAt, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
-        await env.ProjectService.DidNotReceiveWithAnyArgs().SyncAsync(User01, Project01);
+        await env.SyncService.DidNotReceiveWithAnyArgs().SyncAsync(Arg.Any<SyncConfig>());
     }
 
     [Test]
@@ -5371,7 +5379,9 @@ public class MachineApiServiceTests
             CancellationToken.None
         );
 
-        await env.ProjectService.Received(1).SyncAsync(User01, Project01);
+        await env
+            .SyncService.Received(1)
+            .SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project01 && s.UserId == User01 && !s.TargetOnly));
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.That(
             env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt,
@@ -5399,7 +5409,9 @@ public class MachineApiServiceTests
 
         // The abandoned job chain must be deleted so it cannot start a duplicate build later
         env.BackgroundJobClient.Received(1).ChangeState(HangfireJobId, Arg.Any<DeletedState>(), null); // Same as Delete()
-        await env.ProjectService.Received(1).SyncAsync(User01, Project01);
+        await env
+            .SyncService.Received(1)
+            .SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project01 && s.UserId == User01 && !s.TargetOnly));
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.That(
             env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt,
@@ -5431,7 +5443,9 @@ public class MachineApiServiceTests
         );
 
         env.BackgroundJobClient.Received(1).ChangeState(HangfireJobId, Arg.Any<DeletedState>(), null); // Same as Delete()
-        await env.ProjectService.Received(1).SyncAsync(User01, Project01);
+        await env
+            .SyncService.Received(1)
+            .SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project01 && s.UserId == User01 && !s.TargetOnly));
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.IsNotNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
     }
@@ -5464,7 +5478,7 @@ public class MachineApiServiceTests
 
         // The claim taken by this request must be released so future requests are not blocked
         Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
-        await env.ProjectService.DidNotReceiveWithAnyArgs().SyncAsync(User01, Project01);
+        await env.SyncService.DidNotReceiveWithAnyArgs().SyncAsync(Arg.Any<SyncConfig>());
         env.BackgroundJobClient.DidNotReceive().Create(Arg.Any<Job>(), Arg.Any<IState>());
     }
 
@@ -5483,8 +5497,63 @@ public class MachineApiServiceTests
             CancellationToken.None
         );
 
-        await env.ProjectService.Received(1).SyncAsync(User01, Project01);
+        await env
+            .SyncService.Received(1)
+            .SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project01 && s.UserId == User01 && !s.TargetOnly));
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
+    }
+
+    [Test]
+    public async Task StartPreTranslationBuildAsync_ChangesNothingWhenUserCannotSync()
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        await env.QueueBuildAsync(Project01, dateTime: null, errorMessage: "previous error");
+        env.ProjectService.EnsureCanSyncAsync(User01, Project01).ThrowsAsync(new ParatextTokenExpiredException());
+        List<SFProject> projectChanges = [];
+        env.Projects.EntityChanged = projectChanges.Add;
+        List<SFProjectSecret> secretChanges = [];
+        env.ProjectSecrets.EntityChanged = secretChanges.Add;
+
+        // SUT
+        await Assert.ThrowsAsync<ParatextTokenExpiredException>(() =>
+            env.Service.StartPreTranslationBuildAsync(
+                User01,
+                new BuildConfig { ProjectId = Project01 },
+                CancellationToken.None
+            )
+        );
+
+        // If the draft in progress flag was turned on and off again, other users would be sent out of their draft wizards
+        Assert.That(projectChanges, Is.Empty);
+        Assert.That(secretChanges, Is.Empty);
+        await env.SyncService.DidNotReceiveWithAnyArgs().SyncAsync(Arg.Any<SyncConfig>());
+    }
+
+    [Test]
+    public async Task StartPreTranslationBuildAsync_ClearsPreviousErrorBeforeMarkingDraftInProgress()
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        await env.QueueBuildAsync(Project01, dateTime: null, errorMessage: "previous error");
+        List<(bool DraftInProgress, string? ErrorMessage)> states = [];
+        env.Projects.EntityChanged = p =>
+            states.Add(
+                (
+                    p.TranslateConfig.DraftConfig.DraftInProgress == true,
+                    env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationErrorMessage
+                )
+            );
+
+        // SUT
+        await env.Service.StartPreTranslationBuildAsync(
+            User01,
+            new BuildConfig { ProjectId = Project01 },
+            CancellationToken.None
+        );
+
+        // Clients ask for the build state when the flag turns on, and an error would be reported instead of the new build
+        Assert.That(states, Is.EqualTo([(true, (string?)null)]));
     }
 
     [Test]
@@ -5492,10 +5561,10 @@ public class MachineApiServiceTests
     {
         // Set up test environment
         var env = new TestEnvironment();
-        env.ProjectService.SyncAsync(User01, Project01).Throws(new ParatextTokenExpiredException());
+        env.SyncService.SyncAsync(Arg.Any<SyncConfig>()).Throws(new ArgumentException());
 
         // SUT
-        await Assert.ThrowsAsync<ParatextTokenExpiredException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             env.Service.StartPreTranslationBuildAsync(
                 User01,
                 new BuildConfig { ProjectId = Project01 },
@@ -5512,10 +5581,10 @@ public class MachineApiServiceTests
     {
         // Set up test environment
         var env = new TestEnvironment();
-        env.ProjectService.SyncAsync(User01, Project01).Throws(new UnauthorizedAccessException());
+        env.SyncService.SyncAsync(Arg.Any<SyncConfig>()).Throws(new ArgumentException());
 
         // SUT
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             env.Service.StartPreTranslationBuildAsync(
                 User01,
                 new BuildConfig { ProjectId = Project01 },
@@ -5613,13 +5682,13 @@ public class MachineApiServiceTests
         await env.Projects.UpdateAsync(Project01, u => u.Set(p => p.TranslateConfig.DraftConfig.DraftInProgress, true));
         env.TranslationEnginesClient.GetCurrentBuildAsync(TranslationEngine01, null, CancellationToken.None)
             .Throws(ServalApiExceptions.InternalServerError);
-        env.ProjectService.SyncAsync(User01, Project01).Throws(new UnauthorizedAccessException());
+        env.SyncService.SyncAsync(Arg.Any<SyncConfig>()).Throws(new ArgumentException());
         List<bool> draftInProgressStates = [];
         env.Projects.EntityChanged = p =>
             draftInProgressStates.Add(p.TranslateConfig.DraftConfig.DraftInProgress == true);
 
         // SUT
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             env.Service.StartPreTranslationBuildAsync(
                 User01,
                 new BuildConfig { ProjectId = Project01 },
@@ -5640,10 +5709,10 @@ public class MachineApiServiceTests
         var env = new TestEnvironment();
         env.TranslationEnginesClient.GetCurrentBuildAsync(TranslationEngine01, null, CancellationToken.None)
             .Throws(ServalApiExceptions.InternalServerError);
-        env.ProjectService.SyncAsync(User01, Project01).Throws(new UnauthorizedAccessException());
+        env.SyncService.SyncAsync(Arg.Any<SyncConfig>()).Throws(new ArgumentException());
 
         // SUT
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             env.Service.StartPreTranslationBuildAsync(
                 User01,
                 new BuildConfig { ProjectId = Project01 },
@@ -5660,7 +5729,7 @@ public class MachineApiServiceTests
     {
         // Set up test environment
         var env = new TestEnvironment();
-        env.ProjectService.SyncAsync(User01, Project01).Throws(new UnauthorizedAccessException());
+        env.SyncService.SyncAsync(Arg.Any<SyncConfig>()).Throws(new ArgumentException());
         List<(bool DraftInProgress, bool Claimed)> states = [];
         env.Projects.EntityChanged = p =>
             states.Add(
@@ -5671,7 +5740,7 @@ public class MachineApiServiceTests
             );
 
         // SUT
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             env.Service.StartPreTranslationBuildAsync(
                 User01,
                 new BuildConfig { ProjectId = Project01 },
@@ -5689,7 +5758,7 @@ public class MachineApiServiceTests
     {
         // Set up test environment
         var env = new TestEnvironment();
-        env.ProjectService.SyncAsync(User01, Project01).Throws(new UnauthorizedAccessException());
+        env.SyncService.SyncAsync(Arg.Any<SyncConfig>()).Throws(new ArgumentException());
         bool clearFailed = false;
         env.Projects.EntityChanged = p =>
         {
@@ -5701,7 +5770,7 @@ public class MachineApiServiceTests
         };
 
         // SUT
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             env.Service.StartPreTranslationBuildAsync(
                 User01,
                 new BuildConfig { ProjectId = Project01 },
@@ -5726,7 +5795,9 @@ public class MachineApiServiceTests
             CancellationToken.None
         );
 
-        await env.ProjectService.Received(1).SyncAsync(User01, Project01);
+        await env
+            .SyncService.Received(1)
+            .SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project01 && s.UserId == User01 && !s.TargetOnly));
         env.BackgroundJobClient.Received(1).Create(Arg.Any<Job>(), Arg.Any<IState>());
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.IsNotNull(env.ProjectSecrets.Get(Project01).ServalData?.PreTranslationQueuedAt);
@@ -5790,7 +5861,9 @@ public class MachineApiServiceTests
             CancellationToken.None
         );
 
-        await env.ProjectService.Received(1).SyncAsync(User01, Project01);
+        await env
+            .SyncService.Received(1)
+            .SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project01 && s.UserId == User01 && !s.TargetOnly));
         env.BackgroundJobClient.Received(1).Create(Arg.Any<Job>(), Arg.Any<IState>());
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationJobId);
         Assert.IsNotNull(env.ProjectSecrets.Get(Project01).ServalData?.PreTranslationQueuedAt);
@@ -5850,7 +5923,7 @@ public class MachineApiServiceTests
             CancellationToken.None
         );
 
-        await env.SyncService.Received(1).SyncAsync(Arg.Any<SyncConfig>());
+        await env.SyncService.Received(2).SyncAsync(Arg.Any<SyncConfig>());
         env.BackgroundJobClient.Received(1).Create(Arg.Any<Job>(), Arg.Any<IState>());
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project02).ServalData!.PreTranslationJobId);
         Assert.IsNotNull(env.ProjectSecrets.Get(Project02).ServalData?.PreTranslationQueuedAt);
@@ -5876,7 +5949,7 @@ public class MachineApiServiceTests
             CancellationToken.None
         );
 
-        await env.SyncService.Received(1).SyncAsync(Arg.Any<SyncConfig>());
+        await env.SyncService.Received(2).SyncAsync(Arg.Any<SyncConfig>());
         env.BackgroundJobClient.Received(1).Create(Arg.Any<Job>(), Arg.Any<IState>());
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project02).ServalData!.PreTranslationJobId);
         Assert.IsNotNull(env.ProjectSecrets.Get(Project02).ServalData?.PreTranslationQueuedAt);
@@ -5901,7 +5974,7 @@ public class MachineApiServiceTests
             CancellationToken.None
         );
 
-        await env.SyncService.Received(1).SyncAsync(Arg.Any<SyncConfig>());
+        await env.SyncService.Received(2).SyncAsync(Arg.Any<SyncConfig>());
         env.BackgroundJobClient.Received(1).Create(Arg.Any<Job>(), Arg.Any<IState>());
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project02).ServalData!.PreTranslationJobId);
         Assert.IsNotNull(env.ProjectSecrets.Get(Project02).ServalData?.PreTranslationQueuedAt);
@@ -5942,8 +6015,10 @@ public class MachineApiServiceTests
             CancellationToken.None
         );
 
-        await env.ProjectService.Received(1).SyncAsync(User01, Project02);
-        await env.SyncService.Received(1).SyncAsync(Arg.Any<SyncConfig>());
+        await env
+            .SyncService.Received(1)
+            .SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project02 && s.UserId == User01 && !s.TargetOnly));
+        await env.SyncService.Received(1).SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project01 && s.TargetOnly));
         env.BackgroundJobClient.Received(1).Create(Arg.Any<Job>(), Arg.Any<IState>());
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project02).ServalData!.PreTranslationJobId);
         Assert.IsNotNull(env.ProjectSecrets.Get(Project02).ServalData?.PreTranslationQueuedAt);
@@ -5979,8 +6054,10 @@ public class MachineApiServiceTests
             CancellationToken.None
         );
 
-        await env.ProjectService.Received(1).SyncAsync(User01, Project02);
-        await env.SyncService.DidNotReceive().SyncAsync(Arg.Any<SyncConfig>());
+        await env
+            .SyncService.Received(1)
+            .SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project02 && s.UserId == User01 && !s.TargetOnly));
+        await env.SyncService.DidNotReceive().SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId != Project02));
         env.BackgroundJobClient.Received(1).Create(Arg.Any<Job>(), Arg.Any<IState>());
         Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project02).ServalData!.PreTranslationJobId);
         Assert.IsNotNull(env.ProjectSecrets.Get(Project02).ServalData?.PreTranslationQueuedAt);
@@ -6327,7 +6404,6 @@ public class MachineApiServiceTests
                 .HasRight(Arg.Any<SFProject>(), User01, SFProjectDomain.Drafts, Operation.Create)
                 .Returns(true);
             ProjectService = Substitute.For<ISFProjectService>();
-            ProjectService.SyncAsync(User01, Arg.Any<string>()).Returns(Task.FromResult(HangfireJobId));
             RealtimeService = new SFMemoryRealtimeService();
             RealtimeService.AddRepository("sf_projects", OTType.Json0, Projects);
             RealtimeService.AddRepository("text_documents", OTType.Json0, TextDocuments);

@@ -506,20 +506,18 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
     }
 
     /// <summary>
-    /// Starts the sync for the specified project.
+    /// Ensures that a user can sync a project: that they have permission to, that sync is enabled for the project, and
+    /// that they can access the Paratext registry and archives.
     /// </summary>
     /// <param name="curUserId">The current user identifier.</param>
-    /// <param name="projectId">The paratext project identifier.</param>
-    /// <returns>The job identifier.</returns>
-    /// <exception cref="DataNotFoundException">The project or user does not exist.</exception>
-    /// <exception cref="ForbiddenException">The user is not an administrator or translator.</exception>
-    /// <exception cref="ParatextTokenExpiredException">
-    /// The user's tokens to access the Paratext Registry or Archives have expired and cannot be refreshed.
+    /// <param name="projectId">The Scripture Forge project identifier.</param>
+    /// <exception cref="DataNotFoundException">The project or the user does not exist.</exception>
+    /// <exception cref="ForbiddenException">
+    /// The user does not have permission, or sync is disabled for the project.
     /// </exception>
-    /// <exception cref="UnauthorizedAccessException">
-    /// The user cannot access the Paratext Registry or Archives.
-    /// </exception>
-    public async Task<string> SyncAsync(string curUserId, string projectId)
+    /// <exception cref="ParatextTokenExpiredException">The user's Paratext tokens could not be refreshed.</exception>
+    /// <exception cref="UnauthorizedAccessException">The user cannot access the registry or the archives.</exception>
+    public async Task EnsureCanSyncAsync(string curUserId, string projectId)
     {
         // Ensure the project exists
         Attempt<SFProject> attempt = await RealtimeService.TryGetSnapshotAsync<SFProject>(projectId);
@@ -539,6 +537,9 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
             throw new ForbiddenException();
         }
 
+        if (project.SyncDisabled)
+            throw new ForbiddenException();
+
         // Retrieve the user's secrets
         Attempt<UserSecret> userSecretAttempt = await _userSecrets.TryGetAsync(curUserId);
         if (!userSecretAttempt.TryResult(out UserSecret userSecret))
@@ -552,6 +553,25 @@ public class SFProjectService : ProjectService<SFProject, SFProjectSecret>, ISFP
         // Ensure that the user can access the Paratext archives
         if (!await _paratextService.CanUserAuthenticateToPTArchivesAsync(curUserId))
             throw new UnauthorizedAccessException("Cannot access the Paratext Archives");
+    }
+
+    /// <summary>
+    /// Starts the sync for the specified project.
+    /// </summary>
+    /// <param name="curUserId">The current user identifier.</param>
+    /// <param name="projectId">The paratext project identifier.</param>
+    /// <returns>The job identifier.</returns>
+    /// <exception cref="DataNotFoundException">The project or user does not exist.</exception>
+    /// <exception cref="ForbiddenException">The user is not an administrator or translator.</exception>
+    /// <exception cref="ParatextTokenExpiredException">
+    /// The user's tokens to access the Paratext Registry or Archives have expired and cannot be refreshed.
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">
+    /// The user cannot access the Paratext Registry or Archives.
+    /// </exception>
+    public async Task<string> SyncAsync(string curUserId, string projectId)
+    {
+        await EnsureCanSyncAsync(curUserId, projectId);
 
         // Queue the sync
         return await _syncService.SyncAsync(new SyncConfig { ProjectId = projectId, UserId = curUserId });
