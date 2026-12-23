@@ -39,8 +39,9 @@ export function getVerseStrFromSegmentRef(segmentRef: string): string | undefine
 
 /**
  * Gets the segments, from segment refs in text order, that overlap a given verse reference. The chapter of the
- * segments is not checked. A segment is considered to overlap the reference if (1) its ref is in the format verse_c_v
- * or verse_c_v-w, and any of those verses is in the given verse reference, or (2) its ref is not in that format, but
+ * segments is not checked. The reference is treated as the range from its first to its last verse, so the verse list
+ * 6,8 also gets the segments of verse 7. A segment is considered to overlap the reference if (1) its ref is in the
+ * format verse_c_v or verse_c_v-w, and any of those verses is in that range, or (2) its ref is not in that format, but
  * the first preceding segment with a ref in that format overlaps the given verse reference.
  * For example, the result for MAT 1:1 can be as follows: [verse_1_1, verse_1_1/p_1, s_1]
  */
