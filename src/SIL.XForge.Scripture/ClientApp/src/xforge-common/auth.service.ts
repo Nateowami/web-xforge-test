@@ -268,7 +268,11 @@ export class AuthService {
     await this.auth0.loginWithRedirect(authOptions);
   }
 
-  async logOut(): Promise<void> {
+  /**
+   * Logs the user out, first asking them to confirm if they would lose something by it.
+   * @returns Whether the logout went ahead. False if the user chose to stay logged in.
+   */
+  async logOut(): Promise<boolean> {
     let proceedWithLogout: boolean = true;
     // Changes can be waiting to be sent while online too, e.g. just after reconnecting or when the server is not
     // responding
@@ -297,11 +301,21 @@ export class AuthService {
           this.cookieService.delete(cookieName, '/');
         }
       }
-      await this.offlineStore.deleteDB();
+      try {
+        await this.offlineStore.deleteDB();
+      } catch (error) {
+        // A browser that can't open the database may not be able to delete it either. The user must still be able to
+        // log out.
+        this.reportingService.silentError(
+          'Unable to delete the offline store on log out',
+          ErrorReportingService.normalizeError(error)
+        );
+      }
       this.localSettings.clear();
       this.unscheduleRenewal();
       void this.auth0.logout({ logoutParams: { returnTo: this.locationService.origin + '/' } } as LogoutOptions);
     }
+    return proceedWithLogout;
   }
 
   /**
@@ -324,13 +338,16 @@ export class AuthService {
     return this.commandService.onlineInvoke(USERS_URL, 'pullAuthUserProfile');
   }
 
+  /**
+   * @param cancelCallback Called if the user stays logged in, whether they decline this prompt or one that logOut()
+   * shows.
+   */
   requestParatextCredentialUpdate(cancelCallback?: () => void): void {
     void this.dialogService
       .confirm('warnings.paratext_credentials_expired', 'warnings.logout')
-      .then((logOut: boolean) => {
-        if (logOut) {
-          void this.logOut();
-        } else if (cancelCallback != null) {
+      .then(async (logOut: boolean) => {
+        const loggedOut: boolean = logOut && (await this.logOut());
+        if (!loggedOut && cancelCallback != null) {
           cancelCallback();
         }
       });
