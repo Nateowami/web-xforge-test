@@ -503,7 +503,7 @@ describe('ImportQuestionsDialogComponent', () => {
     env.click(env.backButton);
   }));
 
-  it('treats rows with special characters in the verse part of the reference as invalid', fakeAsync(() => {
+  it('treats rows with a malformed verse part in the reference as invalid', fakeAsync(() => {
     const env = new TestEnvironment();
 
     env.selectFileWithContents([
@@ -520,7 +520,11 @@ describe('ImportQuestionsDialogComponent', () => {
       ['MAT 1:13a', 'Question 10'],
       ['MAT 1:13B', 'Question 11'],
       ['MAT 1:14,16', 'Question 12'],
-      ['MAT 1:6-8,10b', 'Question 13']
+      ['MAT 1:6-8,10b', 'Question 13'],
+      ['MAT 1:17a-17b', 'Question 14'],
+      ['MAT 1:18A,18b', 'Question 15'],
+      ['MAT 1:17b-17a', 'Question 16'],
+      ['MAT 1:17a-17A', 'Question 17']
     ]);
 
     expect(env.headerText).toBe('These rows in the CSV file were invalid and will be skipped.');
@@ -532,7 +536,9 @@ describe('ImportQuestionsDialogComponent', () => {
       'MAT 1:6-8-10',
       'MAT 1:10-6',
       'MAT 1:6-6',
-      'MAT 1:13c'
+      'MAT 1:13c',
+      'MAT 1:17b-17a',
+      'MAT 1:17a-17A'
     ]);
 
     env.click(env.continueImportButton);
@@ -542,7 +548,9 @@ describe('ImportQuestionsDialogComponent', () => {
       'MAT 1:10-12',
       'MAT 1:13a',
       'MAT 1:13B',
-      'MAT 1:14,16'
+      'MAT 1:14,16',
+      'MAT 1:17a-17b',
+      'MAT 1:18A,18b'
     ]);
 
     env.click(env.backButton);
