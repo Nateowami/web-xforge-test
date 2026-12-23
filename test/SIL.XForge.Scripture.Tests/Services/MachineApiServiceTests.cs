@@ -5681,6 +5681,35 @@ public class MachineApiServiceTests
     }
 
     [Test]
+    public async Task StartPreTranslationBuildAsync_ReleasesClaimWhenClearingDraftInProgressFails()
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        env.ProjectService.SyncAsync(User01, Project01).Throws(new UnauthorizedAccessException());
+        bool clearFailed = false;
+        env.Projects.EntityChanged = p =>
+        {
+            if (p.TranslateConfig.DraftConfig.DraftInProgress != true)
+            {
+                clearFailed = true;
+                throw new InvalidOperationException();
+            }
+        };
+
+        // SUT
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            env.Service.StartPreTranslationBuildAsync(
+                User01,
+                new BuildConfig { ProjectId = Project01 },
+                CancellationToken.None
+            )
+        );
+
+        Assert.IsTrue(clearFailed);
+        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
+    }
+
+    [Test]
     public async Task StartPreTranslationBuildAsync_SuccessNoTrainingOrTranslationScriptureRanges()
     {
         // Set up test environment
