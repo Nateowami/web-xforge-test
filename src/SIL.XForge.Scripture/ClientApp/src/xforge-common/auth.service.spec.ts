@@ -750,16 +750,18 @@ describe('AuthService', () => {
     env.discardTokenExpiryTimer();
   }));
 
-  it('warns but still allows logging out when the offline store cannot be read', fakeAsync(() => {
+  it('warns but still allows logging out when the offline store cannot be read or deleted', fakeAsync(() => {
     const env = new TestEnvironment({ isLoggedIn: true });
     spyOn(env.offlineStore, 'some').and.rejectWith(new Error('Corrupt database'));
+    spyOn(env.offlineStore, 'deleteDB').and.rejectWith(new Error('Corrupt database'));
     when(mockedDialogService.confirmWithOptions(anything())).thenResolve(true);
 
     env.service.logOut();
     tick();
 
-    verify(mockedErrorReportingService.silentError(anything(), anything())).once();
+    verify(mockedErrorReportingService.silentError(anything(), anything())).twice();
     verify(mockedDialogService.confirmWithOptions(anything())).once();
+    verify(mockedLocalSettingsService.clear()).once();
     verify(mockedWebAuth.logout(anything())).once();
   }));
 
@@ -873,6 +875,20 @@ describe('AuthService', () => {
     verify(mockedDialogService.confirm(anything(), anything())).once();
     verify(mockedWebAuth.logout(anything())).once();
     expect(callbackExecuted).toBe(false);
+  }));
+
+  it('should execute the callback if the user keeps unsaved changes after clicking log out when requesting Paratext credential update', fakeAsync(() => {
+    const env = new TestEnvironment({ isLoggedIn: true });
+    env.addOfflineUserDoc({ pendingOps: [{ op: [{ p: ['name'], oi: 'New name' }] }] });
+    when(mockedDialogService.confirm(anything(), anything())).thenResolve(true);
+    when(mockedDialogService.confirmWithOptions(anything())).thenResolve(false);
+    let callbackExecuted = false;
+    env.service.requestParatextCredentialUpdate(() => (callbackExecuted = true));
+    tick();
+
+    verify(mockedDialogService.confirmWithOptions(anything())).once();
+    verify(mockedWebAuth.logout(anything())).never();
+    expect(callbackExecuted).toBe(true);
   }));
 });
 
