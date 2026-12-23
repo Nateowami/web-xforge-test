@@ -8,7 +8,7 @@ import { isString } from '../../../type-utils';
 import { TextDoc, TextDocId } from '../../core/models/text-doc';
 import { LynxTextModelConverter } from '../../translate/editor/lynx/insights/lynx-editor';
 import { isBadDelta } from '../utils';
-import { getVerseStrFromSegmentRef } from '../verse-utils';
+import { getVerseStrFromSegmentRef, verseStrsOverlap } from '../verse-utils';
 import { getAttributesAtPosition, getRetainCount } from './quill-util';
 import { USFM_STYLE_DESCRIPTIONS } from './usfm-style-descriptions';
 
@@ -381,21 +381,13 @@ export class TextViewModel implements OnDestroy, LynxTextModelConverter {
     if (verseRef == null || !this.textDocId?.isSameBookAndChapter(verseRef)) {
       return segmentsInVerseRef;
     }
-    const verses: VerseRef[] = verseRef.allVerses();
-    const startVerseNum: number = verses[0].verseNum;
-    const lastVerseNum: number = verses[verses.length - 1].verseNum;
-    let matchStartNum = 0;
-    let matchLastNum = 0;
+    // Segments before the first verse are in verse 0
+    let currentVerseStr: string = '0';
     for (const segment of this._segments.keys()) {
-      const verseStr: string | undefined = getVerseStrFromSegmentRef(segment);
-      if (verseStr != null) {
-        // update numbers for the new verse
-        const verseParts: string[] = verseStr.split('-');
-        matchStartNum = Number.parseInt(verseParts[0]);
-        matchLastNum = Number.parseInt(verseParts[verseParts.length - 1]);
-      }
+      // A segment without a verse in its ref belongs to the preceding verse
+      currentVerseStr = getVerseStrFromSegmentRef(segment) ?? currentVerseStr;
       // This includes a requested verse strictly inside a combined verse, e.g. verse 12 in segment verse_1_11-13
-      if (matchStartNum <= lastVerseNum && matchLastNum >= startVerseNum) {
+      if (verseStrsOverlap(currentVerseStr, verseRef.verse)) {
         segmentsInVerseRef.push(segment);
       }
     }
