@@ -757,19 +757,25 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Get segments compatible for a given verseRef. If the text has a segment for exactly this verse, only
-   * return the segments of that verse and the non-verse segments in the range.
+   * Get segments compatible for a given verseRef. For verses with letters, only return the segments
+   * that explicitly contain the letter or non-verse segment in the range.
    * i.e. LUK 1:1a will match segments verse_1_1a, verse_1_1a/p1, s_1 but not verse_1_1 or verse_1_1b.
-   * Otherwise the verse has been combined with others or separated, so return all overlapping segments.
-   * e.g. LUK 1:3 matches verse_1_2-4, LUK 1:2-3 matches verse_1_2 and verse_1_3, LUK 1:6 matches verse_1_6a.
    */
   getCompatibleSegments(verseRef: VerseRef): string[] {
     const segments: string[] = this.getVerseSegments(verseRef);
-    if (!segments.some(s => getVerseStrFromSegmentRef(s) === verseRef.verse)) {
-      return segments;
-    }
     const defaultValue: string = verseRef.verse;
     return segments.filter(s => verseRef.verse === (getVerseStrFromSegmentRef(s) ?? defaultValue));
+  }
+
+  /**
+   * Whether the text has a segment for exactly this verse. This is false when the verse has since been combined with
+   * others, separated or split into lettered parts. Verse 0 is content outside of any verse, so it is always true.
+   */
+  hasExactVerse(verseRef: VerseRef): boolean {
+    return (
+      verseRef.verseNum === 0 ||
+      this.getVerseSegments(verseRef).some(s => getVerseStrFromSegmentRef(s) === verseRef.verse)
+    );
   }
 
   getVerseSegmentsNoHeadings(verseRef: VerseRef): string[] {
@@ -850,13 +856,18 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     }
 
     // A single verse can be associated with multiple compatible segments (e.g verse_1_1, verse_1_1/p_1)
-    const verseSegments: string[] = this.getCompatibleSegments(verseRef);
+    // If the verse was combined with others or separated, use any overlapping segments.
+    // e.g. LUK 1:3 matches verse_1_2-4, LUK 1:2-3 matches verse_1_2 and verse_1_3, LUK 1:6 matches verse_1_6a
+    const hasExactVerse: boolean = this.hasExactVerse(verseRef);
+    const verseSegments: string[] = hasExactVerse
+      ? this.getCompatibleSegments(verseRef)
+      : this.getVerseSegments(verseRef);
     if (verseSegments.length === 0) {
       return undefined;
     }
-    if ((getVerseStrFromSegmentRef(verseSegments[0]) ?? verseRef.verse) !== verseRef.verse) {
-      // The anchor is relative to the text of verseRef, but this segment is for a different verse or verse range.
-      // Ignore the anchor and embed at the start of the segment.
+    if (!hasExactVerse) {
+      // The anchor is relative to the text of verseRef, but these segments are for a different verse or verse range.
+      // Ignore the anchor and embed at the start of the first segment.
       textAnchor = { start: 0, length: 0 };
     }
     let editorPosOfSegmentToModify: Range | undefined = this.getSegmentRange(verseSegments[0]);
