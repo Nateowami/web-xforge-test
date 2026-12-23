@@ -133,6 +133,7 @@ export class DraftHistoryEntryComponent {
     this._sourceLanguage = undefined;
     this._targetLanguage = undefined;
     this._trainingConfiguration = [];
+    this._trainingDataFiles = [];
 
     // A build's engine ID is the ID of the project the draft is for (the DTO has no other field carrying it).
     const targetProjectId: string | undefined = value?.engine?.id;
@@ -183,6 +184,7 @@ export class DraftHistoryEntryComponent {
     );
 
     const trainingDataFiles: string[] = this._entry?.additionalInfo?.trainingDataFileIds ?? [];
+    this._trainingDataWasConfigured = trainingScriptureRanges.length > 0 || trainingDataFiles.length > 0;
     if (this.activatedProjectService.projectId != null && trainingDataFiles.length > 0) {
       // Deleted training data is needed to show historical builds
       this.trainingDataService
@@ -297,6 +299,15 @@ export class DraftHistoryEntryComponent {
 
   get hasTrainingDataFiles(): boolean {
     return this._trainingDataFiles.length > 0;
+  }
+
+  private _trainingDataWasConfigured: boolean = false;
+  /**
+   * Whether the build was given any training books or files. Unlike `hasTrainingConfiguration` and
+   * `hasTrainingDataFiles`, this is true even if their details are still loading or can no longer be found.
+   */
+  get trainingDataWasConfigured(): boolean {
+    return this._trainingDataWasConfigured;
   }
 
   private _draftIsAvailable: boolean | undefined;
