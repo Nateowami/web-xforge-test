@@ -1651,7 +1651,10 @@ describe('TextComponent', () => {
     const env = new TestEnvironment({ chapterNum: 1, textDoc: textDocOps });
     env.waitForEditor();
 
-    expect(env.component.getCompatibleSegments(new VerseRef('MAT 1:3'))).toEqual(['verse_1_2-4', 'verse_1_2-4/p_1']);
+    expect(env.component.hasExactVerse(new VerseRef('MAT 1:1'))).toBe(true);
+    expect(env.component.hasExactVerse(new VerseRef('MAT 1:3'))).toBe(false);
+    // Only notes use the combined verse. Selecting a verse still needs the exact verse.
+    expect(env.component.getCompatibleSegments(new VerseRef('MAT 1:3'))).toEqual([]);
     // The note's verse is in the text, so the anchor is used
     env.embedThreadAt('MAT 1:1', { start: 6, length: 1 });
     // The anchor is relative to the text of verse 3, which cannot be found inside the combined verse

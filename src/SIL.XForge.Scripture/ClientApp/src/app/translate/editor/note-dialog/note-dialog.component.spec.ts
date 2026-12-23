@@ -34,6 +34,7 @@ import {
 import { createTestProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config-test-data';
 import { TextData } from 'realtime-server/lib/esm/scriptureforge/models/text-data';
 import { TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
+import { fromVerseRef } from 'realtime-server/lib/esm/scriptureforge/models/verse-ref-data';
 import * as RichText from 'rich-text';
 import { firstValueFrom } from 'rxjs';
 import { anything, mock, verify, when } from 'ts-mockito';
@@ -113,6 +114,24 @@ describe('NoteDialogComponent', () => {
     const verseRef: VerseRef = new VerseRef('MAT 1:5,7');
     env = new TestEnvironment({ verseRef, isRightToLeftProject: true, combinedVerseTextDoc: true });
     expect(env.noteText.nativeElement.textContent).toBe('target: chapter 1, verse 5,7.');
+  }));
+
+  it('shows changes using the combined verse when the verse of the note has been combined', fakeAsync(() => {
+    const noteThread: NoteThread = TestEnvironment.getNoteThread();
+    noteThread.verseRef = fromVerseRef(new VerseRef('MAT 1:3'));
+    env = new TestEnvironment({ noteThread, combinedVerseTextDoc: true });
+    env.toggleSegmentButton();
+    expect(env.segmentText.nativeElement.textContent).toEqual('target: chapter 1, verse 2-3.');
+  }));
+
+  it('shows changes using each verse when the combined verse of the note has been separated', fakeAsync(() => {
+    const noteThread: NoteThread = TestEnvironment.getNoteThread();
+    noteThread.verseRef = fromVerseRef(new VerseRef('MAT 1:1-2'));
+    env = new TestEnvironment({ noteThread });
+    env.toggleSegmentButton();
+    const segmentText: string = env.segmentText.nativeElement.textContent;
+    expect(segmentText).toContain('target: chapter 1, verse 1.');
+    expect(segmentText).not.toContain('verse 3.');
   }));
 
   it('should not show deleted notes', fakeAsync(() => {

@@ -1894,6 +1894,11 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
         if (noteThreadDoc?.data == null) {
           continue;
         }
+        const noteVerseRef: VerseRef | undefined = noteThreadDoc.currentVerseRef();
+        if (noteVerseRef != null && !this.target.hasExactVerse(noteVerseRef)) {
+          // The verse was combined or separated, so the note is not embedded at its anchor. Keep the anchor as it is.
+          continue;
+        }
 
         const noteCountInTextAnchor: number = this.getEmbedCountInAnchorRange(
           affected.embeds,
