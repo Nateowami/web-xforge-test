@@ -539,7 +539,7 @@ describe('ImportQuestionsDialogComponent', () => {
 
   it('treats CSV rows with malformed references as invalid', fakeAsync(() => {
     const env = new TestEnvironment();
-    // VerseRef parses all of these. It reads the ones without a dash or comma as a single verse.
+    // VerseRef parses all of these without an error, so the import has to reject them itself
     const malformedReferences = ['MAT 1:3–99', 'MAT 1:3c', 'MAT 1:3;5', 'MAT 1:3.', 'MAT 1:1-3-99'];
 
     env.selectFileWithContents([
