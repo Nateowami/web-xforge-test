@@ -18,21 +18,14 @@ export type NewDraftLeaveReason = 'project_syncing' | 'draft_started';
 
 /**
  * Watches the projects involved in a new draft for remote changes that end the draft wizard, and reports them on
- * `leave$`.
+ * `leave$`:
  *
- * - From construction on, the target project's `draftInProgress` flag changing from false to true is reported as a
- *   draft start.
- * - A flag that is already true on construction either belongs to a build (e.g. the page was refreshed during a build, or
- *   another user started one while the wizard was loading), or was left over from a build that never reported back. The
- *   server is asked which it is (see {@link initialCheck}), and an active build is reported as a draft start. Once
- *   Serval confirms that no build is running, the backend clears a leftover flag before it marks a new draft in
- *   progress, so a later draft start still flips it.
- * - A project starting to sync is only reported once {@link armSyncWatch} is called. A project that is already syncing
- *   then is the baseline, not a start.
- * - A draft start is final: `leave$` completes after it, so the sync that starting a draft causes is not reported.
- * - While this user's own build request is in flight (see {@link setOwnBuildRequestInFlight}), nothing is reported and
- *   nothing completes; the changes only move the baselines. So if the request fails and the backend clears the flag
- *   again, a later draft start or sync is still reported.
+ * - `draft_started`: the target project's `draftInProgress` flag turned on, or it was already on at construction and the
+ *   server has an active build (see {@link initialCheck}). `leave$` then completes, so the sync that starting a draft
+ *   causes is not reported too.
+ * - `project_syncing`: the target or a source project started syncing after {@link armSyncWatch} was called.
+ *
+ * Nothing is reported while this user's own build request is in flight (see {@link setOwnBuildRequestInFlight}).
  */
 export class NewDraftProjectWatcher {
   private readonly leaveReasons$ = new Subject<NewDraftLeaveReason>();
@@ -41,6 +34,10 @@ export class NewDraftProjectWatcher {
   /**
    * Resolves once it is known whether a build was already active on construction, and any such build has been reported.
    * Wait for this before calling {@link armSyncWatch}, so that the build's syncs are not reported instead of the build.
+   *
+   * The server is asked because the `draftInProgress` flag can be left over from a build that never reported back. A
+   * leftover flag does not hide a later draft start: once Serval confirms that no build is running, the backend turns
+   * the flag off before turning it on for the new draft.
    */
   readonly initialCheck: Promise<void>;
 
@@ -58,7 +55,10 @@ export class NewDraftProjectWatcher {
     this.initialCheck = isDraftInProgress(targetDoc.data) ? this.checkForActiveBuild() : Promise.resolve();
   }
 
-  /** Starts reporting syncs of the target and the given source projects. Later calls do nothing. */
+  /**
+   * Starts reporting when the target or one of the given source projects starts syncing. A sync that is already running
+   * is not reported. Later calls do nothing.
+   */
   armSyncWatch(sourceProjectIds: string[]): void {
     if (this.syncWatchArmed) return;
     this.syncWatchArmed = true;
@@ -68,15 +68,19 @@ export class NewDraftProjectWatcher {
     }
   }
 
-  /** Call with true just before this user sends a build request, and with false if the request fails. */
+  /**
+   * Call with true just before this user sends a build request, and with false if the request fails. Changes made in
+   * between are never reported, as the request itself marks a draft in progress and starts syncs. Changes after a failed
+   * request are reported again.
+   */
   setOwnBuildRequestInFlight(inFlight: boolean): void {
     this.ownBuildRequestInFlight = inFlight;
   }
 
   private async checkForActiveBuild(): Promise<void> {
-    // This is undefined, i.e. the flag is treated as left over, if the user is offline or the request fails
+    // If the user is offline or the request fails, this is undefined, and the flag is treated as left over
     const build = await firstValueFrom(this.draftGenerationService.getBuildProgress(this.targetDoc.id));
-    // The flag may have changed during the request: off if the build ended, or off and on for an already reported start
+    // Check the flag again, as the build may have ended during the request
     if (build == null || !activeBuildStates.includes(build.state) || !isDraftInProgress(this.targetDoc.data)) return;
     this.reportDraftStarted();
   }

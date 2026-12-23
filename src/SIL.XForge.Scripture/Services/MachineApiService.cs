@@ -3454,9 +3454,9 @@ public partial class MachineApiService(
             );
             if (confirmedNoBuild)
             {
-                // A flag that is on now was left over from a build that never reported back (e.g. its sync job failed).
-                // Clear it, so this build start still changes the flag from false to true, which is how clients (e.g.
-                // other users' draft wizards) see that a draft started.
+                // If the flag is on, it was left over from a build that never reported back (e.g. its sync job failed).
+                // Clear it, as clients (e.g. other users' draft wizards) detect a draft start by the flag changing from
+                // false to true.
                 await ClearDraftInProgressAsync(projectDoc);
                 wasDraftInProgress = false;
             }
@@ -3470,9 +3470,9 @@ public partial class MachineApiService(
         }
         catch
         {
-            // The build was not queued, so undo marking the draft as in progress, unless it was already marked, as then
-            // the mark may belong to a build that is running on Serval. Do this before releasing the claim, as the next
-            // request to take the claim may set the flag.
+            // The build was not queued, so turn the draft in progress flag off again. If it was already on, leave it,
+            // as it may belong to a build that is running on Serval. Do this before releasing the claim, as the next
+            // request to take the claim may turn the flag on.
             if (!wasDraftInProgress)
             {
                 await TryClearDraftInProgressAsync(projectDoc);
@@ -3488,8 +3488,8 @@ public partial class MachineApiService(
             throw;
         }
 
-        // The build is queued from here on, so record its job id even if the request has been cancelled meanwhile,
-        // and keep the claim and the draft in progress flag if recording it fails
+        // The build is now queued, so record its job id even if the request has been cancelled. This is outside the try
+        // block because the claim and the draft in progress flag must be kept if recording the job id fails.
         await projectSecrets.UpdateAsync(
             buildConfig.ProjectId,
             u => u.Set(p => p.ServalData!.PreTranslationJobId, buildJobId),
