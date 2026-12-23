@@ -164,12 +164,29 @@ describe('EditorResourceComponent', () => {
         expect(env.highlightedSegmentRefs).toEqual(expectedSegmentRefs);
       }));
     }
+
+    it('highlights the verse once the resource has loaded', fakeAsync(() => {
+      const env = new TestEnvironment({ segmentRef: 'verse_1_2', focused: true });
+      expect(env.highlightedSegmentRefs).toEqual(['verse_1_2']);
+    }));
+
+    it('highlights a heading by its own segment ref', fakeAsync(() => {
+      const env = new TestEnvironment();
+      env.setTargetState({ segmentRef: 's_1', focused: true });
+      expect(env.highlightedSegmentRefs).toEqual(['s_1']);
+    }));
+
+    it('does not highlight a verse of another chapter', fakeAsync(() => {
+      const env = new TestEnvironment();
+      env.setTargetState({ segmentRef: 'verse_2_2', focused: true });
+      expect(env.highlightedSegmentRefs).toEqual([]);
+    }));
   });
 
   class TestEnvironment {
     readonly fixture: ComponentFixture<EditorResourceComponent>;
 
-    constructor() {
+    constructor({ segmentRef, focused = false }: { segmentRef?: string; focused?: boolean } = {}) {
       const textDocId = new TextDocId('project01', 40, 1);
       const realtimeService: TestRealtimeService = TestBed.inject(TestRealtimeService);
       realtimeService.addSnapshot(TextDoc.COLLECTION, {
@@ -206,6 +223,8 @@ describe('EditorResourceComponent', () => {
       this.fixture.componentRef.setInput('projectId', textDocId.projectId);
       this.fixture.componentRef.setInput('bookNum', textDocId.bookNum);
       this.fixture.componentRef.setInput('chapter', textDocId.chapterNum);
+      this.fixture.componentRef.setInput('segmentRef', segmentRef);
+      this.fixture.componentRef.setInput('highlightSegment', focused);
       this.wait();
       this.wait();
     }
