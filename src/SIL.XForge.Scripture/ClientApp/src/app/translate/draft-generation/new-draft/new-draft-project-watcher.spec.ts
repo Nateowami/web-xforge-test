@@ -1,10 +1,13 @@
 import { DestroyRef } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
 import { Subject } from 'rxjs';
-import { instance, mock, when } from 'ts-mockito';
+import { anything, instance, mock, verify, when } from 'ts-mockito';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { SFProjectProfileDoc } from '../../../core/models/sf-project-profile-doc';
 import { SFProjectService } from '../../../core/sf-project.service';
+import { BuildDto } from '../../../machine-api/build-dto';
+import { BuildStates } from '../../../machine-api/build-states';
+import { DraftGenerationService } from '../draft-generation.service';
 import { NewDraftLeaveReason, NewDraftProjectWatcher } from './new-draft-project-watcher';
 
 describe('NewDraftProjectWatcher', () => {
@@ -30,8 +33,48 @@ describe('NewDraftProjectWatcher', () => {
     expect(env.completed).toBeTrue();
   }));
 
-  it('does not report a flag that is already on, and reports the next sync as a sync', fakeAsync(() => {
+  it('reports a draft start when the flag is already on and the server has an active build', fakeAsync(() => {
     const env = new TestEnvironment({ draftInProgress: true });
+    expect(env.reasons).toEqual([]);
+
+    env.respondToBuildRequest(BuildStates.Queued);
+
+    expect(env.reasons).toEqual(['draft_started']);
+    expect(env.completed).toBeTrue();
+    expect(env.initialCheckDone).toBeTrue();
+  }));
+
+  it('does not report a build that ended while the server was being asked about it', fakeAsync(() => {
+    const env = new TestEnvironment({ draftInProgress: true });
+
+    env.target.setDraftInProgress(false);
+    env.respondToBuildRequest(BuildStates.Active);
+
+    expect(env.reasons).toEqual([]);
+    expect(env.initialCheckDone).toBeTrue();
+  }));
+
+  it('reports a draft start once when it is seen both as a change and in the reply from the server', fakeAsync(() => {
+    const env = new TestEnvironment({ draftInProgress: true });
+
+    env.target.setDraftInProgress(false);
+    env.target.setDraftInProgress(true);
+    env.respondToBuildRequest(BuildStates.Queued);
+
+    expect(env.reasons).toEqual(['draft_started']);
+  }));
+
+  it('does not ask the server about a build when the flag is off', fakeAsync(() => {
+    const env = new TestEnvironment();
+    tick();
+
+    verify(env.mockedDraftGenerationService.getBuildProgress(anything())).never();
+    expect(env.initialCheckDone).toBeTrue();
+  }));
+
+  it('does not report a flag left over from an ended build, and reports the next sync as a sync', fakeAsync(() => {
+    const env = new TestEnvironment({ draftInProgress: true });
+    env.respondToBuildRequest(BuildStates.Completed);
     env.watcher.armSyncWatch([SOURCE_ID]);
     tick();
 
@@ -95,7 +138,7 @@ class FakeProjectDoc {
     translateConfig: { draftConfig: { draftInProgress: false } }
   };
   private readonly changes$ = new Subject<void>();
-  readonly doc = { data: this.data, remoteChanges$: this.changes$ } as unknown as SFProjectProfileDoc;
+  readonly doc = { id: 'target01', data: this.data, remoteChanges$: this.changes$ } as unknown as SFProjectProfileDoc;
 
   setDraftInProgress(draftInProgress: boolean): void {
     this.data.translateConfig.draftConfig.draftInProgress = draftInProgress;
@@ -113,7 +156,10 @@ class TestEnvironment {
   readonly source = new FakeProjectDoc();
   readonly watcher: NewDraftProjectWatcher;
   readonly reasons: NewDraftLeaveReason[] = [];
+  readonly mockedDraftGenerationService = mock(DraftGenerationService);
   completed = false;
+  initialCheckDone = false;
+  private readonly buildResponse$ = new Subject<BuildDto | undefined>();
 
   constructor(options: { draftInProgress?: boolean; targetSyncing?: boolean } = {}) {
     this.target.data.translateConfig.draftConfig.draftInProgress = options.draftInProgress === true;
@@ -121,11 +167,13 @@ class TestEnvironment {
 
     const mockedProjectService = mock(SFProjectService);
     when(mockedProjectService.getProfile(SOURCE_ID)).thenResolve(this.source.doc);
+    when(this.mockedDraftGenerationService.getBuildProgress('target01')).thenReturn(this.buildResponse$);
     const destroyRef: DestroyRef = { onDestroy: () => () => {}, destroyed: false } as unknown as DestroyRef;
 
     this.watcher = new NewDraftProjectWatcher(
       this.target.doc,
       instance(mockedProjectService),
+      instance(this.mockedDraftGenerationService),
       instance(mock(ErrorReportingService)),
       destroyRef
     );
@@ -133,5 +181,12 @@ class TestEnvironment {
       next: reason => this.reasons.push(reason),
       complete: () => (this.completed = true)
     });
+    void this.watcher.initialCheck.then(() => (this.initialCheckDone = true));
+  }
+
+  /** Answers the watcher's request for the target project's latest build. */
+  respondToBuildRequest(state: BuildStates): void {
+    this.buildResponse$.next({ state } as BuildDto);
+    tick();
   }
 }
