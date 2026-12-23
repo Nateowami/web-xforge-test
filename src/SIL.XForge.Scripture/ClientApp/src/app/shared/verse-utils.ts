@@ -11,7 +11,7 @@ export const RIGHT_TO_LEFT_MARK = '\u200f';
 export const LEFT_TO_RIGHT_EMBEDDING = '\u202A';
 export const POP_DIRECTIONAL_FORMATTING = '\u202C';
 
-/** Consecutive verses, including both ends. Used to find out whether verse strings overlap. */
+/** Consecutive verses, including both ends. */
 interface VerseNumberRange {
   first: number;
   last: number;
