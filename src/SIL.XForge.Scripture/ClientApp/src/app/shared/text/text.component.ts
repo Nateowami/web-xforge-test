@@ -111,8 +111,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   @Input() lynxAutoCorrectionsEnabled: boolean = false;
   @Input() lynxInsightsEnabled: boolean = false;
   /**
-   * Whether to scroll the highlighted segment into view when it is highlighted, and again when this text is shown, e.g.
-   * when its tab becomes the active tab. This is read once, when the view is initialized.
+   * Whether to scroll the highlighted segments into view when they are highlighted, and again when this text is shown,
+   * e.g. when its tab becomes the active tab. This is read once, when the view is initialized.
    */
   @Input() scrollToHighlight: boolean = false;
   /**
@@ -318,10 +318,15 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   private initialSegmentFocus?: boolean;
   private _highlightSegment: boolean = false;
   /**
-   * The first segment of the latest highlight. Clearing the highlight keeps it, so that the text still scrolls to it
+   * The segment ref that the current segment was chosen for. It differs from the current segment's ref when this text
+   * divides verses differently, e.g. verse_1_2-3 is requested, and the current segment is verse_1_2.
+   */
+  private requestedSegmentRef?: string;
+  /**
+   * The segments of the latest highlight. Clearing the highlight keeps them, so that the text still scrolls to them
    * when shown: clicking a tab takes focus from the target text, which clears the highlight before the tab is shown.
    */
-  private scrollTargetSegmentRef?: string;
+  private scrollTargetSegmentRefs: string[] = [];
   private highlightMarker?: HTMLElement;
   private _selectionBoundsTop: number = 0;
   private highlightMarkerHeight: number = 0;
@@ -425,7 +430,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   @Input() set id(value: TextDocId | undefined) {
     if (!isEqual(this._id, value)) {
       this._id = value;
-      this.scrollTargetSegmentRef = undefined;
+      this.scrollTargetSegmentRefs = [];
       this.initialSegmentRef = undefined;
       this.initialSegmentChecksum = undefined;
       this.initialSegmentFocus = undefined;
@@ -1027,8 +1032,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Highlights the given segments, or the verse of the current segment if none are given. A text that has no id, such
-   * as one filled with setContents(), has no current segment, but can still highlight the segments it is given.
+   * Highlights the given segments, or the verses requested as the current segment if none are given. A text that has no
+   * id, such as one filled with setContents(), has no current segment, but can still highlight the segments it is given.
    */
   highlight(segmentRefs?: string[]): void {
     if (this._editor == null || (this._id == null && segmentRefs == null)) {
@@ -1036,7 +1041,10 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     }
     if (segmentRefs == null && this._id != null && this._segment != null) {
       // baseVerse will be null for extra verse content (i.e. mt_1, s_1)
-      const baseVerse: VerseRef | undefined = getVerseRefFromSegmentRef(this._id.bookNum, this._segment.ref);
+      const baseVerse: VerseRef | undefined = getVerseRefFromSegmentRef(
+        this._id.bookNum,
+        this.requestedSegmentRef ?? this._segment.ref
+      );
       segmentRefs = baseVerse == null ? [this._segment.ref] : this.getVerseSegments(baseVerse);
       // segmentRefs = this.getVerseSegments(baseVerse);
     }
@@ -1053,7 +1061,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
         this.viewModel.updateUsfmDescription();
       }
       if (refs.length > 0) {
-        this.scrollTargetSegmentRef = refs[0];
+        this.scrollTargetSegmentRefs = refs;
         this.scrollHighlightIntoView();
       }
     });
@@ -1139,7 +1147,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     if (this._editor != null) {
       this._editor.setContents(delta, source);
       this.contentSet = true;
-      this.scrollTargetSegmentRef = undefined;
+      this.scrollTargetSegmentRefs = [];
     }
   }
 
@@ -1738,6 +1746,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     if (this._id == null || this._editor == null) {
       return false;
     }
+    this.requestedSegmentRef = segmentRef;
 
     if (this._segment != null && this._id.bookNum === this._segment.bookNum && segmentRef === this._segment.ref) {
       if (focus) {
@@ -1746,8 +1755,6 @@ export class TextComponent implements AfterViewInit, OnDestroy {
       // the selection has not changed to a different segment
       return false;
     }
-
-    const originalSegmentRefRequest: string = segmentRef;
 
     // One project's chapter may have verses combined (eg "1-2"), or a verse split in paragraphs, differently than the
     // same chapter in another project. When the user clicks in a verse range, or in a paragraph of a verse, the segment
@@ -1802,21 +1809,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     this.segmentRefChange.emit(this.segmentRef);
 
     if (this.highlightSegment) {
-      if (this.viewModel.hasSegmentRange(originalSegmentRefRequest)) {
-        this.highlight();
-      } else {
-        // If the requested segment was a verse range, highlight all segments in the range.
-        const verseStr: string | undefined = getVerseStrFromSegmentRef(originalSegmentRefRequest);
-        if (verseStr != null && this.id != null) {
-          const verseRef: VerseRef = new VerseRef(
-            Canon.bookNumberToId(this.id.bookNum),
-            this.id.chapterNum.toString(),
-            verseStr
-          );
-          const segmentsInVerseRange: string[] = this.getVerseSegments(verseRef);
-          this.highlight(segmentsInVerseRange);
-        }
-      }
+      this.highlight();
     }
     return true;
   }
@@ -1835,20 +1828,22 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     this._segment.update(text, segmentRange);
   }
 
-  private scrollHighlightIntoView(): void {
-    if (this.scrollToHighlight && this.scrollTargetSegmentRef != null) {
-      this.scrollSegmentIntoView(this.scrollTargetSegmentRef);
-    }
-  }
-
   /**
-   * Scrolls the segment to the middle of the visible area of its nearest scrollable ancestor, unless the segment is
-   * already fully visible. Unlike EditorComponent.syncScroll(), which keeps the source text level with the target, this
-   * leaves a text alone while its segment is in view, so the user can read around it.
+   * Scrolls the highlighted segments to the middle of the visible area of their nearest scrollable ancestor, unless they
+   * are already fully visible. Unlike EditorComponent.syncScroll(), which keeps the source text level with the target,
+   * this leaves a text alone while its highlight is in view, so the user can read around it.
    */
-  private scrollSegmentIntoView(segment: string): void {
-    const element: Element | null = this.getSegmentElement(segment);
-    let container: HTMLElement | null = element?.parentElement ?? null;
+  private scrollHighlightIntoView(): void {
+    if (!this.scrollToHighlight) {
+      return;
+    }
+    const elements: Element[] = this.scrollTargetSegmentRefs
+      .map(ref => this.getSegmentElement(ref))
+      .filter(element => element != null);
+    if (elements.length === 0) {
+      return;
+    }
+    let container: HTMLElement | null = elements[0].parentElement;
     while (
       container != null &&
       !(
@@ -1858,21 +1853,23 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     ) {
       container = container.parentElement;
     }
-    if (element == null || container == null) {
+    if (container == null) {
       return;
     }
 
-    const elementBounds: DOMRect = element.getBoundingClientRect();
+    const elementBounds: DOMRect[] = elements.map(element => element.getBoundingClientRect());
+    const highlightTop: number = Math.min(...elementBounds.map(bounds => bounds.top));
+    const highlightBottom: number = Math.max(...elementBounds.map(bounds => bounds.bottom));
     const containerBounds: DOMRect = container.getBoundingClientRect();
     const coveredTopHeight: number = this.getCoveredTopHeight();
     const visibleTop: number = containerBounds.top + coveredTopHeight;
-    if (elementBounds.top >= visibleTop && elementBounds.bottom <= containerBounds.bottom) {
+    if (highlightTop >= visibleTop && highlightBottom <= containerBounds.bottom) {
       return;
     }
-    // A segment taller than the visible area gets its top aligned with the top of the visible area
+    // A highlight taller than the visible area gets its top aligned with the top of the visible area
     const visibleHeight: number = container.clientHeight - coveredTopHeight;
-    const offset: number = Math.max(0, (visibleHeight - elementBounds.height) / 2);
-    container.scrollTop += elementBounds.top - visibleTop - offset;
+    const offset: number = Math.max(0, (visibleHeight - (highlightBottom - highlightTop)) / 2);
+    container.scrollTop += highlightTop - visibleTop - offset;
   }
 
   /** Filter the final segments if blank and on a new line segment (i.e. verse_2_4/p_1)
