@@ -20,7 +20,14 @@ import {
   projectLabel,
   XmlUtils
 } from './utils';
-import { getVerseNumbers, verseStrsOverlap } from './verse-utils';
+import {
+  getBaseVerse,
+  getVerseNumbers,
+  getVerseRefFromSegmentRef,
+  getVerseStrFromSegmentRef,
+  RIGHT_TO_LEFT_MARK,
+  verseStrsOverlap
+} from './verse-utils';
 
 describe('shared utils', () => {
   describe('projectLabel function', () => {
@@ -225,6 +232,29 @@ describe('shared utils', () => {
     });
     it('gets the verse number from a verse range', () => {
       expect(getVerseNumbers(new VerseRef('GEN', '2', '3,4-6'))).toEqual([3, 4, 6]);
+    });
+  });
+
+  describe('getting the verse from a segment ref', () => {
+    it('gets the whole verse string', () => {
+      for (const verse of ['6', '12', '6a', '6-7', '6a-7b', '5,7', '1,2,3', '3,4-6', '3a,4-6b,10']) {
+        expect(getVerseStrFromSegmentRef(`verse_1_${verse}`)).toEqual(verse);
+        expect(getVerseStrFromSegmentRef(`verse_1_${verse}/p_1`)).toEqual(verse);
+        expect(getBaseVerse(`verse_1_${verse}/p_1`)).toEqual(`verse_1_${verse}`);
+        expect(getVerseRefFromSegmentRef(40, `verse_1_${verse}/p_1`)?.verse).toEqual(verse);
+      }
+    });
+    it('removes every right to left mark', () => {
+      const segmentRef = `verse_1_3${RIGHT_TO_LEFT_MARK},4${RIGHT_TO_LEFT_MARK}-6/p_1`;
+      expect(getVerseStrFromSegmentRef(segmentRef)).toEqual('3,4-6');
+      expect(getVerseRefFromSegmentRef(40, segmentRef)?.verse).toEqual('3,4-6');
+    });
+    it('gets nothing from a segment that is not in a verse', () => {
+      for (const segmentRef of ['', 's_1', 'p_1', 'verse_1', 'verse_1_undefined']) {
+        expect(getVerseStrFromSegmentRef(segmentRef)).toBeUndefined();
+        expect(getBaseVerse(segmentRef)).toBeUndefined();
+        expect(getVerseRefFromSegmentRef(40, segmentRef)).toBeUndefined();
+      }
     });
   });
 
