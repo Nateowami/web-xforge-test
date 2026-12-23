@@ -371,10 +371,9 @@ export class NewDraftComponent {
   }
 
   /**
-   * Leaves the wizard when an involved project changes underneath it (see {@link NewDraftProjectWatcher}): a sync aborts
-   * with 'project_syncing', and a draft started elsewhere (including one already running when the wizard is opened)
-   * goes to the draft generation page, which shows its progress.
-   * Watches from the start of input, including the pending-updates pre-step.
+   * Leaves the wizard when an involved project changes underneath it (see {@link NewDraftProjectWatcher}). A sync aborts
+   * with 'project_syncing'. A draft started elsewhere, including one already running when the wizard is opened, leads to
+   * the draft generation page, which shows its progress.
    */
   private watchInvolvedProjects(targetDoc: SFProjectProfileDoc): NewDraftProjectWatcher {
     const projectWatcher = new NewDraftProjectWatcher(
@@ -552,8 +551,8 @@ export class NewDraftComponent {
         sendEmailOnBuildFinished: this.sendEmailOnBuildFinished
       };
 
-      // The draft start and sync that this request causes on the backend must not make the wizard leave. If the request
-      // fails, watch again, so a retry is guarded against stale data the same way the first attempt was.
+      // The draft start and sync that this request causes must not make the wizard leave. If the request fails, watch
+      // again, so that a retry does not use stale data.
       this.projectWatcher?.setOwnBuildRequestInFlight(true);
       let result: StartBuildResult | undefined;
       try {
