@@ -2,7 +2,7 @@ import { fakeAsync } from '@angular/core/testing';
 import { FormControl } from '@angular/forms';
 import { VerseRef } from '@sillsdev/scripture';
 import { TextsByBookId } from '../core/models/texts-by-book-id';
-import { isVerseInTexts, SFValidators, verseRangeError } from './sfvalidators';
+import { isVerseFormatValid, isVerseInTexts, SFValidators, verseRangeError } from './sfvalidators';
 
 describe('SFValidators', () => {
   describe('balanced parentheses', () => {
@@ -53,6 +53,31 @@ describe('SFValidators', () => {
       expect(isVerseInTexts(new VerseRef('MAT 1:26'), textsByBookId)).toBe(false);
       expect(isVerseInTexts(new VerseRef('MAT 2:1'), textsByBookId)).toBe(false);
       expect(isVerseInTexts(new VerseRef('MRK 1:1'), textsByBookId)).toBe(false);
+    });
+  });
+
+  describe('isVerseFormatValid', () => {
+    it('accepts verses, segments, ranges and lists', () => {
+      for (const verse of ['3', '12', '3a', '3B', '3-5', '3a-4b', '3,5', '1-3,5-7']) {
+        expect(isVerseFormatValid(verse)).withContext(verse).toBe(true);
+      }
+    });
+
+    it('rejects other characters, and misplaced letters and separators', () => {
+      for (const verse of ['', 'a', '3–5', '3c', '3ab', '3a5', '3;5', '3.', '3/4', '3--5', '3,,5', '3-a', '1-3-5']) {
+        expect(isVerseFormatValid(verse)).withContext(verse).toBe(false);
+      }
+    });
+  });
+
+  describe('verseStr', () => {
+    it('allows a single verse but not a malformed verse or a range', () => {
+      const validate = SFValidators.verseStr();
+      expect(validate(new FormControl('MAT 1:3'))).toBeNull();
+      expect(validate(new FormControl('MAT 1:3a'))).toBeNull();
+      expect(validate(new FormControl('MAT 1:3–5'))).toEqual({ verseFormat: true });
+      expect(validate(new FormControl('MAT 1:3/4'))).toEqual({ verseFormat: true });
+      expect(validate(new FormControl('MAT 1:3-5'))).toEqual({ verseFormat: true });
     });
   });
 

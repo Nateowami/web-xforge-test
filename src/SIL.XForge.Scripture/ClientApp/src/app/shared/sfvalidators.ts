@@ -18,6 +18,28 @@ export function isVerseInTexts(verseRef: VerseRef, textsByBookId: TextsByBookId)
   return chapter != null && verseRef.verseNum >= 1 && verseRef.verseNum <= chapter.lastVerse;
 }
 
+/**
+ * Whether the verse part of a reference is written as verse numbers, optionally with a segment letter, that are joined
+ * by commas and dashes, such as 3, 3a or 3-5,7. VerseRef accepts anything that starts with a digit, such as 3–5 with an
+ * en dash, which it treats as verse 3.
+ */
+export function isVerseFormatValid(verse: string): boolean {
+  // basic test that the verse contains only the allowed characters
+  const ALLOWED_CHARS_REGEXP = /^\d{1,}[0-9abAB,-]{0,}$/;
+  // any valid letter followed by anything other than a comma or dash is not valid
+  const LETTER_COMMA_DASH_REGEXP = /[abAB][^,-]/;
+  // any non-digit character following a comma or dash is disallowed
+  const COMMA_DASH_DIGIT_REGEXP = /[,-]\D/;
+  // a range with more than one dash is not valid, and VerseRef.allVerses() ignores what follows the second dash
+  const MULTIPLE_DASHES_REGEXP = /-[^,]*-/;
+  return (
+    ALLOWED_CHARS_REGEXP.test(verse) &&
+    !LETTER_COMMA_DASH_REGEXP.test(verse) &&
+    !COMMA_DASH_DIGIT_REGEXP.test(verse) &&
+    !MULTIPLE_DASHES_REGEXP.test(verse)
+  );
+}
+
 export type VerseRangeError = 'verseDifferentBookOrChapter' | 'verseBeforeStart';
 
 /** Returns why a verse range from start to end is not allowed, or null if it is in one chapter and in order. */
@@ -39,18 +61,8 @@ export class SFValidators {
       if (!verseRef.valid || verseRef.hasMultiple) {
         return { verseFormat: true };
       }
-      // basic test that the verse contains only the allowed characters
-      const ALLOWED_CHARS_REGEXP = /^\d{1,}[0-9abAB,-]{0,}$/;
-      // any valid letter followed by anything other than a comma or dash is not valid
-      const LETTER_COMMA_DASH_REGEXP = /[abAB][^,-]/;
-      // any non-digit character following a comma or dash is disallowed
-      const COMMA_DASH_DIGIT_REGEXP = /[,-]\D/;
       const versePart = (control.value as string).split(':')[1];
-      if (
-        !ALLOWED_CHARS_REGEXP.test(versePart) ||
-        LETTER_COMMA_DASH_REGEXP.test(versePart) ||
-        COMMA_DASH_DIGIT_REGEXP.test(verseRef.verse)
-      ) {
+      if (!isVerseFormatValid(versePart)) {
         return { verseFormat: true };
       }
 
