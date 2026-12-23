@@ -1658,6 +1658,40 @@ describe('TextComponent', () => {
     expect(env.component.getVerseSegments(new VerseRef('MAT 1:8'))).toEqual(['verse_1_8']);
   }));
 
+  it('matches and embeds notes in a segment for a list of verses that contains a range', fakeAsync(() => {
+    const textDocOps: RichText.DeltaOperation[] = [
+      { insert: { chapter: { number: '1', style: 'c' } } },
+      { insert: { verse: { number: '2', style: 'v' } } },
+      { insert: 'Verse 2.', attributes: { segment: 'verse_1_2' } },
+      { insert: { verse: { number: '3,4-6', style: 'v' } } },
+      { insert: 'Verses 3 to 6.', attributes: { segment: 'verse_1_3,4-6' } },
+      { insert: '\n', attributes: { para: { style: 'p' } } },
+      { insert: 'Second paragraph.', attributes: { segment: 'verse_1_3,4-6/p_1' } },
+      { insert: { verse: { number: '7', style: 'v' } } },
+      { insert: 'Verse 7.', attributes: { segment: 'verse_1_7' } },
+      { insert: '\n', attributes: { para: { style: 'p' } } }
+    ];
+    const env = new TestEnvironment({ chapterNum: 1, textDoc: textDocOps });
+    env.waitForEditor();
+
+    const listSegments: string[] = ['verse_1_3,4-6', 'verse_1_3,4-6/p_1'];
+    expect(env.component.getVerseSegments(new VerseRef('MAT 1:2'))).toEqual(['verse_1_2']);
+    for (const verse of ['3', '4', '5', '6', '3,4-6']) {
+      expect(env.component.getVerseSegments(new VerseRef('MAT', '1', verse))).toEqual(listSegments);
+    }
+    expect(env.component.getVerseSegments(new VerseRef('MAT 1:7'))).toEqual(['verse_1_7']);
+    expect(env.component.hasExactVerse(new VerseRef('MAT', '1', '3,4-6'))).toBe(true);
+    expect(env.component.hasExactVerse(new VerseRef('MAT 1:6'))).toBe(false);
+
+    env.embedThreadAt('MAT 1:6', { start: 3, length: 2 });
+    tick();
+    env.fixture.detectChanges();
+    const listIndex: number = env.component.getSegmentRange('verse_1_3,4-6')!.index;
+    expect(Array.from(env.component.embeddedElements.values())).toEqual([listIndex]);
+    TestEnvironment.waitForPresenceTimer();
+    flush();
+  }));
+
   it('embeds a note on a verse that is now inside a combined verse at the start of the combined verse', fakeAsync(() => {
     const textDocOps: RichText.DeltaOperation[] = [
       { insert: { chapter: { number: '1', style: 'c' } } },
