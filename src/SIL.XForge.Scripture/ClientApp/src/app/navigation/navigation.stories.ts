@@ -291,7 +291,8 @@ export const DraftInProgress: Story = {
 };
 
 export const DraftInProgressOffline: Story = {
-  args: { ...Default.args, draftInProgress: true, online: false },
+  // The previous draft failed, so its error icon would show if the template fell through to the last result
+  args: { ...Default.args, draftInProgress: true, lastDraftSuccessful: false, online: false },
   play: async ({ canvasElement }) => {
     expect(canvasElement.querySelector('mat-icon.status-icon')).toBeNull();
     expect(canvasElement.querySelector('mat-spinner.status-icon')).toBeNull();
