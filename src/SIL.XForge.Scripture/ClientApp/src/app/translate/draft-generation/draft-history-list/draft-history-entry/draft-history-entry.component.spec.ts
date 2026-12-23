@@ -227,6 +227,54 @@ describe('DraftHistoryEntryComponent', () => {
       expect(fixture.nativeElement.querySelector('.requested-label')).not.toBeNull();
     }));
 
+    it('should state among the draft settings that there was no training data when the engine is also shown', fakeAsync(() => {
+      const entry = getStandardBuildDto({ trainingBooks: [], trainingDataFiles: [] });
+      entry.additionalInfo!.translationEngineType = DraftingEngine.Echo;
+
+      component.entry = entry;
+      tick();
+      fixture.detectChanges();
+      // The settings are collapsed to begin with.
+      expect(fixture.nativeElement.querySelector('.no-training-configuration')).toBeNull();
+
+      // SUT
+      fixture.nativeElement.querySelector('.training-configuration-link').click();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.drafting-engine')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('.no-training-configuration')).not.toBeNull();
+    }));
+
+    it('should show the engine and that there was no training data when the draft is not available', fakeAsync(() => {
+      const entry = getStandardBuildDto({ trainingBooks: [], trainingDataFiles: [] });
+      entry.additionalInfo!.translationEngineType = DraftingEngine.Echo;
+      component.draftIsAvailable = false;
+
+      // SUT
+      component.entry = entry;
+      tick();
+      fixture.detectChanges();
+
+      // There is no link to open the settings, so they must already be open.
+      expect(fixture.nativeElement.querySelector('.training-configuration-link')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.drafting-engine')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('.no-training-configuration')).not.toBeNull();
+    }));
+
+    it('should not state that there was no training data when only training data files were used', fakeAsync(() => {
+      const entry = getStandardBuildDto({ trainingBooks: [], trainingDataFiles: ['file01'] });
+      entry.additionalInfo!.translationEngineType = DraftingEngine.Echo;
+
+      // SUT
+      component.entry = entry;
+      tick();
+      component.trainingConfigurationOpen = true;
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.training-files')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('.no-training-configuration')).toBeNull();
+    }));
+
     it('should not treat an empty target project training entry as training configuration', fakeAsync(() => {
       // The target project's entry is the target side of the training configuration: it records which of the target's
       // books/chapters the training pairs draw from. A build with no training books still stores this entry, just with
