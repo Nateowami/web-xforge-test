@@ -3587,6 +3587,30 @@ public class SFProjectServiceTests
     }
 
     [Test]
+    public async Task EnsureCanSyncAsync_DoesNotStartSync()
+    {
+        // Setup
+        var env = new TestEnvironment();
+
+        // SUT
+        await env.Service.EnsureCanSyncAsync(User01, Project01);
+        await env.SyncService.DidNotReceiveWithAnyArgs().SyncAsync(Arg.Any<SyncConfig>());
+    }
+
+    [Test]
+    public async Task EnsureCanSyncAsync_SyncDisabled()
+    {
+        // Setup
+        var env = new TestEnvironment();
+        await env
+            .RealtimeService.GetRepository<SFProject>()
+            .UpdateAsync(Project01, u => u.Set(p => p.SyncDisabled, true));
+
+        // SUT
+        await Assert.ThrowsAsync<ForbiddenException>(() => env.Service.EnsureCanSyncAsync(User01, Project01));
+    }
+
+    [Test]
     public async Task SyncAsync_NoArchivesAccess()
     {
         // Setup
