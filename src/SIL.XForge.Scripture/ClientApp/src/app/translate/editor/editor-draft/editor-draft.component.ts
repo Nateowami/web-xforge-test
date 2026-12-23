@@ -274,7 +274,7 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     return this._draftRevisions;
   }
 
-  /** The sticky toolbar covers the top of the draft when the tab is scrolled. */
+  /** Gets the height of the sticky toolbar, which covers the top of the draft when the tab is scrolled. */
   protected readonly getToolbarHeight = (): number => this.toolbar?.nativeElement.getBoundingClientRect().height ?? 0;
 
   ngOnChanges(changes: SimpleChanges): void {

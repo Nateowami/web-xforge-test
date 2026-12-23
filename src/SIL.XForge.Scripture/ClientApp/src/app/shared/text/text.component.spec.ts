@@ -2205,7 +2205,7 @@ class TestEnvironment {
     }
 
     this.fixture = TestBed.createComponent(HostComponent);
-    // TextComponent reads scrollToHighlight once, when its view is initialized
+    // TextComponent needs scrollToHighlight to be set before its view is initialized
     this.fixture.componentInstance.scrollToHighlight = scrollToHighlight;
     this.fixture.detectChanges();
     this.component = this.fixture.componentInstance.textComponent;

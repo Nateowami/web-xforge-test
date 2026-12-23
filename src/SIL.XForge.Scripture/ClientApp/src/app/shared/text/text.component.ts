@@ -113,8 +113,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   @Input() lynxInsightsEnabled: boolean = false;
   /**
    * Whether to scroll the highlighted segments into view when they are highlighted. If this text is not shown at that
-   * time, e.g. because its tab is not the active tab, it scrolls when it is next shown. This is read once, when the view
-   * is initialized.
+   * time, e.g. because its tab is not the active tab, it scrolls when it is next shown. This must be set before the
+   * view is initialized, because that is when this starts watching for the text to be shown.
    */
   @Input() scrollToHighlight: boolean = false;
   /**
@@ -1034,8 +1034,9 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Highlights the given segments, or the current segment's verse if none are given. A text that has no id, such as one
-   * filled with setContents(), has no current segment, but can still highlight the segments it is given.
+   * Highlights the given segments, or the current segment's verse if segmentRefs is omitted. An empty array removes the
+   * highlight. A text that has no id, such as one filled with setContents(), has no current segment, but can still
+   * highlight the segments it is given.
    */
   highlight(segmentRefs?: string[]): void {
     if (this._editor == null || (this._id == null && segmentRefs == null)) {
