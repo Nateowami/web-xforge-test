@@ -24,7 +24,7 @@
           <mat-icon class="mirror-rtl">auto_awesome</mat-icon>
           {{ t("generate_draft") }}
           @if (draftInProgress) {
-            <!-- Not combined with the outer condition, which would show the previous draft's result when offline -->
+            <!-- Nested because an offline check in the outer @if would fall through to the previous draft's result -->
             @if (isAppOnline) {
               <mat-spinner class="status-icon" [diameter]="20" [strokeWidth]="3"></mat-spinner>
             }
