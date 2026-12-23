@@ -10,6 +10,12 @@ export const RIGHT_TO_LEFT_MARK = '\u200f';
 export const LEFT_TO_RIGHT_EMBEDDING = '\u202A';
 export const POP_DIRECTIONAL_FORMATTING = '\u202C';
 
+/** Consecutive verses, including both ends. Used to find out whether verse strings overlap. */
+interface VerseNumberRange {
+  first: number;
+  last: number;
+}
+
 /**
  * Returns the base verse of the segment ref. e.g. 'verse_1_5'
  * @return The segment ref of the first segment in the verse, or undefined if the segment does not belong to a verse.
@@ -39,14 +45,21 @@ export function getVerseStrFromSegmentRef(segmentRef: string): string | undefine
 
 /**
  * Whether two verse strings have any verse number in common, ignoring letters.
- * e.g. 3 overlaps 2-4, 2-3 overlaps 3-4, 6 overlaps 6a
+ * e.g. 3 overlaps 2-4, 2-3 overlaps 3-4, 6 overlaps 6a, 7 overlaps 5,7 but 6 does not
  */
 export function verseStrsOverlap(verseStr1: string, verseStr2: string): boolean {
-  const [range1, range2] = [verseStr1, verseStr2].map(verseStr => {
-    const verseParts: string[] = verseStr.split('-');
-    return { start: Number.parseInt(verseParts[0]), end: Number.parseInt(verseParts[verseParts.length - 1]) };
-  });
-  return range1.start <= range2.end && range1.end >= range2.start;
+  const ranges1: VerseNumberRange[] = getVerseNumberRanges(verseStr1);
+  const ranges2: VerseNumberRange[] = getVerseNumberRanges(verseStr2);
+  return ranges1.some(range1 => ranges2.some(range2 => range1.first <= range2.last && range1.last >= range2.first));
+}
+
+/** Gets the range covered by each comma separated part of a verse string. e.g. 3,4-6a gives 3 to 3 and 4 to 6 */
+function getVerseNumberRanges(verseStr: string): VerseNumberRange[] {
+  return verseStr
+    .split(',')
+    .map(part => getVerseNumbersFromStr(part))
+    .filter(numbers => numbers.length > 0)
+    .map(numbers => ({ first: numbers[0], last: numbers[numbers.length - 1] }));
 }
 
 export function verseSlug(verse: VerseRef): string {
@@ -101,27 +114,16 @@ export function combineVerseRefStrs(startStr: string, endStr?: string): VerseRef
  * @returns The verse numbers in the VerseRef as integers.
  * */
 export function getVerseNumbers(verseRef: VerseRef): number[] {
-  const verseList: number[] = [];
   if (verseRef.verse == null) {
-    verseList.push(verseRef.verseNum); // no bridge or segment info included in verse
-    return verseList;
+    return [verseRef.verseNum]; // no bridge or segment info included in verse
   }
+  return getVerseNumbersFromStr(verseRef.verse);
+}
 
-  let verseStr = '';
-  for (let i = 0; i < verseRef.verse.length; i++) {
-    if (verseRef.verse[i].match(/[0-9]/i)) {
-      verseStr += verseRef.verse[i];
-    } else if (verseStr.length > 0) {
-      verseList.push(parseInt(verseStr));
-      verseStr = '';
-    }
-  }
-
-  if (verseStr.length > 0) {
-    verseList.push(parseInt(verseStr)); // add any accumulated digits
-  }
-
-  return verseList;
+/** Gets the numbers written in a verse string, without filling in ranges. e.g. 3,4-6a gives 3, 4 and 6 */
+function getVerseNumbersFromStr(verseStr: string): number[] {
+  const verseNumbers: string[] = verseStr.match(/[0-9]+/g) ?? [];
+  return verseNumbers.map(verseNumber => Number.parseInt(verseNumber));
 }
 
 export function verseRefFromMouseEvent(event: MouseEvent, bookNum: number): VerseRef | undefined {
