@@ -20,7 +20,7 @@ import {
   projectLabel,
   XmlUtils
 } from './utils';
-import { getVerseNumbers } from './verse-utils';
+import { getVerseNumbers, verseStrsOverlap } from './verse-utils';
 
 describe('shared utils', () => {
   describe('projectLabel function', () => {
@@ -225,6 +225,30 @@ describe('shared utils', () => {
     });
     it('gets the verse number from a verse range', () => {
       expect(getVerseNumbers(new VerseRef('GEN', '2', '3,4-6'))).toEqual([3, 4, 6]);
+    });
+  });
+
+  describe('verseStrsOverlap function', () => {
+    it('compares single verses, ranges and lettered verses', () => {
+      expect(verseStrsOverlap('3', '3')).toBe(true);
+      expect(verseStrsOverlap('3', '4')).toBe(false);
+      expect(verseStrsOverlap('3', '2-4')).toBe(true);
+      expect(verseStrsOverlap('2-3', '3-4')).toBe(true);
+      expect(verseStrsOverlap('1-2', '3-4')).toBe(false);
+      expect(verseStrsOverlap('6', '6a')).toBe(true);
+      expect(verseStrsOverlap('7', '6a-7b')).toBe(true);
+    });
+    it('compares each part of a list of verses', () => {
+      expect(verseStrsOverlap('5', '5,7')).toBe(true);
+      expect(verseStrsOverlap('7', '5,7')).toBe(true);
+      expect(verseStrsOverlap('5,7', '7-8')).toBe(true);
+      expect(verseStrsOverlap('5', '3,4-6')).toBe(true);
+      expect(verseStrsOverlap('6', '5,7')).toBe(false);
+      expect(verseStrsOverlap('5,7', '6a')).toBe(false);
+    });
+    it('does not match a string without a verse number', () => {
+      expect(verseStrsOverlap('', '1')).toBe(false);
+      expect(verseStrsOverlap('0', '')).toBe(false);
     });
   });
 
