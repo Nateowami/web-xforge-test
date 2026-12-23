@@ -112,8 +112,9 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   @Input() lynxAutoCorrectionsEnabled: boolean = false;
   @Input() lynxInsightsEnabled: boolean = false;
   /**
-   * Whether to scroll the highlighted segments into view when they are highlighted, and again when this text is shown,
-   * e.g. when its tab becomes the active tab. This is read once, when the view is initialized.
+   * Whether to scroll the highlighted segments into view when they are highlighted. If this text is not shown at that
+   * time, e.g. because its tab is not the active tab, it scrolls when it is next shown. This is read once, when the view
+   * is initialized.
    */
   @Input() scrollToHighlight: boolean = false;
   /**
@@ -318,11 +319,8 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   private initialSegmentChecksum?: number;
   private initialSegmentFocus?: boolean;
   private _highlightSegment: boolean = false;
-  /**
-   * The segments of the latest highlight. Clearing the highlight keeps them, so that the text still scrolls to them
-   * when shown: clicking a tab takes focus from the target text, which clears the highlight before the tab is shown.
-   */
-  private scrollTargetSegmentRefs: string[] = [];
+  /** The segments to scroll to when this text is next shown, because they were highlighted while it was not shown. */
+  private pendingScrollSegmentRefs: string[] = [];
   private highlightMarker?: HTMLElement;
   private _selectionBoundsTop: number = 0;
   private highlightMarkerHeight: number = 0;
@@ -426,7 +424,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   @Input() set id(value: TextDocId | undefined) {
     if (!isEqual(this._id, value)) {
       this._id = value;
-      this.scrollTargetSegmentRefs = [];
+      this.pendingScrollSegmentRefs = [];
       this.initialSegmentRef = undefined;
       this.initialSegmentChecksum = undefined;
       this.initialSegmentFocus = undefined;
@@ -623,7 +621,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
       // A text in a tab that is not the active tab is not displayed, so it cannot be scrolled until its tab is shown
       elementShown$(this.quillEditorElement.nativeElement)
         .pipe(quietTakeUntilDestroyed(this.destroyRef))
-        .subscribe(() => this.scrollHighlightIntoView());
+        .subscribe(() => this.scrollPendingSegmentsIntoView());
     }
 
     fromEvent<KeyboardEvent>(this.document, 'keydown')
@@ -1023,8 +1021,16 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     void this.submitLocalPresenceDoc(range);
   }
 
+  /**
+   * Removes the highlight, but keeps any pending scroll to it. Clicking the tab of a text that is not shown takes focus
+   * from the target text, which clears the highlight just before the text is shown and can be scrolled. To also drop the
+   * pending scroll, because there is nothing to highlight any more, call highlight([]).
+   */
   clearHighlight(): void {
-    this.highlight([]);
+    if (this._editor == null) {
+      return;
+    }
+    this.applyHighlight([], { keepPendingScroll: true });
   }
 
   /**
@@ -1046,20 +1052,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
-    segmentRefs = this.filterSegments(segmentRefs, false);
-    // this changes the underlying HTML, which can mess up some Quill events, so defer this call
-    void Promise.resolve(segmentRefs).then(refs => {
-      this.viewModel.highlight(refs);
-      if (!this.readOnlyEnabled) {
-        this.viewModel.updateUsfmDescription();
-      }
-      if (refs.length > 0) {
-        this.scrollTargetSegmentRefs = refs;
-        this.scrollHighlightIntoView();
-      }
-    });
-
-    this.highlightMarkerVisible = segmentRefs.length > 0;
+    this.applyHighlight(this.filterSegments(segmentRefs, false));
   }
 
   /**
@@ -1140,7 +1133,7 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     if (this._editor != null) {
       this._editor.setContents(delta, source);
       this.contentSet = true;
-      this.scrollTargetSegmentRefs = [];
+      this.pendingScrollSegmentRefs = [];
     }
   }
 
@@ -1836,17 +1829,37 @@ export class TextComponent implements AfterViewInit, OnDestroy {
     this._segment.update(text, segmentRange);
   }
 
+  private applyHighlight(
+    segmentRefs: string[],
+    { keepPendingScroll = false }: { keepPendingScroll?: boolean } = {}
+  ): void {
+    // this changes the underlying HTML, which can mess up some Quill events, so defer this call
+    void Promise.resolve(segmentRefs).then(refs => {
+      this.viewModel.highlight(refs);
+      if (!this.readOnlyEnabled) {
+        this.viewModel.updateUsfmDescription();
+      }
+      if (this.scrollToHighlight && !keepPendingScroll) {
+        this.pendingScrollSegmentRefs = refs;
+        const quillElement: HTMLElement = this.quillEditorElement.nativeElement;
+        if (quillElement.offsetWidth > 0 || quillElement.offsetHeight > 0) {
+          this.scrollPendingSegmentsIntoView();
+        }
+      }
+    });
+
+    this.highlightMarkerVisible = segmentRefs.length > 0;
+  }
+
   /**
-   * Scrolls to the highlighted segments. Unlike EditorComponent.syncScroll(), which keeps the source text level with the
-   * target, this leaves a text alone while its highlight is in view, so the user can read around it.
+   * Scrolls to the pending segments, once, so that showing the text again later leaves it where the user scrolled it.
+   * Unlike EditorComponent.syncScroll(), which keeps the source text level with the target, this leaves a text alone
+   * while its highlight is in view, so the user can read around it.
    */
-  private scrollHighlightIntoView(): void {
-    if (!this.scrollToHighlight) {
-      return;
-    }
-    const elements: Element[] = this.scrollTargetSegmentRefs
-      .map(ref => this.getSegmentElement(ref))
-      .filter(element => element != null);
+  private scrollPendingSegmentsIntoView(): void {
+    const segmentRefs: string[] = this.pendingScrollSegmentRefs;
+    this.pendingScrollSegmentRefs = [];
+    const elements: Element[] = segmentRefs.map(ref => this.getSegmentElement(ref)).filter(element => element != null);
     scrollElementsIntoView(elements, this.getCoveredTopHeight());
   }
 
