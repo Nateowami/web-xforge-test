@@ -37,6 +37,18 @@ export function getVerseStrFromSegmentRef(segmentRef: string): string | undefine
   return undefined;
 }
 
+/**
+ * Whether two verse strings have any verse number in common, ignoring letters.
+ * e.g. 3 overlaps 2-4, 2-3 overlaps 3-4, 6 overlaps 6a
+ */
+export function verseStrsOverlap(verseStr1: string, verseStr2: string): boolean {
+  const [range1, range2] = [verseStr1, verseStr2].map(verseStr => {
+    const verseParts: string[] = verseStr.split('-');
+    return { start: Number.parseInt(verseParts[0]), end: Number.parseInt(verseParts[verseParts.length - 1]) };
+  });
+  return range1.start <= range2.end && range1.end >= range2.start;
+}
+
 export function verseSlug(verse: VerseRef): string {
   return 'verse_' + verse.chapterNum + '_' + (verse.verse == null ? verse.verseNum : verse.verse);
 }
