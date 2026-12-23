@@ -10,7 +10,7 @@ import {
 import { RealtimeDoc } from 'xforge-common/models/realtime-doc';
 import { RealtimeDocAdapter } from 'xforge-common/realtime-remote-store';
 import { RealtimeService } from 'xforge-common/realtime.service';
-import { getVerseStrFromSegmentRef } from '../../shared/verse-utils';
+import { getVerseStrFromSegmentRef, verseStrsOverlap } from '../../shared/verse-utils';
 
 export type TextDocSource = 'Draft' | 'Editor' | 'History' | 'Paratext';
 
@@ -71,10 +71,17 @@ export class TextDoc extends RealtimeDoc<TextData, TextData, Range> {
     return text;
   }
 
+  /**
+   * Gets the text of all segments of a verse. If the text does not have exactly this verse because it was combined
+   * with others or separated, gets the text of all verses that overlap it.
+   */
   getSegmentTextIncludingRelated(verseStr: string): string {
     if (this.data == null || this.data.ops == null) {
       return '';
     }
+    const hasExactVerse: boolean = this.data.ops.some(
+      op => getVerseStrFromSegmentRef((op.attributes?.segment as string) ?? '') === verseStr
+    );
     let text = '';
     // Keep track of insert text even if not initially used as some inserts, like blank lines,
     // can appear between related segments.
@@ -92,7 +99,10 @@ export class TextDoc extends RealtimeDoc<TextData, TextData, Range> {
       // Locate range of ops that match the verse segments
       const opSegmentRef: string = (op.attributes?.segment as string) ?? '';
       const segmentVerse: string | undefined = getVerseStrFromSegmentRef(opSegmentRef);
-      if (segmentVerse === verseStr) {
+      const isRelated: boolean = hasExactVerse
+        ? segmentVerse === verseStr
+        : segmentVerse != null && verseStrsOverlap(segmentVerse, verseStr);
+      if (isRelated) {
         text += textBetweenRelatedSegments + op.insert;
         // Reset text so no double-ups
         textBetweenRelatedSegments = '';
