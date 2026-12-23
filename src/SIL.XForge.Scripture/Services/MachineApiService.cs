@@ -3375,6 +3375,10 @@ public partial class MachineApiService(
             }
         }
 
+        // The build starts with a sync, so check that the user can sync before changing anything. Marking the draft as in
+        // progress makes other users leave their draft wizards, so that must not happen for a build that cannot start.
+        await projectService.EnsureCanSyncAsync(curUserId, buildConfig.ProjectId);
+
         // Atomically claim the queued-build slot for this project. Exactly one of any set of concurrent
         // requests will match the filter; the others must not proceed, or they would clobber the winner's
         // draft configuration and job id and enqueue a duplicate job chain that Serval would reject long
@@ -3416,6 +3420,9 @@ public partial class MachineApiService(
                 {
                     u.Set(p => p.ServalData!.PreTranslationQueuedAt, DateTime.UtcNow);
                     u.Unset(p => p.ServalData!.PreTranslationJobId);
+                    // Clear the previous build's error with the claim, as GetQueuedStateAsync reports an error in
+                    // preference to a queued build
+                    u.Unset(p => p.ServalData!.PreTranslationErrorMessage);
                 },
                 cancellationToken: cancellationToken
             ) ?? throw new BuildAlreadyRunningException("A draft build is already queued for this project.");
@@ -3475,11 +3482,7 @@ public partial class MachineApiService(
         // and keep the claim and the draft in progress flag if recording it fails
         await projectSecrets.UpdateAsync(
             buildConfig.ProjectId,
-            u =>
-            {
-                u.Set(p => p.ServalData!.PreTranslationJobId, buildJobId);
-                u.Unset(p => p.ServalData!.PreTranslationErrorMessage);
-            },
+            u => u.Set(p => p.ServalData!.PreTranslationJobId, buildJobId),
             cancellationToken: CancellationToken.None
         );
     }
@@ -3609,8 +3612,10 @@ public partial class MachineApiService(
         });
 
         // Sync the source and target before running the build
-        // We use project service, as it provides permission and token checks
-        string jobId = await projectService.SyncAsync(curUserId, buildConfig.ProjectId);
+        // StartPreTranslationBuildAsync has already performed the permission and token checks
+        string jobId = await syncService.SyncAsync(
+            new SyncConfig { ProjectId = buildConfig.ProjectId, UserId = curUserId }
+        );
 
         // Store the project ids to sync in a hashset to prevent duplicates
         HashSet<string> syncProjectIds =
