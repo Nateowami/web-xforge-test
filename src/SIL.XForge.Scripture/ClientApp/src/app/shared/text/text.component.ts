@@ -768,8 +768,9 @@ export class TextComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Whether the text has a segment for exactly this verse. This is false when the verse has since been combined with
-   * others, separated or split into lettered parts. Verse 0 is content outside of any verse, so it is always true.
+   * Whether the text has a segment for exactly this verse. This is false when the text has the verse only as part of a
+   * combined verse, as separate verses or as lettered parts. It is always true for verse 0, which is the content outside
+   * of any verse.
    */
   hasExactVerse(verseRef: VerseRef): boolean {
     return (
