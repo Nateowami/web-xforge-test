@@ -440,10 +440,13 @@ describe('TextComponent', () => {
     /** Loads MAT 1 into a text that is too short to show verse 5 without scrolling. */
     function setUpScrollableText(scrollToHighlight: boolean): {
       env: TestEnvironment;
+      resizeObserver: ReturnType<typeof fakeResizeObserver>;
       quillElement: HTMLElement;
       scrollContainer: HTMLElement;
       isSegmentInView: () => boolean;
+      setShown: (shown: boolean) => void;
     } {
+      const resizeObserver = fakeResizeObserver();
       const env = new TestEnvironment({ scrollToHighlight });
       env.fixture.detectChanges();
       env.id = new TextDocId('project01', 40, 1);
@@ -459,7 +462,11 @@ describe('TextComponent', () => {
         const containerBounds: DOMRect = scrollContainer.getBoundingClientRect();
         return segmentBounds.top >= containerBounds.top && segmentBounds.bottom <= containerBounds.bottom;
       };
-      return { env, quillElement, scrollContainer, isSegmentInView };
+      const setShown = (shown: boolean): void => {
+        quillElement.style.display = shown ? '' : 'none';
+        resizeObserver.setShown(quillElement, shown);
+      };
+      return { env, resizeObserver, quillElement, scrollContainer, isSegmentInView, setShown };
     }
 
     it('scrolls the highlighted segment into view only when it is not visible', fakeAsync(() => {
@@ -497,8 +504,7 @@ describe('TextComponent', () => {
     }));
 
     it('watches for being shown on an element that gets a size when the text host is inline', fakeAsync(() => {
-      const resizeObserver = fakeResizeObserver();
-      const { env, quillElement } = setUpScrollableText(true);
+      const { env, resizeObserver, quillElement } = setUpScrollableText(true);
       // The test host does not make app-text a block, and ResizeObserver never reports a size for an inline element
       const hostElement: HTMLElement = env.fixture.debugElement.query(By.directive(TextComponent)).nativeElement;
       expect(getComputedStyle(hostElement).display).toEqual('inline');
@@ -509,8 +515,7 @@ describe('TextComponent', () => {
     }));
 
     it('does not scroll to the highlighted segment or watch for being shown when not enabled', fakeAsync(() => {
-      const resizeObserver = fakeResizeObserver();
-      const { env, quillElement, isSegmentInView } = setUpScrollableText(false);
+      const { env, resizeObserver, quillElement, isSegmentInView } = setUpScrollableText(false);
 
       env.component.highlight(['verse_1_5']);
       tick();
@@ -519,37 +524,65 @@ describe('TextComponent', () => {
       TestEnvironment.waitForPresenceTimer();
     }));
 
-    it('scrolls to the last highlighted segment when the text is shown, after the highlight is cleared', fakeAsync(() => {
-      const resizeObserver = fakeResizeObserver();
-      const { env, quillElement, scrollContainer, isSegmentInView } = setUpScrollableText(true);
-      expect(resizeObserver.isObserved(quillElement)).toBe(true);
-
-      // The text is in a tab that is not the active tab when the highlight changes, so it loses its scroll position
-      resizeObserver.setShown(quillElement, false);
+    it('scrolls to a segment highlighted while the text was hidden, even if the highlight was cleared since', fakeAsync(() => {
+      const { env, isSegmentInView, setShown } = setUpScrollableText(true);
+      // The text is in a tab that is not the active tab when the highlight changes
+      setShown(false);
       env.component.highlight(['verse_1_5']);
       tick();
-      scrollContainer.scrollTop = 0;
       // Clicking the tab takes focus from the target text, which clears the highlight before the tab is shown
       env.component.clearHighlight();
       tick();
-      expect(isSegmentInView()).toBe(false);
 
-      resizeObserver.setShown(quillElement, true);
+      setShown(true);
       expect(isSegmentInView()).toBe(true);
       TestEnvironment.waitForPresenceTimer();
     }));
 
-    it('does not scroll to a segment highlighted before the text changed', fakeAsync(() => {
-      const resizeObserver = fakeResizeObserver();
-      const { env, quillElement, scrollContainer, isSegmentInView } = setUpScrollableText(true);
-      resizeObserver.setShown(quillElement, false);
+    for (const highlightedWhile of ['shown', 'hidden']) {
+      it(`does not scroll again when shown again, after a highlight while ${highlightedWhile}`, fakeAsync(() => {
+        const { env, scrollContainer, isSegmentInView, setShown } = setUpScrollableText(true);
+        setShown(highlightedWhile === 'shown');
+        env.component.highlight(['verse_1_5']);
+        tick();
+        setShown(true);
+        expect(isSegmentInView()).toBe(true);
+
+        // The user scrolls elsewhere, then switches to another tab and back
+        scrollContainer.scrollTop = 0;
+        env.component.clearHighlight();
+        tick();
+        setShown(false);
+        setShown(true);
+        expect(isSegmentInView()).toBe(false);
+        TestEnvironment.waitForPresenceTimer();
+      }));
+    }
+
+    it('does not scroll when shown if there is nothing to highlight any more', fakeAsync(() => {
+      const { env, isSegmentInView, setShown } = setUpScrollableText(true);
+      setShown(false);
       env.component.highlight(['verse_1_5']);
       tick();
-      scrollContainer.scrollTop = 0;
+      env.component.highlight([]);
+      tick();
+      env.component.clearHighlight();
+      tick();
+
+      setShown(true);
+      expect(isSegmentInView()).toBe(false);
+      TestEnvironment.waitForPresenceTimer();
+    }));
+
+    it('does not scroll to a segment highlighted before the text changed', fakeAsync(() => {
+      const { env, isSegmentInView, setShown } = setUpScrollableText(true);
+      setShown(false);
+      env.component.highlight(['verse_1_5']);
+      tick();
 
       // The new contents also have a verse_1_5 segment, but it was not highlighted
       env.component.setContents(env.component.editor!.getContents(), 'api');
-      resizeObserver.setShown(quillElement, true);
+      setShown(true);
       expect(isSegmentInView()).toBe(false);
       TestEnvironment.waitForPresenceTimer();
     }));

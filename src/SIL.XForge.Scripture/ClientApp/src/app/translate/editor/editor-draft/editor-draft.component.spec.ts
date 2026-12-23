@@ -35,6 +35,7 @@ import { SFProjectService } from '../../../core/sf-project.service';
 import { TextDocService } from '../../../core/text-doc.service';
 import { BuildDto, ServalBuildDiagnostic, ServalDiagnosticCode } from '../../../machine-api/build-dto';
 import { BuildStates } from '../../../machine-api/build-states';
+import { fakeResizeObserver } from '../../../shared/test-utils';
 import { provideQuillRegistrations } from '../../../shared/text/quill-editor-registration/quill-providers';
 import { EDITOR_READY_TIMEOUT } from '../../../shared/text/text.component';
 import { DraftGenerationService } from '../../draft-generation/draft-generation.service';
@@ -365,6 +366,36 @@ describe('EditorDraftComponent', () => {
       expect(highlightedSegments()).toEqual(['verse_1_1']);
       flush();
     }));
+
+    for (const { change, targetState, isScrolled } of [
+      { change: 'loses focus', targetState: { segmentRef: 'verse_1_3', focused: false }, isScrolled: true },
+      { change: 'moves to a heading', targetState: { segmentRef: 's_1', focused: true }, isScrolled: false }
+    ]) {
+      it(`should ${isScrolled ? '' : 'not '}scroll to the verse when shown, if the target then ${change}`, fakeAsync(() => {
+        const resizeObserver = fakeResizeObserver();
+        fixture.detectChanges();
+        tick(EDITOR_READY_TIMEOUT);
+        const quillElement: HTMLElement = fixture.nativeElement.querySelector('quill-editor');
+        const scrollContainer: HTMLElement = component.draftText.editor!.root;
+        // The text wraps onto more lines than fit, so verse 3 is out of view
+        quillElement.style.width = '80px';
+        scrollContainer.style.height = '30px';
+        scrollContainer.style.overflowY = 'auto';
+        quillElement.style.display = 'none';
+        resizeObserver.setShown(quillElement, false);
+
+        selectTargetSegment('verse_1_3', true);
+        selectTargetSegment(targetState.segmentRef, targetState.focused);
+        // Clicking the draft's tab takes focus from the target
+        selectTargetSegment(targetState.segmentRef, false);
+
+        // SUT
+        quillElement.style.display = '';
+        resizeObserver.setShown(quillElement, true);
+        expect(scrollContainer.scrollTop > 0).toBe(isScrolled);
+        flush();
+      }));
+    }
 
     it('should tell the text the height of the toolbar that covers it', fakeAsync(() => {
       fixture.detectChanges();
