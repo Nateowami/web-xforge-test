@@ -9,7 +9,7 @@ import {
   ParagraphBreakFormat,
   QuoteFormat
 } from 'realtime-server/lib/esm/scriptureforge/models/translate-config';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { anything, mock, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { FeatureFlagService } from 'xforge-common/feature-flags/feature-flag.service';
@@ -273,6 +273,45 @@ describe('DraftHistoryEntryComponent', () => {
 
       expect(fixture.nativeElement.querySelector('.training-files')).not.toBeNull();
       expect(fixture.nativeElement.querySelector('.no-training-configuration')).toBeNull();
+    }));
+
+    it('should not state that there was no training data when the training data files cannot be found', fakeAsync(() => {
+      const trainingData$ = new Subject<TrainingData[]>();
+      when(mockedTrainingDataService.getTrainingData(anything(), anything(), anything())).thenReturn(trainingData$);
+      const entry = getStandardBuildDto({ trainingBooks: [], trainingDataFiles: ['file01'] });
+      entry.additionalInfo!.translationEngineType = DraftingEngine.Echo;
+      component.draftIsAvailable = false;
+
+      // SUT 1: the training data files are still loading
+      component.entry = entry;
+      tick();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.drafting-engine')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('.no-training-configuration')).toBeNull();
+
+      // SUT 2: the training data file used by the build no longer exists
+      trainingData$.next([]);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.training-files')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.no-training-configuration')).toBeNull();
+    }));
+
+    it('should not keep the training data files of the previous build when the build changes', fakeAsync(() => {
+      component.draftIsAvailable = false;
+      component.entry = getStandardBuildDto({ trainingBooks: [], trainingDataFiles: ['file01'] });
+      tick();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.training-files')).not.toBeNull();
+
+      // SUT
+      component.entry = getStandardBuildDto({ trainingBooks: [], trainingDataFiles: [] });
+      tick();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.training-files')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.no-training-configuration')).not.toBeNull();
     }));
 
     it('should not treat an empty target project training entry as training configuration', fakeAsync(() => {
