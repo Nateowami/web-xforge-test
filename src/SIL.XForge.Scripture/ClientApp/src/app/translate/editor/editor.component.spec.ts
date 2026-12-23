@@ -1449,6 +1449,38 @@ describe('EditorComponent', () => {
       env.dispose();
     }));
 
+    it('does not change the anchor of a note on a verse that has been combined with another verse', fakeAsync(() => {
+      const env = new TestEnvironment();
+      env.setProjectUserConfig();
+      env.routeWithParams({ projectId: 'project01', bookId: 'LUK' });
+      const verse3Anchor: TextAnchor = { start: 10, length: 5 };
+      const combinedVerseAnchor: TextAnchor = { start: 8, length: 7 };
+      env.addParatextNoteThread(6, 'LUK 1:3', 'verse', verse3Anchor, ['user01']);
+      env.addParatextNoteThread(7, 'LUK 1:2-3', 'chapter', combinedVerseAnchor, ['user01']);
+      env.wait();
+      const verse3Thread: NoteThreadDoc = env.getNoteThreadDoc('project01', 'dataid06');
+      const combinedVerseThread: NoteThreadDoc = env.getNoteThreadDoc('project01', 'dataid07');
+      const iconPosition: number = env.getNoteThreadEditorPosition('dataid06');
+      expect(iconPosition).toEqual(env.component.target!.getSegmentRange('verse_1_2-3')!.index);
+
+      // Type and then delete just after the icon, where the edit would be inside the anchor if the anchor applied here
+      env.targetEditor.setSelection(iconPosition + 2, 0, 'user');
+      env.wait();
+      // SUT 1
+      env.typeCharacters('abc');
+      env.wait();
+      expect(verse3Thread.data!.position).toEqual(verse3Anchor);
+      expect(combinedVerseThread.data!.position).toEqual({ start: 11, length: 7 });
+
+      env.targetEditor.setSelection(iconPosition + 2, 3, 'user');
+      // SUT 2
+      env.deleteCharacters();
+      env.wait();
+      expect(verse3Thread.data!.position).toEqual(verse3Anchor);
+      expect(combinedVerseThread.data!.position).toEqual(combinedVerseAnchor);
+      env.dispose();
+    }));
+
     it('highlights note icons when new content is unread', fakeAsync(() => {
       const env = new TestEnvironment();
       env.setCurrentUser('user02');
@@ -3028,6 +3060,38 @@ describe('EditorComponent', () => {
       const verse3Elem: HTMLElement = env.getSegmentElement(segmentRef3)!;
       expect(verse3Elem.classList).toContain('commenter-selection');
       expect(verse1Elem.classList).not.toContain('commenter-selection');
+      env.dispose();
+    }));
+
+    it('keeps the add comment button when the selected verse is combined with another verse', fakeAsync(() => {
+      const env = new TestEnvironment();
+      env.setProjectUserConfig();
+      env.wait();
+      env.clickSegmentRef('verse_1_3');
+      env.wait();
+      expect(env.getSegmentElement('verse_1_3')!.classList).toContain('commenter-selection');
+
+      // Combine verses 3 and 4 the way a sync does, which keeps the text and its formatting in the editor
+      const textDoc: TextDoc = env.getTextDoc(new TextDocId('project01', 40, 1));
+      const ops: DeltaOperation[] = textDoc.data!.ops!;
+      const verse3Index: number = ops.findIndex(op => (op.insert as any).verse?.number === '3');
+      const [verse3Length, verse4Length] = ['verse_1_3', 'verse_1_4'].map(s => textDoc.getSegmentText(s).length);
+      const combineVersesDelta: Delta = new Delta()
+        .retain(new Delta(ops.slice(0, verse3Index)).length())
+        .insert({ verse: { number: '3-4', style: 'v' } })
+        .delete(1)
+        .retain(verse3Length, { segment: 'verse_1_3-4' })
+        .delete(1)
+        .retain(verse4Length, { segment: 'verse_1_3-4' })
+        .retain(1)
+        .retain(1, { segment: 'verse_1_3-4/p_1' });
+      // SUT
+      textDoc.submit(combineVersesDelta);
+      env.wait();
+      env.clickSegmentRef('verse_1_3-4');
+      env.wait();
+      expect(env.getSegmentElement('verse_1_3-4')!.classList).toContain('commenter-selection');
+      expect(window.getComputedStyle(env.insertNoteFab.nativeElement)['visibility']).toBe('visible');
       env.dispose();
     }));
 
