@@ -3420,7 +3420,7 @@ public partial class MachineApiService(
                 cancellationToken: cancellationToken
             ) ?? throw new BuildAlreadyRunningException("A draft build is already queued for this project.");
         string buildJobId;
-        bool ownsDraftInProgress = false;
+        bool wasDraftInProgress = projectDoc.Data.TranslateConfig.DraftConfig.DraftInProgress == true;
         try
         {
             if (abandonedJobId is not null)
@@ -3431,44 +3431,17 @@ public partial class MachineApiService(
             // A build past the queued phase is tracked by Serval rather than the project secret, so also check
             // Serval while holding the claim. The queued fields are only cleared after Serval knows about a
             // build, so no build can be invisible to both checks.
-            string? translationEngineId = projectSecret.ServalData?.PreTranslationEngineId;
-            bool noBuildOnServal = string.IsNullOrWhiteSpace(translationEngineId);
-            if (!string.IsNullOrWhiteSpace(translationEngineId))
+            bool confirmedNoBuild = await EnsureNoBuildOnServalAsync(
+                projectSecret.ServalData?.PreTranslationEngineId,
+                cancellationToken
+            );
+            if (confirmedNoBuild)
             {
-                TranslationBuild? activeBuild = null;
-                try
-                {
-                    activeBuild = await translationEnginesClient.GetCurrentBuildAsync(
-                        translationEngineId,
-                        minRevision: null,
-                        cancellationToken
-                    );
-                }
-                catch (ServalApiException e)
-                {
-                    // A 204 means no build is running. Any other Serval error is not this request's concern;
-                    // the background job has its own handling for Serval failures.
-                    noBuildOnServal = e.StatusCode == StatusCodes.Status204NoContent;
-                }
-
-                if (activeBuild is not null)
-                {
-                    throw new BuildAlreadyRunningException("A draft build is already running for this project.");
-                }
-            }
-
-            // If the draft in progress flag is already on, it is either left over from a build that never reported back
-            // (e.g. its sync job failed), or it belongs to a build that is still running. Only change it if Serval
-            // confirmed that no build is running.
-            bool isDraftInProgress = projectDoc.Data.TranslateConfig.DraftConfig.DraftInProgress == true;
-            ownsDraftInProgress = noBuildOnServal || !isDraftInProgress;
-            if (noBuildOnServal && isDraftInProgress)
-            {
-                // Clear the leftover flag first, so this build start still changes the flag from false to true, which
-                // is how clients (e.g. other users' draft wizards) see that a draft started
-                await projectDoc.SubmitJson0OpAsync(op =>
-                    op.Set(pd => pd.TranslateConfig.DraftConfig.DraftInProgress, false)
-                );
+                // A flag that is on now was left over from a build that never reported back (e.g. its sync job failed).
+                // Clear it, so this build start still changes the flag from false to true, which is how clients (e.g.
+                // other users' draft wizards) see that a draft started.
+                await ClearDraftInProgressAsync(projectDoc);
+                wasDraftInProgress = false;
             }
 
             buildJobId = await StartClaimedPreTranslationBuildAsync(
@@ -3480,26 +3453,12 @@ public partial class MachineApiService(
         }
         catch
         {
-            // The build was not queued, so do not leave the draft marked as in progress, unless the flag may belong to a
-            // build that is running on Serval. Do this before releasing the claim, as the next request to take the claim
-            // may set the flag. A failure to clear the flag is only logged, so that the claim is still released and the
-            // caller gets the original exception.
-            if (ownsDraftInProgress && projectDoc.Data.TranslateConfig.DraftConfig.DraftInProgress == true)
+            // The build was not queued, so undo marking the draft as in progress, unless it was already marked, as then
+            // the mark may belong to a build that is running on Serval. Do this before releasing the claim, as the next
+            // request to take the claim may set the flag.
+            if (!wasDraftInProgress)
             {
-                try
-                {
-                    await projectDoc.SubmitJson0OpAsync(op =>
-                        op.Set(pd => pd.TranslateConfig.DraftConfig.DraftInProgress, false)
-                    );
-                }
-                catch (Exception clearException)
-                {
-                    logger.LogError(
-                        clearException,
-                        "Failed to clear the draft in progress flag for project {ProjectId}",
-                        buildConfig.ProjectId
-                    );
-                }
+                await TryClearDraftInProgressAsync(projectDoc);
             }
 
             // Release the claim so the failed request does not block subsequent build requests
@@ -3523,6 +3482,76 @@ public partial class MachineApiService(
             },
             cancellationToken: CancellationToken.None
         );
+    }
+
+    /// <summary>
+    /// Throws if Serval reports that a build is running on the translation engine.
+    /// </summary>
+    /// <returns>
+    /// <c>true</c> if it is certain that no build is running; <c>false</c> if Serval could not tell.
+    /// </returns>
+    /// <exception cref="BuildAlreadyRunningException">A build is running on Serval.</exception>
+    private async Task<bool> EnsureNoBuildOnServalAsync(
+        string? translationEngineId,
+        CancellationToken cancellationToken
+    )
+    {
+        if (string.IsNullOrWhiteSpace(translationEngineId))
+        {
+            return true;
+        }
+
+        TranslationBuild? activeBuild;
+        try
+        {
+            activeBuild = await translationEnginesClient.GetCurrentBuildAsync(
+                translationEngineId,
+                minRevision: null,
+                cancellationToken
+            );
+        }
+        catch (ServalApiException e)
+        {
+            // A 204 means no build is running. Any other Serval error is not this request's concern;
+            // the background job has its own handling for Serval failures.
+            return e.StatusCode == StatusCodes.Status204NoContent;
+        }
+
+        if (activeBuild is not null)
+        {
+            throw new BuildAlreadyRunningException("A draft build is already running for this project.");
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Marks the project as having no draft in progress. Does nothing if this copy of the project is not marked.
+    /// </summary>
+    private static async Task ClearDraftInProgressAsync(IDocument<SFProject> projectDoc)
+    {
+        if (projectDoc.Data?.TranslateConfig.DraftConfig.DraftInProgress != true)
+        {
+            return;
+        }
+
+        await projectDoc.SubmitJson0OpAsync(op => op.Set(pd => pd.TranslateConfig.DraftConfig.DraftInProgress, false));
+    }
+
+    /// <summary>
+    /// Clears the draft in progress flag while handling another exception: a failure is only logged, so that it does
+    /// not replace that exception or stop the rest of its handling.
+    /// </summary>
+    private async Task TryClearDraftInProgressAsync(IDocument<SFProject> projectDoc)
+    {
+        try
+        {
+            await ClearDraftInProgressAsync(projectDoc);
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "Failed to clear the draft in progress flag for project {ProjectId}", projectDoc.Id);
+        }
     }
 
     /// <summary>
