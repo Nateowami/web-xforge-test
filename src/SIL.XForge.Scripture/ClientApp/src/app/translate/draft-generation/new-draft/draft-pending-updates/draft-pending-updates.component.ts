@@ -173,12 +173,15 @@ export class DraftPendingUpdatesComponent implements OnInit {
     row.syncState = 'syncing';
     try {
       // Load the project or resource, creating it if it is not present
-      const projectId: string | undefined = await this.projectService.onlineCreateResourceProject(row.paratextId);
-      row.projectDoc = projectId != null ? await this.projectService.get(projectId) : undefined;
+      const projectId: string = await this.projectService.onlineCreateResourceProject(row.paratextId);
+      row.projectDoc = await this.projectService.get(projectId);
+      // From here on the row is like any other, so a retry only needs to sync it.
+      row.projectId = projectId;
+      row.connected = true;
       this.monitorSync(row);
-      this.projectService.onlineSync(projectId).catch(() => this.handleSyncRequestFailure(row));
-    } catch {
-      await this.handleSyncRequestFailure(row);
+      this.projectService.onlineSync(projectId).catch(error => this.handleSyncRequestFailure(row, error));
+    } catch (error) {
+      await this.handleSyncRequestFailure(row, error);
     }
   }
 
@@ -186,7 +189,7 @@ export class DraftPendingUpdatesComponent implements OnInit {
     if (!row.canSync || row.syncState === 'syncing' || row.projectId == null || !row.connected) return;
     row.userInitiated = true;
     row.syncState = 'syncing';
-    this.projectService.onlineSync(row.projectId).catch(() => this.handleSyncRequestFailure(row));
+    this.projectService.onlineSync(row.projectId).catch(error => this.handleSyncRequestFailure(row, error));
   }
 
   retrySyncProject(row: PendingProjectRow): void {
@@ -219,11 +222,21 @@ export class DraftPendingUpdatesComponent implements OnInit {
     return row.syncState === 'pending' || row.syncState === 'unreachable';
   }
 
-  /** Handles a failure to even enqueue a sync, distinguishing a lost connection from an error on the server. */
-  private async handleSyncRequestFailure(row: PendingProjectRow): Promise<void> {
+  /**
+   * Handles a failure to connect a project or to even enqueue its sync, distinguishing a lost connection from a real
+   * error, which is reported.
+   */
+  private async handleSyncRequestFailure(row: PendingProjectRow, error: unknown): Promise<void> {
     // isOnline can still be true for a while after the connection drops, so also ping the server.
     const reachable: boolean =
       this.isOnline && (await this.onlineStatusService.checkOnline(USER_FACING_PING_TIMEOUT_MS));
+    if (reachable) {
+      this.errorReportingService.silentError('Failed to connect or sync a project for the pending-updates pre-step', {
+        ...ErrorReportingService.normalizeError(error),
+        // An Error's message is not enumerable, so it would otherwise be missing from the report.
+        message: String(error)
+      });
+    }
     // A sync someone else started may have taken over the row while the ping was in flight.
     if (row.syncState !== 'syncing' || row.wasSyncing) return;
     row.syncState = reachable ? 'failed' : 'unreachable';
