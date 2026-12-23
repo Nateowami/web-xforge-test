@@ -1,6 +1,6 @@
 import { Component, DestroyRef, NgZone, OnDestroy } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { BehaviorSubject, from, Observable } from 'rxjs';
+import { BehaviorSubject, from, Observable, Subscription } from 'rxjs';
 import { filterNullish, fromElementResize, quietTakeUntilDestroyed } from './rxjs-util';
 
 describe('filterNullUndefined', () => {
@@ -66,66 +66,52 @@ describe('quietTakeUntilDestroyed', () => {
 });
 
 describe('fromElementResize', () => {
-  let element: HTMLElement;
-
-  beforeEach(() => {
-    element = document.createElement('div');
-    element.style.width = '100px';
-    element.style.height = '50px';
-    document.body.appendChild(element);
-  });
+  const debounceMs = 50;
+  let env: FromElementResizeTestEnvironment;
 
   afterEach(() => {
-    element.remove();
+    env.subscription.unsubscribe();
+    env.element.remove();
   });
-
-  /** ResizeObserver notifications are delivered after layout, so wait until a frame has been rendered. */
-  function nextFrames(): Promise<void> {
-    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-  }
 
   it('should emit when the element is resized without the window being resized', async () => {
-    const emissions: ResizeObserverEntry[][] = [];
-    const subscription = fromElementResize(element, TestBed.inject(NgZone)).subscribe(entries =>
-      emissions.push(entries)
-    );
-    await nextFrames();
-    const emissionCountBeforeResize = emissions.length;
+    env = new FromElementResizeTestEnvironment(debounceMs);
+    await env.settle();
+    expect(env.emittedWidths).toEqual([100]);
 
-    element.style.width = '300px';
-    await nextFrames();
+    env.element.style.width = '300px';
+    await env.settle();
 
-    expect(emissions.length).toBe(emissionCountBeforeResize + 1);
-    expect(emissions[emissions.length - 1][0].contentRect.width).toBe(300);
-    subscription.unsubscribe();
+    expect(env.emittedWidths).toEqual([100, 300]);
   });
 
-  it('should stop observing when unsubscribed', async () => {
-    const emissions: ResizeObserverEntry[][] = [];
-    const subscription = fromElementResize(element, TestBed.inject(NgZone)).subscribe(entries =>
-      emissions.push(entries)
-    );
-    await nextFrames();
-    const emissionCountBeforeUnsubscribe = emissions.length;
-    subscription.unsubscribe();
+  it('should stop emitting when unsubscribed', async () => {
+    env = new FromElementResizeTestEnvironment(debounceMs);
+    await env.settle();
 
-    element.style.width = '300px';
-    await nextFrames();
+    env.element.style.width = '300px';
+    // Wait until the resize has been reported, so that the debounce is pending
+    await env.nextFrames();
+    env.subscription.unsubscribe();
+    await env.settle();
 
-    expect(emissions.length).toBe(emissionCountBeforeUnsubscribe);
+    expect(env.emittedWidths).toEqual([100]);
   });
 
-  it('should emit inside the Angular zone so that change detection runs', async () => {
-    const insideAngularZone: boolean[] = [];
-    const subscription = fromElementResize(element, TestBed.inject(NgZone)).subscribe(() =>
-      insideAngularZone.push(NgZone.isInAngularZone())
-    );
-    element.style.width = '300px';
-    await nextFrames();
+  it('should enter the Angular zone once for a series of resizes', async () => {
+    env = new FromElementResizeTestEnvironment(debounceMs);
+    await env.settle();
+    env.zoneEntryCount = 0;
+    env.emittedInZone = [];
 
-    expect(insideAngularZone.length).toBeGreaterThan(0);
-    expect(insideAngularZone.every(inZone => inZone)).toBeTrue();
-    subscription.unsubscribe();
+    for (const width of [150, 200, 250, 300]) {
+      env.element.style.width = `${width}px`;
+      await env.nextFrames();
+    }
+    await env.settle();
+
+    expect(env.emittedInZone).toEqual([true]);
+    expect(env.zoneEntryCount).toBe(1);
   });
 });
 
@@ -148,5 +134,41 @@ class QuietTakeUntilDestroyedTestComponent implements OnDestroy {
         this.subjectCreatedAfterDestroyCompleted = true;
       }
     });
+  }
+}
+
+class FromElementResizeTestEnvironment {
+  readonly element: HTMLElement = document.createElement('div');
+  readonly subscription: Subscription;
+  readonly emittedWidths: number[] = [];
+  emittedInZone: boolean[] = [];
+  /** How many times the Angular zone has been entered, each of which triggers change detection in the app. */
+  zoneEntryCount = 0;
+
+  constructor(private readonly debounceMs: number) {
+    this.element.style.width = '100px';
+    this.element.style.height = '50px';
+    document.body.appendChild(this.element);
+
+    const ngZone: NgZone = TestBed.inject(NgZone);
+    this.subscription = fromElementResize(this.element, ngZone, debounceMs).subscribe(entries => {
+      this.emittedWidths.push(entries[0].contentRect.width);
+      this.emittedInZone.push(NgZone.isInAngularZone());
+    });
+    this.subscription.add(ngZone.onUnstable.subscribe(() => this.zoneEntryCount++));
+  }
+
+  /** ResizeObserver notifications are delivered after layout, so wait until a frame has been rendered. */
+  nextFrames(): Promise<void> {
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  }
+
+  /**
+   * Waits for the ResizeObserver to report and for the debounce to pass. ResizeObserver runs on real frames, which
+   * fakeAsync cannot advance, so this waits in real time.
+   */
+  async settle(): Promise<void> {
+    await this.nextFrames();
+    await new Promise(resolve => setTimeout(resolve, this.debounceMs + 50));
   }
 }

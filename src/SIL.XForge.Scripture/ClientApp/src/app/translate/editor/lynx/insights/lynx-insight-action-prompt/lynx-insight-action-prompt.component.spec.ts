@@ -51,11 +51,27 @@ describe('LynxInsightActionPromptComponent', () => {
 
     expect(env.promptStyle.left).toBe('591px');
   });
+
+  it('keeps the prompt position while the editor is hidden', async () => {
+    env = new TestEnvironment();
+    await env.settle();
+    expect(env.promptStyle.left).toBe('391px');
+
+    // Like switching to another tab in the same tab group
+    env.editorRoot.style.display = 'none';
+    await env.settle();
+    expect(env.promptStyle.left).toBe('391px');
+
+    // Switching tabs also closes the action menu, which updates the display state
+    env.displayState$.next({ ...env.displayState$.value, actionOverlayActive: false });
+    expect(env.promptStyle.left).toBe('391px');
+  });
 });
 
 class TestEnvironment {
   readonly fixture: ComponentFixture<LynxInsightActionPromptComponent>;
   readonly editorRoot: HTMLElement = document.createElement('div');
+  readonly displayState$: BehaviorSubject<LynxInsightDisplayState>;
 
   constructor() {
     this.editorRoot.style.width = '400px';
@@ -72,8 +88,11 @@ class TestEnvironment {
       source: 'test-source',
       description: 'Test insight description'
     };
-    const displayState: LynxInsightDisplayState = { activeInsightIds: [insight.id], cursorActiveInsightIds: [] };
-    when(mockInsightStateService.displayState$).thenReturn(new BehaviorSubject(displayState));
+    this.displayState$ = new BehaviorSubject<LynxInsightDisplayState>({
+      activeInsightIds: [insight.id],
+      cursorActiveInsightIds: []
+    });
+    when(mockInsightStateService.displayState$).thenReturn(this.displayState$);
     when(mockInsightStateService.getInsight(insight.id)).thenReturn(insight);
     when(mockEditorReadyService.listenEditorReadyState(anything())).thenReturn(new BehaviorSubject(true));
 
