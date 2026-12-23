@@ -36,11 +36,7 @@ import { TranslocoModule, TranslocoService } from '@ngneat/transloco';
 import { Canon, VerseRef } from '@sillsdev/scripture';
 import { ngfModule } from 'angular-file';
 import { Question } from 'realtime-server/lib/esm/scriptureforge/models/question';
-import {
-  fromVerseRef,
-  toStartAndEndVerseRefs,
-  toVerseRef
-} from 'realtime-server/lib/esm/scriptureforge/models/verse-ref-data';
+import { fromVerseRef, toVerseRef } from 'realtime-server/lib/esm/scriptureforge/models/verse-ref-data';
 import { Subject } from 'rxjs';
 import { CsvService } from 'xforge-common/csv-service.service';
 import { DialogService } from 'xforge-common/dialog.service';
@@ -62,7 +58,7 @@ import {
   ScriptureChooserDialogComponent,
   ScriptureChooserDialogData
 } from '../../scripture-chooser-dialog/scripture-chooser-dialog.component';
-import { isVerseInTexts, SFValidators, verseRangeError } from '../../shared/sfvalidators';
+import { isVerseFormatValid, isVerseInTexts, SFValidators, verseRangeError } from '../../shared/sfvalidators';
 import { XmlUtils } from '../../shared/utils';
 import { CheckingQuestionsService } from '../checking/checking-questions.service';
 import {
@@ -94,6 +90,7 @@ interface DialogListItem {
 
 type QuestionSource = 'transcelerator' | 'csv_file' | 'paratext';
 
+/** A row of an imported file that will be skipped, with what the dialog shows so the user can find and correct it. */
 interface InvalidCsvRow {
   rowNumber: string;
   reference?: string;
@@ -759,7 +756,7 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
         const fullReference: string =
           refStartsWithBook || defaultBookId == null ? reference : defaultBookId + ' ' + reference;
         const verseRef: VerseRef = new VerseRef(fullReference);
-        if (!this.isRangeInOrder(verseRef)) {
+        if (!isVerseFormatValid(verseRef.verse) || !this.areVersesInOrder(verseRef)) {
           invalidRows.push({ rowNumber, reference, question: questionText });
           continue;
         }
@@ -787,23 +784,22 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
     return text != null && text.chapters.some(chapter => chapter.number === verseRef.chapterNum);
   }
 
-  /** Checks that a verse range is in one chapter and does not end before it starts, as the question dialog requires. */
-  private isRangeInOrder(verseRef: VerseRef): boolean {
-    const { startVerseRef, endVerseRef } = toStartAndEndVerseRefs(verseRef);
-    return endVerseRef == null || verseRangeError(startVerseRef, endVerseRef) == null;
+  /** Checks that no verse in a range or list comes before the one it follows. The question dialog requires this too. */
+  private areVersesInOrder(verseRef: VerseRef): boolean {
+    const verses: VerseRef[] = verseRef.allVerses(true);
+    return verses.every((verse, index) => index === 0 || verseRangeError(verses[index - 1], verse) == null);
   }
 
   /**
-   * Checks the reference against the verses in the project's text, the same way the question dialog does, so that an
-   * imported question can later be edited and saved. References to books not in the project are not checked here,
-   * since questions for those books are skipped without being reported.
+   * Checks every verse named in the reference against the project's text, so that an imported question can later be
+   * edited and saved. References to books not in the project are not checked here, since questions for those books are
+   * skipped without being reported.
    */
   private isReferenceInProjectText(verseRef: VerseRef): boolean {
     if (this.data.textsByBookId[verseRef.book] == null) {
       return true;
     }
-    const { startVerseRef, endVerseRef } = toStartAndEndVerseRefs(verseRef);
-    return [startVerseRef, endVerseRef].every(ref => ref == null || isVerseInTexts(ref, this.data.textsByBookId));
+    return verseRef.allVerses(true).every(verse => isVerseInTexts(verse, this.data.textsByBookId));
   }
 
   // TODO should consider verse ranges, rather than just starting verse
