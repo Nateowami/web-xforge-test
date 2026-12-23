@@ -136,7 +136,11 @@
                 <span class="training-files">{{ trainingFilesString(trainingDataFiles) }}</span>
               </p>
             }
-          } @else {
+          }
+          <!-- When there are no other settings to show, there is no link to open the settings, so always show this. -->
+          @if (
+            !hasTrainingConfiguration && !hasTrainingDataFiles && (trainingConfigurationOpen || engineName == null)
+          ) {
             <p class="no-training-configuration">
               {{ t("training_data_not_configured") }}
             </p>

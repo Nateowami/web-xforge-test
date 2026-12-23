@@ -163,8 +163,8 @@ export class DraftHistoryEntryComponent {
       // Set the training data for the table
       this._trainingConfiguration = trainingConfiguration;
 
-      // If we can only show training data, expand the training configuration
-      if (!this.draftIsAvailable && this.hasTrainingConfiguration) {
+      // The link that opens the draft settings is only shown when the draft is available, so otherwise open them here
+      if (!this.draftIsAvailable) {
         this.trainingConfigurationOpen = true;
       }
     });
