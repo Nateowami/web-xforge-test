@@ -137,7 +137,7 @@
               </p>
             }
           }
-          <!-- When there are no other settings to show, there is no link to open the settings, so always show this. -->
+          <!-- Without an engine name either, there is no link to open the settings, so show this even when closed. -->
           @if (!trainingDataWasConfigured && (trainingConfigurationOpen || engineName == null)) {
             <p class="no-training-configuration">
               {{ t("training_data_not_configured") }}
