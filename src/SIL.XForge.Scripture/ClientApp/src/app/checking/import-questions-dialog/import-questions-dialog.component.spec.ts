@@ -510,11 +510,12 @@ describe('ImportQuestionsDialogComponent', () => {
       ['Reference', 'Questions'],
       ['MAT 1:6=21', 'Question 1'],
       ['MAT 1:10-6', 'Question 2'],
-      ['MAT 1:17a-17b', 'Question 3']
+      ['MAT 1:3/5', 'Question 3'],
+      ['MAT 1:17a-17b', 'Question 4']
     ]);
 
     expect(env.headerText).toBe('These rows in the CSV file were invalid and will be skipped.');
-    expect(env.tableRows.map(row => env.getColumnTwoText(row))).toEqual(['MAT 1:6=21', 'MAT 1:10-6']);
+    expect(env.tableRows.map(row => env.getColumnTwoText(row))).toEqual(['MAT 1:6=21', 'MAT 1:10-6', 'MAT 1:3/5']);
 
     env.click(env.continueImportButton);
 

@@ -748,7 +748,8 @@ export class ImportQuestionsDialogComponent implements OnDestroy {
         const fullReference: string =
           refStartsWithBook || defaultBookId == null ? reference : defaultBookId + ' ' + reference;
         const verseRef = new VerseRef(fullReference);
-        if (!isWellFormedVerseStr(verseRef.verse)) {
+        // VerseRef reads "/" as the start of a versification code and drops it, so "MAT 1:3/5" would become verse 3
+        if (fullReference.includes('/') || !isWellFormedVerseStr(verseRef.verse)) {
           invalidRows.push([rowNumber, reference, questionText]);
           continue;
         }
