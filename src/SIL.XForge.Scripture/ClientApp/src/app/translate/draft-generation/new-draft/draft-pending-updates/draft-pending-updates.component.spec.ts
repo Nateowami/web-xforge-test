@@ -3,7 +3,7 @@ import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testin
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { Subject } from 'rxjs';
-import { anything, instance, mock, verify, when } from 'ts-mockito';
+import { anything, capture, instance, mock, verify, when } from 'ts-mockito';
 import { AuthService } from 'xforge-common/auth.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { OnlineStatusService, USER_FACING_PING_TIMEOUT_MS } from 'xforge-common/online-status.service';
@@ -266,6 +266,7 @@ describe('DraftPendingUpdatesComponent', () => {
 
       expect(env.component.rows[0].syncState).toBe('unreachable');
       expect(env.component.userSyncInProgress).toBeFalse();
+      verify(env.mockedErrorReportingService.silentError(anything(), anything())).never();
 
       when(env.mockedProjectService.onlineCreateResourceProject('pt1')).thenResolve('proj1');
       when(env.mockedProjectService.onlineSync('proj1')).thenResolve();
@@ -276,7 +277,7 @@ describe('DraftPendingUpdatesComponent', () => {
       verify(env.mockedProjectService.onlineSync('proj1')).once();
     }));
 
-    it('sets syncState to failed when connecting fails while the server is reachable', fakeAsync(async () => {
+    it('reports the error and marks the row failed when connecting fails with the server reachable', fakeAsync(async () => {
       const env = new TestEnvironment([]);
       env.component.missingParentProjects = [{ name: 'P1', paratextId: 'pt1' }];
       await env.component.ngOnInit();
@@ -286,6 +287,59 @@ describe('DraftPendingUpdatesComponent', () => {
       tick();
 
       expect(env.component.rows[0].syncState).toBe('failed');
+      verify(env.mockedErrorReportingService.silentError(anything(), anything())).once();
+      const [, metadata] = capture(env.mockedErrorReportingService.silentError).last();
+      expect(metadata).toEqual(jasmine.objectContaining({ message: 'Error: server error' }));
+    }));
+
+    it('connects again on Retry when the created project could not be loaded', fakeAsync(async () => {
+      const env = new TestEnvironment([]);
+      env.component.missingParentProjects = [{ name: 'P1', paratextId: 'pt1' }];
+      await env.component.ngOnInit();
+      when(env.mockedProjectService.onlineCreateResourceProject('pt1')).thenResolve('proj1');
+      when(env.mockedProjectService.get('proj1')).thenReject(new Error('subscribe failed'));
+
+      void env.component.connectProjectAsync(env.component.rows[0]);
+      tick();
+
+      expect(env.component.rows[0].syncState).toBe('failed');
+      expect(env.component.rows[0].connected).toBeFalse();
+
+      env.component.retrySyncProject(env.component.rows[0]);
+      tick();
+
+      verify(env.mockedProjectService.onlineCreateResourceProject('pt1')).twice();
+      verify(env.mockedProjectService.onlineSync(anything())).never();
+    }));
+
+    it('only syncs on Retry once the project is connected, and reports its ID as synced', fakeAsync(async () => {
+      const env = new TestEnvironment([makeProject('proj1', 'P1', SFProjectRole.ParatextAdministrator)]);
+      env.component.pendingProjects = [];
+      env.component.missingParentProjects = [{ name: 'P1', paratextId: 'pt1' }];
+      await env.component.ngOnInit();
+      when(env.mockedProjectService.onlineCreateResourceProject('pt1')).thenResolve('proj1');
+      when(env.mockedProjectService.onlineSync('proj1')).thenReject(new Error('server error'));
+      void env.component.connectProjectAsync(env.component.rows[0]);
+      tick();
+      expect(env.component.rows[0].syncState).toBe('failed');
+      when(env.mockedProjectService.onlineSync('proj1')).thenResolve();
+
+      // SUT
+      env.component.retrySyncProject(env.component.rows[0]);
+      tick();
+
+      expect(env.component.rows[0].syncState).toBe('syncing');
+      verify(env.mockedProjectService.onlineCreateResourceProject('pt1')).once();
+      verify(env.mockedProjectService.onlineSync('proj1')).twice();
+      // Loading the doc is what precedes watching it, so a second load would mean a second subscription.
+      verify(env.mockedProjectService.get('proj1')).once();
+
+      let emitted: string[] | undefined;
+      env.component.continue.subscribe(ids => (emitted = ids));
+      env.startSync('proj1');
+      env.completeSync('proj1', true);
+      tick(1500);
+      expect(emitted).toEqual(['proj1']);
     }));
 
     it('marks the row unreachable when the sync after connecting cannot reach the server', fakeAsync(async () => {
@@ -348,6 +402,7 @@ describe('DraftPendingUpdatesComponent', () => {
 
       expect(env.component.rows[0].syncState).toBe('failed');
       verify(env.mockedOnlineStatusService.checkOnline(USER_FACING_PING_TIMEOUT_MS)).once();
+      verify(env.mockedErrorReportingService.silentError(anything(), anything())).once();
     }));
 
     it('marks the row unreachable when the server cannot be reached, until the next attempt', fakeAsync(async () => {
