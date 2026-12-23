@@ -62,7 +62,7 @@ describe('scroll-into-view', () => {
   });
 });
 
-/** A 100px high scrolling element with twenty 20px high rows, inside an element that does not scroll. */
+/** A 100px high scrolling element. Its twenty 20px high rows are in a wrapper element that does not scroll. */
 class TestEnvironment {
   readonly scrollElement: HTMLElement = document.createElement('div');
   readonly rows: HTMLElement[] = [];
