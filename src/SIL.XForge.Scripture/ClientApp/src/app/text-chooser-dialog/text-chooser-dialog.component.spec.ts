@@ -317,10 +317,48 @@ describe('TextChooserDialogComponent', () => {
     env.closeDialog();
   }));
 
-  it('keeps the verse string when the selection spans paragraphs of one combined verse', fakeAsync(() => {
+  it('keeps the verse string when the selection spans paragraphs of one combined verse', fakeAsync(async () => {
     const env = new TestEnvironment({ start: 0, end: 4 }, 'verse_1_24b-25', 'verse_1_24b-25/p_1');
     env.fireSelectionChange();
-    expect(env.selectedText).toContain('(Matthew 1:24b-25)');
+    // No ellipsis at the start, because verse 24a is not part of the verse that the reference names
+    expect(env.selectedText).toEqual('rest of the verses more… (Matthew 1:24b-25)');
+    env.click(env.saveButton);
+    expect(await env.resultPromise).toEqual({
+      verses: { bookNum: 40, chapterNum: 1, verseNum: 24, verse: '24b-25' },
+      text: 'rest of the verses more',
+      startClipped: false,
+      endClipped: true
+    });
+    flush();
+  }));
+
+  it('indicates when the first paragraph of a combined verse was not selected', fakeAsync(() => {
+    const env = new TestEnvironment(
+      { start: 0, end: TestEnvironment.segmentLen('24b-25/p_1') },
+      'verse_1_24b-25/p_1',
+      'verse_1_24b-25/p_1'
+    );
+    env.fireSelectionChange();
+    expect(env.selectedText).toEqual('…more of the verses (Matthew 1:24b-25)');
+    env.closeDialog();
+  }));
+
+  it('does not show a starting ellipsis when only the end of the previous verse part was selected', fakeAsync(() => {
+    const env = new TestEnvironment(
+      { start: TestEnvironment.segmentLen('24a'), end: TestEnvironment.segmentLen('24b-25') },
+      'verse_1_24a',
+      'verse_1_24b-25'
+    );
+    env.fireSelectionChange();
+    expect(env.selectedText).toEqual('rest of the verses… (Matthew 1:24b-25)');
+    env.closeDialog();
+  }));
+
+  it('indicates when the other part of a verse was not selected', fakeAsync(() => {
+    const env = new TestEnvironment({ start: 0, end: TestEnvironment.segmentLen('24a') }, 'verse_1_24a', 'verse_1_24a');
+    env.fireSelectionChange();
+    // The reference is to all of verse 24, so leaving out 24b counts as clipping
+    expect(env.selectedText).toEqual('first part… (Matthew 1:24)');
     env.closeDialog();
   }));
 
