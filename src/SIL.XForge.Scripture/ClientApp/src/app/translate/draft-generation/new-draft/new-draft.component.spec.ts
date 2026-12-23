@@ -22,6 +22,8 @@ import { SFProjectProfileDoc } from '../../../core/models/sf-project-profile-doc
 import { ParatextService } from '../../../core/paratext.service';
 import { PermissionsService } from '../../../core/permissions.service';
 import { SFProjectService } from '../../../core/sf-project.service';
+import { BuildDto } from '../../../machine-api/build-dto';
+import { BuildStates } from '../../../machine-api/build-states';
 import { VerboseScriptureRange } from '../../../shared/scripture-range';
 import { NllbLanguageService } from '../../nllb-language.service';
 import { DraftGenerationService } from '../draft-generation.service';
@@ -1303,11 +1305,52 @@ describe('NewDraftComponent', () => {
       expect().nothing();
     }));
 
-    it('does not react to changes while a draft was already in progress on entry', fakeAsync(() => {
-      const env = new TestEnvironment(testState, { targetDraftInProgress: true });
+    it('leaves when a build is already active on entry', fakeAsync(() => {
+      const env = new TestEnvironment(testState, {
+        targetDraftInProgress: true,
+        latestBuildState: BuildStates.Active
+      });
       tick();
 
+      verify(mockedDialogService.message('draft_generation.draft_already_running')).once();
+      verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
+      expect(env.component.abortMode).toBeNull();
+    }));
+
+    it('leaves when another user starts a draft while the wizard is loading', fakeAsync(() => {
+      const targetProgress$ = new Subject<VerboseScriptureRange>();
+      const env = new TestEnvironment(testState, { targetProgress$, latestBuildState: BuildStates.Queued });
+      tick();
+      expect(env.component.page).toEqual('loading');
+
       env.startDraftForTarget();
+      env.startSyncFor('testProjectId');
+      targetProgress$.next(new VerboseScriptureRange(testState.targetProjectBooksChapters));
+      targetProgress$.complete();
+      tick();
+
+      verify(mockedDialogService.message('draft_generation.draft_already_running')).once();
+      verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
+      expect(env.component.abortMode).toBeNull();
+    }));
+
+    it('stays on the loading page until the server says whether a build is active', fakeAsync(() => {
+      const latestBuild$ = new Subject<BuildDto | undefined>();
+      const env = new TestEnvironment(testState, { targetDraftInProgress: true, latestBuild$ });
+      tick();
+      expect(env.component.page).toEqual('loading');
+
+      latestBuild$.next(undefined);
+      tick();
+      expect(env.component.page).toEqual('preface');
+      verify(mockedRouter.navigate(anything())).never();
+    }));
+
+    it('stays in the wizard when the in progress flag is left over from an ended build', fakeAsync(() => {
+      const env = new TestEnvironment(testState, {
+        targetDraftInProgress: true,
+        latestBuildState: BuildStates.Faulted
+      });
       tick();
 
       verify(mockedDialogService.message(anything())).never();
@@ -1486,7 +1529,7 @@ class TestEnvironment {
   private makeSyncDoc(projectId: string, data: { sync: { queuedCount: number } }): SFProjectProfileDoc {
     const changes$ = new Subject<void>();
     this.syncDocs.set(projectId, { data, changes$ });
-    return { data, remoteChanges$: changes$ } as unknown as SFProjectProfileDoc;
+    return { id: projectId, data, remoteChanges$: changes$ } as unknown as SFProjectProfileDoc;
   }
 
   /** Simulates a project starting to sync (queuedCount 0 → 1) and notifying watchers. */
@@ -1528,8 +1571,14 @@ class TestEnvironment {
       draftingEngine?: DraftingEngine;
       /** The engines a Serval admin made available to the project. Defaults to NMT and the selected engine. */
       availableDraftingEngines?: DraftingEngine[];
-      /** When true, a draft is already in progress for the target project on entry. */
+      /** When true, the target project is marked as having a draft in progress on entry. */
       targetDraftInProgress?: boolean;
+      /** The state of the target project's latest build, as reported by the server. Defaults to there being no build. */
+      latestBuildState?: BuildStates;
+      /** Overrides the server's reply about the target project's latest build so a test can delay it. */
+      latestBuild$?: Observable<BuildDto | undefined>;
+      /** Overrides the target project's progress so a test can delay loading. */
+      targetProgress$?: Observable<VerboseScriptureRange>;
     } = {}
   ) {
     const project = createTestProjectProfile({
@@ -1624,6 +1673,8 @@ class TestEnvironment {
 
     if (options.progressError) {
       when(mockedProgressService.getChaptersWithContent(projectId)).thenReject(new Error('progress failed'));
+    } else if (options.targetProgress$ != null) {
+      when(mockedProgressService.getChaptersWithContent(projectId)).thenReturn(firstValueFrom(options.targetProgress$));
     } else {
       when(mockedProgressService.getChaptersWithContent(projectId)).thenResolve(
         new VerboseScriptureRange(state.targetProjectBooksChapters)
@@ -1644,6 +1695,10 @@ class TestEnvironment {
       );
     }
     when(mockedProgressService.getCompleteBookIds(projectId)).thenResolve(new Set(state.completeTargetBooks ?? []));
+
+    const latestBuild =
+      options.latestBuildState == null ? undefined : ({ state: options.latestBuildState } as BuildDto);
+    when(mockedDraftGenerationService.getBuildProgress(projectId)).thenReturn(options.latestBuild$ ?? of(latestBuild));
 
     when(mockedTrainingDataService.getTrainingData(anything(), anything())).thenReturn(
       options.trainingData$ ?? of(state.trainingDataFiles ?? [])
