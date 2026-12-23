@@ -5602,6 +5602,85 @@ public class MachineApiServiceTests
     }
 
     [Test]
+    public async Task StartPreTranslationBuildAsync_KeepsDraftInProgressWhenServalCheckIsInconclusive()
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        await env.Projects.UpdateAsync(Project01, u => u.Set(p => p.TranslateConfig.DraftConfig.DraftInProgress, true));
+        env.TranslationEnginesClient.GetCurrentBuildAsync(TranslationEngine01, null, CancellationToken.None)
+            .Throws(ServalApiExceptions.InternalServerError);
+        env.ProjectService.SyncAsync(User01, Project01).Throws(new UnauthorizedAccessException());
+        List<bool> draftInProgressStates = [];
+        env.Projects.EntityChanged = p =>
+            draftInProgressStates.Add(p.TranslateConfig.DraftConfig.DraftInProgress == true);
+
+        // SUT
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            env.Service.StartPreTranslationBuildAsync(
+                User01,
+                new BuildConfig { ProjectId = Project01 },
+                CancellationToken.None
+            )
+        );
+
+        // Serval did not say that no build is running, so the flag may belong to a running build
+        Assert.That(draftInProgressStates, Is.Not.Empty.And.All.True);
+        Assert.IsTrue(env.Projects.Get(Project01).TranslateConfig.DraftConfig.DraftInProgress);
+        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
+    }
+
+    [Test]
+    public async Task StartPreTranslationBuildAsync_ClearsOwnDraftInProgressWhenServalCheckIsInconclusive()
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        env.TranslationEnginesClient.GetCurrentBuildAsync(TranslationEngine01, null, CancellationToken.None)
+            .Throws(ServalApiExceptions.InternalServerError);
+        env.ProjectService.SyncAsync(User01, Project01).Throws(new UnauthorizedAccessException());
+
+        // SUT
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            env.Service.StartPreTranslationBuildAsync(
+                User01,
+                new BuildConfig { ProjectId = Project01 },
+                CancellationToken.None
+            )
+        );
+
+        // The flag was off before this request, so it was this request that turned it on
+        Assert.IsFalse(env.Projects.Get(Project01).TranslateConfig.DraftConfig.DraftInProgress);
+    }
+
+    [Test]
+    public async Task StartPreTranslationBuildAsync_ClearsDraftInProgressBeforeReleasingClaim()
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        env.ProjectService.SyncAsync(User01, Project01).Throws(new UnauthorizedAccessException());
+        List<(bool DraftInProgress, bool Claimed)> states = [];
+        env.Projects.EntityChanged = p =>
+            states.Add(
+                (
+                    p.TranslateConfig.DraftConfig.DraftInProgress == true,
+                    env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt is not null
+                )
+            );
+
+        // SUT
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            env.Service.StartPreTranslationBuildAsync(
+                User01,
+                new BuildConfig { ProjectId = Project01 },
+                CancellationToken.None
+            )
+        );
+
+        // Without the claim, clearing the flag could undo another request's draft start
+        Assert.That(states, Is.EqualTo([(true, true), (false, true)]));
+        Assert.IsNull(env.ProjectSecrets.Get(Project01).ServalData!.PreTranslationQueuedAt);
+    }
+
+    [Test]
     public async Task StartPreTranslationBuildAsync_SuccessNoTrainingOrTranslationScriptureRanges()
     {
         // Set up test environment
