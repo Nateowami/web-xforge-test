@@ -408,7 +408,10 @@
       @if (stepError) {
         <p class="step-error">{{ t(stepError) }}</p>
       }
-      <div class="step-buttons">
+      <!-- Leaving a chapter input can add or remove error lines above these buttons, moving them. If that happened on
+        mousedown, the mouse would be released off the button and there would be no click. So keep the focus where it is,
+        and let step() end the editing once the click has arrived. -->
+      <div class="step-buttons" (mousedown)="$event.preventDefault()">
         <button mat-stroked-button (click)="back()">
           <mat-icon>chevron_{{ i18n.backwardDirectionWord }}</mat-icon> {{ t("navigation.back") }}
         </button>
