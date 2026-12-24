@@ -491,6 +491,7 @@ export class NewDraftComponent {
   }
 
   private step(count: 1 | -1): void {
+    this.commitFocusedInput();
     if (count === 1 && (this.isBlockedByEngine || this.getForwardError() != null)) {
       this.showStepError = true;
       return;
@@ -508,6 +509,14 @@ export class NewDraftComponent {
         this.logicHandler.setInputMode(newPage.inputState as 'draft_books' | 'training_books');
       }
     } else throw new Error(`Cannot navigate from page ${this.page} to index ${newIndex}`);
+  }
+
+  /**
+   * Applies what the user typed in a chapter input that still has the focus. Chapter inputs are read when they lose the
+   * focus, which pressing a step button does not cause (see the mousedown handler in the template).
+   */
+  private commitFocusedInput(): void {
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
   }
 
   submitting = false;
