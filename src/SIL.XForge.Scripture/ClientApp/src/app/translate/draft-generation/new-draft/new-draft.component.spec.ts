@@ -1,5 +1,5 @@
-import { DestroyRef, ErrorHandler } from '@angular/core';
-import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { CUSTOM_ELEMENTS_SCHEMA, DestroyRef, ErrorHandler } from '@angular/core';
+import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Canon } from '@sillsdev/scripture';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
@@ -15,14 +15,17 @@ import { createTestFeatureFlag, FeatureFlagService } from 'xforge-common/feature
 import { I18nService } from 'xforge-common/i18n.service';
 import { provideTestOnlineStatus } from 'xforge-common/test-online-status-providers';
 import { TestOnlineStatusService } from 'xforge-common/test-online-status.service';
+import { getTestTranslocoModule } from 'xforge-common/test-utils';
 import { UserService } from 'xforge-common/user.service';
 import { ParatextProject } from '../../../core/models/paratext-project';
 import { SFProjectProfileDoc } from '../../../core/models/sf-project-profile-doc';
 import { ParatextService } from '../../../core/paratext.service';
 import { PermissionsService } from '../../../core/permissions.service';
 import { SFProjectService } from '../../../core/sf-project.service';
+import { BookMultiSelectComponent } from '../../../shared/book-multi-select/book-multi-select.component';
 import { VerboseScriptureRange } from '../../../shared/scripture-range';
 import { NllbLanguageService } from '../../nllb-language.service';
+import { ConfirmSourcesComponent } from '../confirm-sources/confirm-sources.component';
 import { DraftGenerationService } from '../draft-generation.service';
 import { DraftSource } from '../draft-source';
 import { DraftSourcesService } from '../draft-sources.service';
@@ -466,6 +469,57 @@ describe('NewDraftComponent', () => {
       env.component.onDraftingChaptersBlurred('GEN', '1-5');
 
       expect(env.component.stepError).toBeNull();
+    });
+  });
+
+  describe('step buttons while a chapter input has the focus', () => {
+    beforeEach(() => TestEnvironment.configureRendering());
+
+    // The browser only sends a click if the button is still under the mouse when it is released, so nothing may
+    // change the layout on mousedown.
+    it('keeps the errors, and so the layout, until the click, then advances with the corrected chapters', async () => {
+      const env = new TestEnvironment(testState);
+      const fixture: ComponentFixture<NewDraftComponent> = await env.renderDraftBooksPage(['GEN']);
+      env.typeInChapterInput(fixture, '6,51');
+      env.stepButton(fixture, 'next').click();
+      fixture.detectChanges();
+      expect(env.errorTexts(fixture).length).toBe(2);
+      expect(env.component.page).toBe('draft_books');
+
+      env.typeInChapterInput(fixture, '6,50');
+      const focusMoved: boolean = env.pressMouseOn(env.stepButton(fixture, 'next'));
+      fixture.detectChanges();
+      expect(focusMoved).toBeFalse();
+      expect(env.errorTexts(fixture).length).toBe(2);
+
+      // SUT
+      env.stepButton(fixture, 'next').click();
+      fixture.detectChanges();
+
+      expect(env.component.page).toBe('training_books');
+      expect(env.selectedDraftingScriptureRange).toBe('GEN6,50');
+    });
+
+    it('validates the chapters before advancing', async () => {
+      const env = new TestEnvironment(testState);
+      const fixture: ComponentFixture<NewDraftComponent> = await env.renderDraftBooksPage(['GEN']);
+      env.typeInChapterInput(fixture, '6,51');
+
+      env.stepButton(fixture, 'next').click();
+
+      expect(env.component.page).toBe('draft_books');
+      expect(env.component.stepError).toBe('fix_chapter_errors');
+    });
+
+    it('does not move the focus when pressing the back button', async () => {
+      const env = new TestEnvironment(testState);
+      const fixture: ComponentFixture<NewDraftComponent> = await env.renderDraftBooksPage(['GEN']);
+      env.typeInChapterInput(fixture, '6,50');
+
+      expect(env.pressMouseOn(env.stepButton(fixture, 'back'))).toBeFalse();
+      env.stepButton(fixture, 'back').click();
+
+      expect(env.component.page).toBe('preface');
     });
   });
 
@@ -1544,6 +1598,72 @@ class TestEnvironment {
       new DraftingEngineService(instance(mockedActivatedProjectService), instance(mockedI18nService)),
       { onDestroy: () => () => {} } as unknown as DestroyRef
     );
+  }
+
+  /**
+   * Makes it possible to render the component, with its child components left as inert elements. Has to be called before
+   * creating the TestEnvironment, which otherwise constructs the component without a template.
+   */
+  static configureRendering(): void {
+    TestBed.configureTestingModule({
+      imports: [NewDraftComponent, getTestTranslocoModule()],
+      providers: [
+        { provide: ActivatedProjectService, useFactory: () => instance(mockedActivatedProjectService) },
+        { provide: DraftSourcesService, useFactory: () => instance(mockedDraftSourcesService) },
+        { provide: DraftGenerationService, useFactory: () => instance(mockedDraftGenerationService) },
+        { provide: DraftProgressService, useFactory: () => instance(mockedProgressService) },
+        { provide: I18nService, useFactory: () => instance(mockedI18nService) },
+        { provide: FeatureFlagService, useFactory: () => instance(mockedFeatureFlagService) },
+        { provide: UserService, useFactory: () => instance(mockedUserService) },
+        { provide: DialogService, useFactory: () => instance(mockedDialogService) },
+        { provide: Router, useFactory: () => instance(mockedRouter) },
+        { provide: NllbLanguageService, useFactory: () => instance(mockedNllbLanguageService) },
+        { provide: ParatextService, useFactory: () => instance(mockedParatextService) },
+        { provide: ErrorReportingService, useFactory: () => instance(mockedErrorReportingService) },
+        { provide: ErrorHandler, useFactory: () => instance(mockedErrorHandler) },
+        { provide: TrainingDataService, useFactory: () => instance(mockedTrainingDataService) },
+        { provide: SFProjectService, useFactory: () => instance(mockedSFProjectService) },
+        { provide: PermissionsService, useFactory: () => instance(mockedPermissionsService) }
+      ]
+    });
+    TestBed.overrideComponent(NewDraftComponent, {
+      remove: { imports: [BookMultiSelectComponent, ConfirmSourcesComponent] },
+      add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] }
+    });
+  }
+
+  /** Replaces the component with a rendered one, on the books step with the given books selected. */
+  async renderDraftBooksPage(bookIds: string[]): Promise<ComponentFixture<NewDraftComponent>> {
+    const fixture: ComponentFixture<NewDraftComponent> = TestBed.createComponent(NewDraftComponent);
+    this.component = fixture.componentInstance;
+    await this.waitForInit();
+    await fixture.whenStable();
+    this.component.goToPage('draft_books');
+    this.component.logicHandler.selectDraftingBooks(bookIds);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  /** Types in the first chapter input, leaving the focus in it. */
+  typeInChapterInput(fixture: ComponentFixture<NewDraftComponent>, value: string): void {
+    const input: HTMLInputElement = fixture.nativeElement.querySelector('.chapter-input input');
+    input.focus();
+    input.value = value;
+  }
+
+  stepButton(fixture: ComponentFixture<NewDraftComponent>, direction: 'back' | 'next'): HTMLButtonElement {
+    const buttons: NodeListOf<HTMLButtonElement> = fixture.nativeElement.querySelectorAll('.step-buttons button');
+    return buttons[direction === 'back' ? 0 : 1];
+  }
+
+  /** Dispatches a mousedown, and returns whether a browser would go on to move the focus because of it. */
+  pressMouseOn(element: HTMLElement): boolean {
+    return element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  }
+
+  errorTexts(fixture: ComponentFixture<NewDraftComponent>): string[] {
+    const errors: NodeListOf<HTMLElement> = fixture.nativeElement.querySelectorAll('.chapter-error, .step-error');
+    return Array.from(errors).map(error => error.innerText);
   }
 
   async waitForInit(): Promise<void> {
