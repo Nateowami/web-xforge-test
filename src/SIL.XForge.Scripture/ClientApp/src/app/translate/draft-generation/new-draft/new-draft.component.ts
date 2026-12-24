@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, DestroyRef, ErrorHandler } from '@angular/core';
+import { Component, DestroyRef, ErrorHandler, HostListener } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -107,6 +107,8 @@ export class NewDraftComponent {
   // has several problems doesn't have to discover them one blur at a time.
   draftingChapterErrors = new Map<string, ChapterInputError[]>();
   targetTrainingChapterErrors = new Map<string, ChapterInputError[]>();
+  private isMousePressed = false;
+  private validationAwaitingMouseRelease: (() => void) | undefined;
   // Whether a failed attempt to advance should surface the current forward error (see the stepError getter).
   private showStepError = false;
 
@@ -491,7 +493,6 @@ export class NewDraftComponent {
   }
 
   private step(count: 1 | -1): void {
-    this.commitFocusedInput();
     if (count === 1 && (this.isBlockedByEngine || this.getForwardError() != null)) {
       this.showStepError = true;
       return;
@@ -509,14 +510,6 @@ export class NewDraftComponent {
         this.logicHandler.setInputMode(newPage.inputState as 'draft_books' | 'training_books');
       }
     } else throw new Error(`Cannot navigate from page ${this.page} to index ${newIndex}`);
-  }
-
-  /**
-   * Applies what the user typed in a chapter input that still has the focus. Chapter inputs are read when they lose the
-   * focus, which pressing a step button does not cause (see the mousedown handler in the template).
-   */
-  private commitFocusedInput(): void {
-    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
   }
 
   submitting = false;
@@ -702,7 +695,38 @@ export class NewDraftComponent {
     return parsed;
   }
 
+  @HostListener('mousedown')
+  onMousePressed(): void {
+    this.isMousePressed = true;
+  }
+
+  // A drag or a context menu can take over a mouse press, in which case there may be no mouseup.
+  @HostListener('document:mouseup')
+  @HostListener('document:dragend')
+  @HostListener('document:contextmenu')
+  onMouseReleased(): void {
+    this.isMousePressed = false;
+    const validate: (() => void) | undefined = this.validationAwaitingMouseRelease;
+    this.validationAwaitingMouseRelease = undefined;
+    validate?.();
+  }
+
+  /**
+   * Runs the validation of a chapter input that lost the focus, but if a mouse press took the focus, not until the mouse
+   * is released. Validating can add or remove error lines, which moves everything below them. If that happened during the
+   * press, the control being pressed could move out from under the mouse, and the browser would not send it a click. The
+   * mouseup event comes before the click event, so click handlers still see the validated chapters.
+   */
+  private validateOnceMouseReleased(validate: () => void): void {
+    if (this.isMousePressed) this.validationAwaitingMouseRelease = validate;
+    else validate();
+  }
+
   onDraftingChaptersBlurred(bookId: string, value: string): void {
+    this.validateOnceMouseReleased(() => this.validateDraftingChapters(bookId, value));
+  }
+
+  private validateDraftingChapters(bookId: string, value: string): void {
     const parsed = this.parseChapterInput(bookId, value, this.draftingChapterErrors, 'chapter_input.empty_draft');
     if (parsed == null) return;
 
@@ -806,6 +830,10 @@ export class NewDraftComponent {
   }
 
   onTargetTrainingChaptersBlurred(bookId: string, value: string): void {
+    this.validateOnceMouseReleased(() => this.validateTargetTrainingChapters(bookId, value));
+  }
+
+  private validateTargetTrainingChapters(bookId: string, value: string): void {
     const parsed = this.parseChapterInput(
       bookId,
       value,
