@@ -28,6 +28,7 @@ import { ProjectSelectComponent } from '../../../project-select/project-select.c
 import { BookMultiSelectComponent } from '../../../shared/book-multi-select/book-multi-select.component';
 import { DevOnlyComponent } from '../../../shared/dev-only/dev-only.component';
 import { JsonViewerComponent } from '../../../shared/json-viewer/json-viewer.component';
+import { NoticeComponent } from '../../../shared/notice/notice.component';
 import { compareProjectsForSorting, projectLabel } from '../../../shared/utils';
 import {
   OnboardingRequestFormData,
@@ -80,7 +81,8 @@ type OnboardingFormUiState = 'editing' | 'submitting' | 'submitted';
     MatProgressSpinnerModule,
     MatSelectModule,
     MatButtonModule,
-    DevOnlyComponent
+    DevOnlyComponent,
+    NoticeComponent
   ]
 })
 export class DraftOnboardingFormComponent extends DataLoadingComponent implements OnInit {
@@ -158,7 +160,10 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
     void this.onlineStatus.online.then(() => {
       // The user may have left the form while offline
       if (this.destroyRef.destroyed) return;
-      void this.checkAndWarnIfAlreadySubmitted();
+      // A failure here does not need to be shown to the user, because onSubmit() repeats the check
+      this.checkAndWarnIfAlreadySubmitted().catch(err =>
+        console.error('Error checking for an open onboarding request:', err)
+      );
       void this.loadProjectsAndResources();
     });
 
@@ -227,7 +232,13 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
     const projectId = this.activatedProject.projectId;
     if (projectId == null || this.uiState === 'submitting' || !this.isOnline) return;
 
-    if (await this.checkAndWarnIfAlreadySubmitted()) return;
+    try {
+      if (await this.checkAndWarnIfAlreadySubmitted()) return;
+    } catch (error) {
+      console.error('Error checking for an open onboarding request:', error);
+      this.showSubmitFailure();
+      return;
+    }
 
     // Handle race condition when submit is double clicked and the second click happens before the form state is updated
     // to 'submitting'. The type of this.uiState has to be widened after TS narrowed it to `"editing" | "submitted"`
@@ -251,7 +262,7 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
         this.cd.detectChanges();
       } catch (error) {
         console.error('Error submitting onboarding request:', error);
-        this.noticeService.showError(this.i18n.translateStatic('draft_signup.submit_failure_notice'));
+        this.showSubmitFailure();
         this.uiState = 'editing';
       } finally {
         this.cd.markForCheck();
@@ -362,6 +373,10 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
       this.cancel();
       return true;
     }
+  }
+
+  private showSubmitFailure(): void {
+    this.noticeService.showError(this.i18n.translateStatic('draft_signup.submit_failure_notice'));
   }
 
   private async loadProjectsAndResources(): Promise<void> {
