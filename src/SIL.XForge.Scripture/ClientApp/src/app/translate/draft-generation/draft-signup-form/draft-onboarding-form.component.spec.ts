@@ -63,6 +63,43 @@ describe('DraftOnboardingFormComponent', () => {
     verify(mockedNoticeService.showError(anything())).never();
   }));
 
+  it('shows the offline message and disables submitting when the connection drops while filling in the form', fakeAsync(() => {
+    const env = new TestEnvironment({ online: true });
+    expect(env.offlineMessage).toBeNull();
+    expect(env.submitButton.nativeElement.disabled).toBe(false);
+
+    env.setOnline(false);
+
+    expect(env.offlineMessage).not.toBeNull();
+    expect(env.submitButton.nativeElement.disabled).toBe(true);
+  }));
+
+  it('shows the submit failure notice if checking for an existing request fails on submit', fakeAsync(() => {
+    const env = new TestEnvironment({ online: true });
+    // The connection can be gone before the app notices that it is offline
+    when(mockedOnboardingRequestService.getOpenOnboardingRequest('project01')).thenReject(new Error('504'));
+
+    env.component.onSubmit();
+    // An unhandled rejection would be thrown here
+    flush();
+
+    verify(mockedNoticeService.showError('draft_signup.submit_failure_notice')).once();
+    verify(mockedOnboardingRequestService.submitOnboardingRequest(anything(), anything())).never();
+    expect(env.component.isEditing).toBe(true);
+  }));
+
+  it('does not report an error if checking for an existing request fails when the form opens', fakeAsync(() => {
+    const env = new TestEnvironment({ online: false });
+    when(mockedOnboardingRequestService.getOpenOnboardingRequest('project01')).thenReject(new Error('504'));
+
+    // An unhandled rejection would be thrown here
+    env.setOnline(true);
+
+    verify(mockedOnboardingRequestService.getOpenOnboardingRequest('project01')).once();
+    verify(mockedNoticeService.showError(anything())).never();
+    expect(env.submitButton.nativeElement.disabled).toBe(false);
+  }));
+
   it('allows submitting once the app comes back online', fakeAsync(() => {
     const env = new TestEnvironment({ online: false });
     expect(env.offlineMessage).not.toBeNull();
@@ -149,6 +186,7 @@ class TestEnvironment {
     );
     when(mockedOnboardingRequestService.getOpenOnboardingRequest(anything())).thenResolve(null);
     when(mockedDialogService.message(anything(), anything(), anything())).thenResolve();
+    when(mockedI18nService.translateStatic(anything())).thenCall((key: string) => key);
     when(mockedProgressService.getProgress(anything(), anything())).thenReturn(new Promise(() => {}));
 
     this.fixture = TestBed.createComponent(DraftOnboardingFormComponent);
