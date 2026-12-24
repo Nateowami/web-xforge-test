@@ -1629,8 +1629,9 @@ class TestEnvironment {
   }
 
   /**
-   * Makes it possible to render the component, with its child components left as inert elements. Has to be called before
-   * creating the TestEnvironment, which otherwise constructs the component without a template.
+   * Configures TestBed so that renderDraftBooksPage can render the component, with BookMultiSelectComponent and
+   * ConfirmSourcesComponent left as inert elements. Must be called before creating the TestEnvironment, because TestBed
+   * can't be configured once something has been injected from it.
    */
   static configureRendering(): void {
     TestBed.configureTestingModule({
@@ -1660,7 +1661,7 @@ class TestEnvironment {
     });
   }
 
-  /** Replaces the component with a rendered one, on the books step with the given books selected. */
+  /** Replaces the component with a rendered one, on the draft books step with the given books selected. */
   async renderDraftBooksPage(bookIds: string[]): Promise<ComponentFixture<NewDraftComponent>> {
     const fixture: ComponentFixture<NewDraftComponent> = TestBed.createComponent(NewDraftComponent);
     this.component = fixture.componentInstance;
@@ -1689,7 +1690,7 @@ class TestEnvironment {
     fixture.detectChanges();
   }
 
-  /** Dispatches a mousedown, and takes the focus from the focused input, as a browser does after a mousedown. */
+  /** Dispatches a mousedown, then blurs the focused input, as a browser would. */
   pressMouseOn(fixture: ComponentFixture<NewDraftComponent>, element: HTMLElement): void {
     element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     this.leaveFocusedInput(fixture);
