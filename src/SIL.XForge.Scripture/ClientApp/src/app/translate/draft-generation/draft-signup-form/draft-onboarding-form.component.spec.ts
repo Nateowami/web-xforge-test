@@ -111,7 +111,7 @@ describe('DraftOnboardingFormComponent', () => {
     // The already-submitted check waits for the app to be online
     verify(mockedOnboardingRequestService.getOpenOnboardingRequest('project01')).once();
     verify(mockedDialogService.message(anything(), anything(), anything())).never();
-    // The options for the source project pickers also load only once the app is online
+    // Loading the options for the source project pickers also waits for the app to be online
     verify(mockedParatextService.getProjects()).once();
     verify(mockedParatextService.getResources()).once();
     expect(env.component.availableProjects.map(p => p.paratextId)).toEqual(['pt01']);
