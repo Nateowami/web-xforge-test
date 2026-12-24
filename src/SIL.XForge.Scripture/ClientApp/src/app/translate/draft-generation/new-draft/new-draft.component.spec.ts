@@ -472,55 +472,83 @@ describe('NewDraftComponent', () => {
     });
   });
 
-  describe('step buttons while a chapter input has the focus', () => {
+  describe('leaving a chapter input', () => {
     beforeEach(() => TestEnvironment.configureRendering());
 
-    // The browser only sends a click if the button is still under the mouse when it is released, so nothing may
-    // change the layout on mousedown.
-    it('keeps the errors, and so the layout, until the click, then advances with the corrected chapters', async () => {
+    // The browser only sends a click if the pressed control is still under the mouse when it is released, so nothing may
+    // change the layout before then.
+    it('keeps the errors, and so the layout, until the mouse is released, then advances on the click', async () => {
       const env = new TestEnvironment(testState);
       const fixture: ComponentFixture<NewDraftComponent> = await env.renderDraftBooksPage(['GEN']);
       env.typeInChapterInput(fixture, '6,51');
-      env.stepButton(fixture, 'next').click();
-      fixture.detectChanges();
+      env.clickWithMouse(fixture, env.stepButton(fixture, 'next'));
       expect(env.errorTexts(fixture).length).toBe(2);
       expect(env.component.page).toBe('draft_books');
 
       env.typeInChapterInput(fixture, '6,50');
-      const focusMoved: boolean = env.pressMouseOn(env.stepButton(fixture, 'next'));
-      fixture.detectChanges();
-      expect(focusMoved).toBeFalse();
+      // SUT
+      env.pressMouseOn(fixture, env.stepButton(fixture, 'next'));
       expect(env.errorTexts(fixture).length).toBe(2);
 
-      // SUT
+      env.releaseMouseOn(fixture, env.stepButton(fixture, 'next'));
+      expect(env.errorTexts(fixture).length).toBe(0);
       env.stepButton(fixture, 'next').click();
-      fixture.detectChanges();
-
       expect(env.component.page).toBe('training_books');
       expect(env.selectedDraftingScriptureRange).toBe('GEN6,50');
     });
 
-    it('validates the chapters before advancing', async () => {
+    it('validates before the click advances', async () => {
       const env = new TestEnvironment(testState);
       const fixture: ComponentFixture<NewDraftComponent> = await env.renderDraftBooksPage(['GEN']);
       env.typeInChapterInput(fixture, '6,51');
 
-      env.stepButton(fixture, 'next').click();
+      env.clickWithMouse(fixture, env.stepButton(fixture, 'next'));
 
       expect(env.component.page).toBe('draft_books');
       expect(env.component.stepError).toBe('fix_chapter_errors');
     });
 
-    it('does not move the focus when pressing the back button', async () => {
+    it('waits for the mouse release on the training step too', async () => {
       const env = new TestEnvironment(testState);
       const fixture: ComponentFixture<NewDraftComponent> = await env.renderDraftBooksPage(['GEN']);
-      env.typeInChapterInput(fixture, '6,50');
+      env.clickWithMouse(fixture, env.stepButton(fixture, 'next'));
+      env.component.logicHandler.selectTargetTrainingBooks(['GEN']);
+      fixture.detectChanges();
+      env.typeInChapterInput(fixture, '1,51');
+      const heading: HTMLElement = fixture.nativeElement.querySelector('h1');
 
-      expect(env.pressMouseOn(env.stepButton(fixture, 'back'))).toBeFalse();
-      env.stepButton(fixture, 'back').click();
-
-      expect(env.component.page).toBe('preface');
+      env.pressMouseOn(fixture, heading);
+      expect(env.errorTexts(fixture).length).toBe(0);
+      env.releaseMouseOn(fixture, heading);
+      expect(env.errorTexts(fixture).length).toBe(1);
     });
+
+    it('validates at once when the mouse is not pressed', async () => {
+      const env = new TestEnvironment(testState);
+      const fixture: ComponentFixture<NewDraftComponent> = await env.renderDraftBooksPage(['GEN']);
+      env.typeInChapterInput(fixture, '6,51');
+
+      env.leaveFocusedInput(fixture);
+
+      expect(env.errorTexts(fixture).length).toBe(1);
+    });
+
+    for (const eventType of ['dragend', 'contextmenu']) {
+      it(`stops waiting for the mouse release on ${eventType}`, async () => {
+        const env = new TestEnvironment(testState);
+        const fixture: ComponentFixture<NewDraftComponent> = await env.renderDraftBooksPage(['GEN']);
+        env.typeInChapterInput(fixture, '6,51');
+        env.pressMouseOn(fixture, env.stepButton(fixture, 'next'));
+
+        document.body.dispatchEvent(new MouseEvent(eventType, { bubbles: true }));
+        fixture.detectChanges();
+        expect(env.errorTexts(fixture).length).toBe(1);
+
+        env.typeInChapterInput(fixture, '6,50');
+        env.leaveFocusedInput(fixture);
+        expect(env.errorTexts(fixture).length).toBe(0);
+      });
+    }
   });
 
   describe('onDraftingBookSelect', () => {
@@ -1656,9 +1684,27 @@ class TestEnvironment {
     return buttons[direction === 'back' ? 0 : 1];
   }
 
-  /** Dispatches a mousedown, and returns whether a browser would go on to move the focus because of it. */
-  pressMouseOn(element: HTMLElement): boolean {
-    return element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  leaveFocusedInput(fixture: ComponentFixture<NewDraftComponent>): void {
+    (document.activeElement as HTMLElement).blur();
+    fixture.detectChanges();
+  }
+
+  /** Dispatches a mousedown, and takes the focus from the focused input, as a browser does after a mousedown. */
+  pressMouseOn(fixture: ComponentFixture<NewDraftComponent>, element: HTMLElement): void {
+    element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    this.leaveFocusedInput(fixture);
+  }
+
+  releaseMouseOn(fixture: ComponentFixture<NewDraftComponent>, element: HTMLElement): void {
+    element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    fixture.detectChanges();
+  }
+
+  clickWithMouse(fixture: ComponentFixture<NewDraftComponent>, element: HTMLElement): void {
+    this.pressMouseOn(fixture, element);
+    this.releaseMouseOn(fixture, element);
+    element.click();
+    fixture.detectChanges();
   }
 
   errorTexts(fixture: ComponentFixture<NewDraftComponent>): string[] {
