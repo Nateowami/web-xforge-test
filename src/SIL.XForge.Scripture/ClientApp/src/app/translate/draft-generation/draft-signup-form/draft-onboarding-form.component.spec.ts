@@ -99,6 +99,18 @@ describe('DraftOnboardingFormComponent', () => {
     expect(TestBed.inject(Router).url).toEqual('/projects/project01/draft-generation');
   }));
 
+  it('does nothing on reconnecting if the user left the form while offline', fakeAsync(() => {
+    const env = new TestEnvironment({ online: false });
+    when(mockedOnboardingRequestService.getOpenOnboardingRequest('project01')).thenResolve({} as any);
+
+    env.fixture.destroy();
+    env.setOnline(true);
+
+    verify(mockedOnboardingRequestService.getOpenOnboardingRequest(anything())).never();
+    verify(mockedParatextService.getProjects()).never();
+    verify(mockedDialogService.message(anything(), anything(), anything())).never();
+  }));
+
   it('hides the offline message when online', fakeAsync(() => {
     const env = new TestEnvironment({ online: true });
 

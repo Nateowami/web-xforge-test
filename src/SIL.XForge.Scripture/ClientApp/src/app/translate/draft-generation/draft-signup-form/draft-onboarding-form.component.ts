@@ -12,7 +12,6 @@ import { MatSelectModule } from '@angular/material/select';
 import { Router } from '@angular/router';
 import { TranslocoModule } from '@ngneat/transloco';
 import { Canon } from '@sillsdev/scripture';
-import { filter, take } from 'rxjs';
 import { User } from 'realtime-server/lib/esm/common/models/user';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
@@ -156,18 +155,12 @@ export class DraftOnboardingFormComponent extends DataLoadingComponent implement
   }
 
   ngOnInit(): void {
-    // Wait until the app is online, because these requests are not retried if they fail. A failed check would show an
-    // error dialog, and a failed load would leave the source project pickers empty.
-    this.onlineStatus.onlineStatus$
-      .pipe(
-        filter(isOnline => isOnline),
-        take(1),
-        quietTakeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe(() => {
-        void this.checkAndWarnIfAlreadySubmitted();
-        void this.loadProjectsAndResources();
-      });
+    void this.onlineStatus.online.then(() => {
+      // The user may have left the form while offline
+      if (this.destroyRef.destroyed) return;
+      void this.checkAndWarnIfAlreadySubmitted();
+      void this.loadProjectsAndResources();
+    });
 
     // Get the current user and pre-fill the form
     this.userService
