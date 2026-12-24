@@ -718,10 +718,10 @@ export class NewDraftComponent {
   }
 
   /**
-   * Runs the validation of a chapter input that lost the focus, but if a mouse press took the focus, not until the mouse
-   * is released. Validating can add or remove error lines, which moves everything below them. If that happened during the
-   * press, the control being pressed could move out from under the mouse, and the browser would not send it a click. The
-   * mouseup event comes before the click event, so click handlers still see the validated chapters.
+   * Validates a chapter input that lost focus: immediately, or if a mouse press took the focus, when the mouse is
+   * released. Validating can add or remove error lines, moving everything below them. During a press, that could move the
+   * pressed control out from under the mouse, and the browser would not send it a click. Since mouseup comes before
+   * click, click handlers still see the validated chapters.
    */
   private validateOnceMouseReleased(validate: () => void): void {
     if (this.isMousePressed) this.validationAwaitingMouseRelease = validate;
