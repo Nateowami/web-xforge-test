@@ -223,7 +223,10 @@ class GuardTestEnvironment {
   }
 
   setProject(data: SFProjectProfile | undefined): void {
-    when(mockedProjectService.getProfile('project01')).thenResolve({ id: 'project01', data } as SFProjectProfileDoc);
+    when(mockedProjectService.getProfile('project01')).thenResolve({
+      id: 'project01',
+      data: data
+    } as SFProjectProfileDoc);
   }
 
   canActivate(): Promise<boolean | UrlTree> {
