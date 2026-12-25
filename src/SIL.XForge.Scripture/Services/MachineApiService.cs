@@ -3526,7 +3526,6 @@ public partial class MachineApiService(
     /// </summary>
     private static HashSet<string> GetDraftSourceIdsToSync(SFProject project)
     {
-        // Use a hashset to prevent duplicates
         HashSet<string> projectIds =
         [
             .. project.TranslateConfig.DraftConfig.TrainingSources.Select(s => s.ProjectRef),
