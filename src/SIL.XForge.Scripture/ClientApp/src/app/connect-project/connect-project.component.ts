@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, ErrorHandler, OnInit, ViewChild } from '@angular/core';
+import { Component, DestroyRef, ErrorHandler, OnInit } from '@angular/core';
 import { FormControl, FormGroup, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { MatButton } from '@angular/material/button';
 import { MatCard, MatCardContent, MatCardSubtitle, MatCardTitle } from '@angular/material/card';
@@ -53,7 +53,6 @@ interface ConnectProjectFormValues {
 })
 export class ConnectProjectComponent extends DataLoadingComponent implements OnInit {
   static readonly errorAlreadyConnectedKey: string = 'error-already-connected';
-  @ViewChild(ProjectSelectComponent) sourceProjectSelect?: ProjectSelectComponent;
   readonly connectProjectForm = new FormGroup({
     settings: new FormGroup({
       sourceParatextId: new FormControl(undefined),
@@ -148,12 +147,6 @@ export class ConnectProjectComponent extends DataLoadingComponent implements OnI
 
   async submit(): Promise<void> {
     if (!this.connectProjectForm.valid || this.projectsFromParatext == null) {
-      return;
-    }
-    // ProjectSelectComponent is not a form validator, so the form is valid and has no source when the text entered does
-    // not match a project or resource. Check the select itself, so the project is not connected without the intended
-    // source. `isValid` would not work, because it is also false when the select is disabled (no projects to list).
-    if (this.sourceProjectSelect?.paratextIdControl.invalid === true) {
       return;
     }
     const values: ConnectProjectFormValues = {
