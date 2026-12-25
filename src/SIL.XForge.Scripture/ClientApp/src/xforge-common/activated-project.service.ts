@@ -117,7 +117,7 @@ export class ActivatedProjectService {
     try {
       projectDoc = await this.projectService.getProfile(projectId);
     } catch (error) {
-      // The user is not on the project in the URL, so there is no project to activate
+      // A refused read means the user is not on the project, so there is no project to activate
       if (!isReadDeniedError(error)) throw error;
     }
     // Make sure the project ID is still the same before updating the project document

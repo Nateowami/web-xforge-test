@@ -24,8 +24,9 @@ export abstract class RouterGuard {
     return this.authGuard.canActivate(next, state).pipe(
       switchMap(isLoggedIn => {
         if (!isLoggedIn) return of(false);
-        // Cancelling the navigation would leave a blank page if this is the first page being opened. ProjectComponent
-        // sends the user to a page they can access, or shows page not found.
+        // When access is denied, redirect instead of cancelling the navigation, which would leave a blank page if this
+        // is the first page being opened. ProjectComponent sends the user to a page they can access, or shows page not
+        // found.
         return this.allowTransition(projectId).pipe(
           map(isAllowed => isAllowed || this.router.createUrlTree(['/projects', projectId]))
         );
