@@ -269,6 +269,33 @@ describe('SettingsComponent', () => {
         expect(env.statusDone(env.basedOnStatus)).not.toBeNull();
       }));
 
+      it('should keep the saved source while the Based On text does not match a project or resource', fakeAsync(() => {
+        const env = new TestEnvironment();
+        env.setupProject();
+        env.wait();
+        env.wait();
+        expect(env.basedOnSelectValue).toContain('ParatextP1');
+
+        // SUT 1
+        env.typeBasedOnText('not a real project');
+        verify(mockedSFProjectService.onlineUpdateSettings(anything(), anything())).never();
+        expect(env.statusNone(env.basedOnStatus)).toBe(true);
+
+        // Saving another setting does not affect the source
+        // SUT 2
+        env.clickElement(env.inputElement(env.translatorsShareCheckbox));
+        verify(mockedSFProjectService.onlineSetRoleProjectPermissions('project01', anything(), anything())).once();
+        verify(mockedSFProjectService.onlineUpdateSettings(anything(), anything())).never();
+
+        // Clearing the box does unset the source
+        // SUT 3
+        env.typeBasedOnText('');
+        verify(
+          mockedSFProjectService.onlineUpdateSettings('project01', deepEqual({ sourceParatextId: 'unset' }))
+        ).once();
+        expect(env.statusDone(env.basedOnStatus)).not.toBeNull();
+      }));
+
       it('should display Based On project even if user is not a member', fakeAsync(() => {
         const env = new TestEnvironment();
         env.setupProject();
@@ -937,6 +964,13 @@ class TestEnvironment {
 
   statusError(element: DebugElement): HTMLElement {
     return element.nativeElement.querySelector('.error-icon') as HTMLElement;
+  }
+
+  typeBasedOnText(text: string): void {
+    const input: HTMLInputElement = this.inputElement(this.basedOnSelect);
+    input.value = text;
+    input.dispatchEvent(new Event('input'));
+    this.wait();
   }
 
   setBasedOnValue(value: string): void {

@@ -124,6 +124,34 @@ describe('ProjectSelectComponent', () => {
     expect(env.selectionInvalidMessage).toBeNull();
   }));
 
+  it('makes the parent form invalid while the text does not match a project or resource', fakeAsync(() => {
+    const env = new TestEnvironment();
+    // An empty box is valid, because the select is not required
+    expect(env.component.connectProjectForm.valid).toBe(true);
+
+    env.inputText('does not exist');
+    expect(env.component.sourceParatextId.value).toBeUndefined();
+    expect(env.component.sourceParatextId.errors).toEqual({ invalidSelection: true });
+    expect(env.component.connectProjectForm.valid).toBe(false);
+
+    env.inputText('');
+    expect(env.component.connectProjectForm.valid).toBe(true);
+
+    env.inputText('does not exist');
+    env.inputText('p');
+    env.clickInput();
+    env.clickOption(0, 0);
+    expect(env.component.sourceParatextId.value).toBe('p01');
+    expect(env.component.connectProjectForm.valid).toBe(true);
+  }));
+
+  it('does not make the parent form invalid when validators are disabled', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.component.projectSelect.validators = 'disabled';
+    env.inputText('does not exist');
+    expect(env.component.connectProjectForm.valid).toBe(true);
+  }));
+
   it('updates the filtered list when the resources update', fakeAsync(() => {
     const initialProjects = [
       { name: 'Project 1', paratextId: 'p01', shortName: 'P1' },
