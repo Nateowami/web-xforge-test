@@ -342,6 +342,11 @@ export class SettingsComponent extends DataLoadingComponent implements OnInit {
     if (this.projectDoc == null || this.projectDoc.data == null) {
       return;
     }
+    // Text that does not match a project or resource has no value, just like an empty box. Keep the saved source until
+    // the user selects another one or clears the box, rather than unsetting it as soon as they start typing.
+    if (this.sourceParatextId.invalid) {
+      newValue = { ...newValue, sourceParatextId: this.previousFormValues.sourceParatextId };
+    }
     // Set status and include values for changed form items
     // Sometimes sourceParatextId is null | undefined for both new and previous values. A diff check needs to be made
     // but they also both need to be null when no value is set
@@ -430,7 +435,7 @@ export class SettingsComponent extends DataLoadingComponent implements OnInit {
         setting,
         this.projectService.onlineSetRoleProjectPermissions(this.projectDoc!.id, role, Array.from(permissions))
       );
-      this.previousFormValues = this.form.value;
+      this.previousFormValues = newValue;
     }
   }
 

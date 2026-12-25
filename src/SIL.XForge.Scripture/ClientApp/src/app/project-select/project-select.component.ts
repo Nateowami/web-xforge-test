@@ -5,9 +5,11 @@ import {
   ControlValueAccessor,
   FormControl,
   FormsModule,
+  NG_VALIDATORS,
   NG_VALUE_ACCESSOR,
   ReactiveFormsModule,
   ValidationErrors,
+  Validator,
   ValidatorFn
 } from '@angular/forms';
 import { MatAutocomplete, MatAutocompleteTrigger, MatOptgroup, MatOption } from '@angular/material/autocomplete';
@@ -28,12 +30,20 @@ const PROJECT_SELECT_VALUE_ACCESSOR: any = {
   multi: true
 };
 
+// The parent form gets no value both when the box is empty and when its text matches no project. Registering as a
+// validator lets the form tell these apart, so that it is invalid when the text matches no project.
+const PROJECT_SELECT_VALIDATOR: any = {
+  provide: NG_VALIDATORS,
+  useExisting: forwardRef(() => ProjectSelectComponent),
+  multi: true
+};
+
 /** This component can be used within a form to list projects and resources from which a user can make a selection. */
 @Component({
   selector: 'app-project-select',
   templateUrl: 'project-select.component.html',
   styleUrls: ['project-select.component.scss'],
-  providers: [PROJECT_SELECT_VALUE_ACCESSOR],
+  providers: [PROJECT_SELECT_VALUE_ACCESSOR, PROJECT_SELECT_VALIDATOR],
   imports: [
     TranslocoModule,
     MatFormField,
@@ -48,7 +58,7 @@ const PROJECT_SELECT_VALUE_ACCESSOR: any = {
     AsyncPipe
   ]
 })
-export class ProjectSelectComponent implements ControlValueAccessor, OnDestroy {
+export class ProjectSelectComponent implements ControlValueAccessor, Validator, OnDestroy {
   // Firefox will not in a timely way emit this asynchronously, so we must emit the valueChange event synchronously
   @Output() valueChange: EventEmitter<string | undefined> = new EventEmitter<string | undefined>();
   @Output() projectSelect = new EventEmitter<SelectableProject>();
@@ -227,6 +237,13 @@ export class ProjectSelectComponent implements ControlValueAccessor, OnDestroy {
     if (!this.destroyed) {
       this.onTouched = fn;
     }
+  }
+
+  /** Reports the errors of the internal control to the parent form control. */
+  validate(): ValidationErrors | null {
+    // Run the validator rather than reading `paratextIdControl.errors`, which is not yet up to date when the parent form
+    // control is first set up, because that happens before this component's template is rendered.
+    return this.paratextIdControl.validator?.(this.paratextIdControl) ?? null;
   }
 
   autocompleteOpened(): void {

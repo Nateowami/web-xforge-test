@@ -203,8 +203,7 @@ describe('ConnectProjectComponent', () => {
     expect(env.component.state).toEqual('input');
 
     env.typeSourceProjectText('not a real project');
-    // The text does not reach the form as a value, so the form alone would let the project connect without a source
-    expect(env.component.connectProjectForm.valid).toBe(true);
+    expect(env.component.connectProjectForm.valid).toBe(false);
     expect(env.component.connectProjectForm.value.settings?.sourceParatextId).toBeUndefined();
 
     env.clickElement(env.submitButton);
@@ -234,9 +233,7 @@ describe('ConnectProjectComponent', () => {
     env.setupProjectsResources([], []);
     env.waitForProjectsResponse();
     expect(env.component.state).toEqual('input');
-    // The source project select is disabled, which Angular treats as neither valid nor invalid
-    expect(env.component.sourceProjectSelect?.isDisabled).toBe(true);
-    expect(env.component.sourceProjectSelect?.isValid).toBe(false);
+    expect(env.sourceProjectSelectComponent.isDisabled).toBe(true);
 
     env.clickElement(env.submitButton);
     expect(env.component.state).toEqual('connecting');
