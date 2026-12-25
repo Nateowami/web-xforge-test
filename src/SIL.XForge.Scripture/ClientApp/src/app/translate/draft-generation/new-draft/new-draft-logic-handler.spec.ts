@@ -86,6 +86,19 @@ describe('NewDraftLogicHandler', () => {
       expect(env.logicHandler.abortMode).toBe('config_changed');
     });
 
+    it('keeps the first abort mode when something else would abort later', async () => {
+      const env = new TestEnvironment(teamStartingToTranslateGenesis);
+      await env.waitForInit();
+      const statuses: string[] = [];
+      env.logicHandler.status$.subscribe(status => statuses.push(status));
+
+      env.logicHandler.abort('draft_started');
+      env.logicHandler.abort('project_syncing');
+
+      expect(env.logicHandler.abortMode).toBe('draft_started');
+      expect(statuses).toEqual(['input', 'abort']);
+    });
+
     it('does not abort when sources re-emit without changing', async () => {
       const initialSources: DraftSourcesAsArrays = {
         trainingSources: [],

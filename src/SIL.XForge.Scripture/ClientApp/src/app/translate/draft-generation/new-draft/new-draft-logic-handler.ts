@@ -31,7 +31,8 @@ export interface ExcludedDraftingBook {
   reason: DraftingBookExclusionReason;
 }
 
-export type NewDraftAbortMode = 'config_changed' | 'project_syncing' | 'no_access' | 'init_failure' | null;
+export type NewDraftAbortMode =
+  'config_changed' | 'project_syncing' | 'draft_started' | 'no_access' | 'init_failure' | null;
 
 /**
  * Returns the book IDs in a ScriptureRange, dropping the chapter-level detail. Useful when only the set of books
@@ -537,7 +538,9 @@ export class NewDraftLogicHandler {
     return JSON.stringify([...new Set(refs)].sort());
   }
 
+  /** Ends the wizard. Only the first call counts, as a later one can be a consequence of what ended the wizard. */
   abort(mode: NewDraftAbortMode): void {
+    if (this.status$.getValue() === 'abort') return;
     this.abortMode = mode;
     this.status$.next('abort');
   }
