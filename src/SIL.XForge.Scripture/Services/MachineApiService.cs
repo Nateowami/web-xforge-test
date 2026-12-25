@@ -3385,9 +3385,10 @@ public partial class MachineApiService(
             }
         }
 
-        // The build starts with a sync, so check that the user can sync before changing anything. Marking the draft as in
+        // The build starts with syncs, so check that they can be queued before changing anything. Marking the draft as in
         // progress makes other users leave their draft wizards, so that must not happen for a build that cannot start.
         await projectService.EnsureCanSyncAsync(curUserId, buildConfig.ProjectId);
+        await EnsureDraftSourcesCanSyncAsync(conn, projectDoc.Data);
 
         // Atomically claim the queued-build slot for this project. Exactly one of any set of concurrent
         // requests will match the filter; the others must not proceed, or they would clobber the winner's
@@ -3495,6 +3496,49 @@ public partial class MachineApiService(
             u => u.Set(p => p.ServalData!.PreTranslationJobId, buildJobId),
             cancellationToken: CancellationToken.None
         );
+    }
+
+    /// <summary>
+    /// Ensures that sync is possible for the draft sources that are synced separately before a build.
+    /// </summary>
+    /// <exception cref="DataNotFoundException">A source project does not exist.</exception>
+    /// <exception cref="ForbiddenException">Sync is disabled for a source project.</exception>
+    private static async Task EnsureDraftSourcesCanSyncAsync(IConnection conn, SFProject project)
+    {
+        foreach (string sourceProjectId in GetDraftSourceIdsToSync(project))
+        {
+            IDocument<SFProject> sourceProjectDoc = await conn.FetchAsync<SFProject>(sourceProjectId);
+            if (!sourceProjectDoc.IsLoaded)
+            {
+                throw new DataNotFoundException("A draft source project does not exist.");
+            }
+
+            if (sourceProjectDoc.Data.SyncDisabled)
+            {
+                throw new ForbiddenException();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the ids of the training and drafting sources that must be synced separately before a build. This leaves out
+    /// the project's translation source, as syncing the project also syncs that (unless its sync is disabled).
+    /// </summary>
+    private static HashSet<string> GetDraftSourceIdsToSync(SFProject project)
+    {
+        // Use a hashset to prevent duplicates
+        HashSet<string> projectIds =
+        [
+            .. project.TranslateConfig.DraftConfig.TrainingSources.Select(s => s.ProjectRef),
+            .. project.TranslateConfig.DraftConfig.DraftingSources.Select(s => s.ProjectRef),
+        ];
+        string? translationSourceId = project.TranslateConfig.Source?.ProjectRef;
+        if (translationSourceId is not null)
+        {
+            projectIds.Remove(translationSourceId);
+        }
+
+        return projectIds;
     }
 
     /// <summary>
@@ -3632,22 +3676,8 @@ public partial class MachineApiService(
             new SyncConfig { ProjectId = buildConfig.ProjectId, UserId = curUserId }
         );
 
-        // Store the project ids to sync in a hashset to prevent duplicates
-        HashSet<string> syncProjectIds =
-        [
-            .. projectDoc.Data!.TranslateConfig.DraftConfig.TrainingSources.Select(s => s.ProjectRef),
-            .. projectDoc.Data!.TranslateConfig.DraftConfig.DraftingSources.Select(s => s.ProjectRef),
-        ];
-
-        // Remove the source project, as it was synced when the target was synced
-        string? sourceProjectId = projectDoc.Data.TranslateConfig.Source?.ProjectRef;
-        if (sourceProjectId is not null && syncProjectIds.Contains(sourceProjectId))
-        {
-            syncProjectIds.Remove(sourceProjectId);
-        }
-
         // Sync the projects
-        foreach (string syncProjectId in syncProjectIds)
+        foreach (string syncProjectId in GetDraftSourceIdsToSync(projectDoc.Data!))
         {
             jobId = await syncService.SyncAsync(
                 new SyncConfig
