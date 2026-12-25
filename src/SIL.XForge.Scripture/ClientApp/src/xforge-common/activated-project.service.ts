@@ -9,6 +9,7 @@ import { SFProjectProfileDoc } from '../app/core/models/sf-project-profile-doc';
 import { PermissionsService } from '../app/core/permissions.service';
 import { SFProjectService } from '../app/core/sf-project.service';
 import { CacheService } from '../app/shared/cache-service/cache.service';
+import { isReadDeniedError } from './realtime-remote-store';
 import { noopDestroyRef } from './realtime.service';
 interface IActiveProjectIdService {
   /** SF project id */
@@ -112,7 +113,13 @@ export class ActivatedProjectService {
       return;
     }
     this.projectId = projectId;
-    const projectDoc: SFProjectProfileDoc = await this.projectService.getProfile(projectId);
+    let projectDoc: SFProjectProfileDoc | undefined;
+    try {
+      projectDoc = await this.projectService.getProfile(projectId);
+    } catch (error) {
+      // The user is not on the project in the URL, so there is no project to activate
+      if (!isReadDeniedError(error)) throw error;
+    }
     // Make sure the project ID is still the same before updating the project document
     if (this.projectId === projectId) {
       this.projectDoc = projectDoc;
