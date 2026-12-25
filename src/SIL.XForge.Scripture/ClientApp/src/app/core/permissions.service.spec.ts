@@ -360,7 +360,7 @@ class TestEnvironment {
     this.realtimeService.addSnapshot<User>(UserDoc.COLLECTION, {
       id: userId,
       data: createTestUser({
-        sites: projects == null ? {} : { sf: { projects } }
+        sites: projects == null ? {} : { sf: { projects: projects } }
       })
     });
   }
