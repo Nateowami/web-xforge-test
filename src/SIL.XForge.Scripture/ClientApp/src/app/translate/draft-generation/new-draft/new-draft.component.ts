@@ -542,8 +542,8 @@ export class NewDraftComponent {
         sendEmailOnBuildFinished: this.sendEmailOnBuildFinished
       };
 
-      // The draft start and sync that this request causes must not make the wizard leave. If the request fails, watch
-      // again, so that a retry does not use stale data.
+      // The draft start and sync that this request causes must not make the wizard leave. If the request fails, react to
+      // anything that others did in the meantime and watch again, so that a retry does not use stale data.
       this.projectWatcher?.setOwnBuildRequestInFlight(true);
       let result: StartBuildResult | undefined;
       try {

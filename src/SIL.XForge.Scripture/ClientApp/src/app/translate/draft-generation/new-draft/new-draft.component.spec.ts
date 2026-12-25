@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, ErrorHandler } from '@angular/core';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { Router } from '@angular/router';
@@ -1296,7 +1297,7 @@ describe('NewDraftComponent', () => {
       expect().nothing();
     }));
 
-    it('still reacts to a draft start after the own build request marked a draft and then failed', fakeAsync(() => {
+    it('goes to the draft generation page when another user started a draft before the own request failed', fakeAsync(() => {
       const build$ = new Subject<undefined>();
       when(mockedDraftGenerationService.startBuildOrGetActiveBuild(anything())).thenReturn(build$);
       const env = new TestEnvironment(testState);
@@ -1305,18 +1306,12 @@ describe('NewDraftComponent', () => {
 
       env.component.generateDraftClicked().catch(() => {}); // the failure propagates to the caller; swallow it here
       tick();
-      // The backend marks the draft in progress, fails (e.g. the sync cannot be queued), and clears the flag
-      env.setTargetDraftInProgress(true);
+      env.startDraftForTarget();
       tick();
-      env.setTargetDraftInProgress(false);
-      tick();
-      build$.error(new Error('failed to start build'));
-      tick();
-      verify(mockedDialogService.message(anything())).never();
       verify(mockedRouter.navigate(anything())).never();
 
-      // Another user then starts a draft
-      env.startDraftForTarget();
+      // The backend rejects expired Paratext credentials before it changes anything
+      build$.error(new HttpErrorResponse({ status: 401 }));
       tick();
 
       verify(mockedDialogService.message('draft_generation.draft_already_running')).once();
