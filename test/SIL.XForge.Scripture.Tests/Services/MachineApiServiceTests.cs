@@ -5531,6 +5531,79 @@ public class MachineApiServiceTests
     }
 
     [Test]
+    public async Task StartPreTranslationBuildAsync_ChangesNothingWhenSyncIsDisabledForDraftSource()
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        await env.Projects.UpdateAsync(Project03, u => u.Set(p => p.SyncDisabled, true));
+        List<SFProject> projectChanges = [];
+        env.Projects.EntityChanged = projectChanges.Add;
+        List<SFProjectSecret> secretChanges = [];
+        env.ProjectSecrets.EntityChanged = secretChanges.Add;
+
+        // SUT
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            env.Service.StartPreTranslationBuildAsync(
+                User01,
+                new BuildConfig { ProjectId = Project02 },
+                CancellationToken.None
+            )
+        );
+
+        Assert.That(projectChanges, Is.Empty);
+        Assert.That(secretChanges, Is.Empty);
+        await env.SyncService.DidNotReceiveWithAnyArgs().SyncAsync(Arg.Any<SyncConfig>());
+    }
+
+    [Test]
+    public async Task StartPreTranslationBuildAsync_ChangesNothingWhenDraftSourceDoesNotExist()
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        await env.Projects.DeleteAsync(Project03);
+        List<SFProject> projectChanges = [];
+        env.Projects.EntityChanged = projectChanges.Add;
+        List<SFProjectSecret> secretChanges = [];
+        env.ProjectSecrets.EntityChanged = secretChanges.Add;
+
+        // SUT
+        await Assert.ThrowsAsync<DataNotFoundException>(() =>
+            env.Service.StartPreTranslationBuildAsync(
+                User01,
+                new BuildConfig { ProjectId = Project02 },
+                CancellationToken.None
+            )
+        );
+
+        Assert.That(projectChanges, Is.Empty);
+        Assert.That(secretChanges, Is.Empty);
+        await env.SyncService.DidNotReceiveWithAnyArgs().SyncAsync(Arg.Any<SyncConfig>());
+    }
+
+    [Test]
+    public async Task StartPreTranslationBuildAsync_StartsWhenSyncIsDisabledForTranslationSource()
+    {
+        // Set up test environment
+        var env = new TestEnvironment();
+        await env.Projects.UpdateAsync(
+            Project02,
+            u => u.Set(p => p.TranslateConfig.Source, new TranslateSource { ProjectRef = Project03 })
+        );
+        await env.Projects.UpdateAsync(Project03, u => u.Set(p => p.SyncDisabled, true));
+
+        // SUT
+        await env.Service.StartPreTranslationBuildAsync(
+            User01,
+            new BuildConfig { ProjectId = Project02 },
+            CancellationToken.None
+        );
+
+        // SyncService leaves out a translation source with sync disabled, so it does not stop the build
+        await env.SyncService.Received(1).SyncAsync(Arg.Is<SyncConfig>(s => s.ProjectId == Project02));
+        Assert.AreEqual(HangfireJobId, env.ProjectSecrets.Get(Project02).ServalData!.PreTranslationJobId);
+    }
+
+    [Test]
     public async Task StartPreTranslationBuildAsync_ClearsPreviousErrorBeforeMarkingDraftInProgress()
     {
         // Set up test environment
