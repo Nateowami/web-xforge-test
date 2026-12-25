@@ -8,7 +8,7 @@ import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-
 import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { Chapter, TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { BehaviorSubject, Observable, of } from 'rxjs';
-import { anything, instance, mock, resetCalls, verify, when } from 'ts-mockito';
+import { anything, capture, instance, mock, resetCalls, verify, when } from 'ts-mockito';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { RealtimeQuery } from 'xforge-common/models/realtime-query';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
@@ -217,6 +217,22 @@ describe('ResumeCheckingService', () => {
     expect(opsSets[3].value).toEqual('');
   }));
 
+  it('should record chapter 1 for a checking route without a chapter', fakeAsync(() => {
+    const userConfigDoc: SFProjectUserConfigDoc = navigateWithUserConfig('checking', { bookId: 'MAT' });
+    verify(userConfigDoc.submitJson0Op(anything())).once();
+    const [updateFn] = capture(userConfigDoc.submitJson0Op).last();
+    const op = new Json0OpBuilder<SFProjectUserConfig>({} as SFProjectUserConfig);
+    updateFn(op);
+    expect(op.op).toContain(jasmine.objectContaining({ p: ['selectedChapterNum'], oi: 1 }));
+  }));
+
+  it('should not record routes of other tasks', fakeAsync(() => {
+    for (const task of ['translate', 'draft-generation/format']) {
+      const userConfigDoc: SFProjectUserConfigDoc = navigateWithUserConfig(task, { bookId: 'MAT', chapter: '2' });
+      verify(userConfigDoc.submitJson0Op(anything())).never();
+    }
+  }));
+
   it('should not query every question in the project', fakeAsync(async () => {
     const queryOptions: unknown[] = [];
     when(mockQuestionsService.queryQuestions(anything(), anything(), anything())).thenCall((_projectId, options) => {
@@ -233,6 +249,20 @@ describe('ResumeCheckingService', () => {
     }
     flush();
   }));
+
+  /** Navigates to a route of project01, and returns the mock of the config doc it can be recorded in. */
+  function navigateWithUserConfig(task: string, params: Params): SFProjectUserConfigDoc {
+    const userConfigDoc: SFProjectUserConfigDoc = mock(SFProjectUserConfigDoc);
+    when(userConfigDoc.id).thenReturn('project01:user01');
+    service['projectUserConfigDoc$'].next(instance(userConfigDoc));
+
+    when(mockRouter.url).thenReturn(`/projects/project01/${task}`);
+    const route = { url: [task, ...Object.values(params)], params: { projectId: 'project01', ...params } };
+    when(mockRouter.routerState).thenReturn({ snapshot: { root: { firstChild: route } } } as any);
+    routerEvents$.next(new NavigationEnd(-1, '', ''));
+    tick();
+    return userConfigDoc;
+  }
 
   function setUpQuestions(
     firstQuestion: QuestionDoc | undefined,
