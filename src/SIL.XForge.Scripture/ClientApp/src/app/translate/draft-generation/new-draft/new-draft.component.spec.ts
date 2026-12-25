@@ -1237,12 +1237,31 @@ describe('NewDraftComponent', () => {
       tick();
       expect(env.component.page).toEqual('preface');
 
+      // The backend marks the draft in progress, then syncs the projects
       env.startDraftForTarget();
+      env.startSyncFor('testProjectId');
       tick();
 
       verify(mockedDialogService.message('draft_generation.draft_already_running')).once();
       verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
-      expect().nothing();
+      expect(env.component.page).not.toEqual('abort');
+    }));
+
+    it('does not return to the wizard steps when another user starts a draft during a reload', fakeAsync(() => {
+      const env = new TestEnvironment(testState, {
+        projects: [makeParatextProject({ projectId: 'draft-source-1-id', name: 'Draft Source 1', hasUpdate: true })]
+      });
+      tick();
+      const targetProgress$ = new Subject<VerboseScriptureRange>();
+      when(mockedProgressService.getChaptersWithContent('testProjectId')).thenReturn(firstValueFrom(targetProgress$));
+
+      void env.component.onPendingUpdatesComplete(['draft-source-1-id']);
+      env.startDraftForTarget();
+      targetProgress$.next(new VerboseScriptureRange(testState.targetProjectBooksChapters));
+      tick();
+
+      verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
+      expect(env.component.page).toEqual('loading');
     }));
 
     it('also leaves the pending-updates pre-step when another user starts a draft', fakeAsync(() => {
@@ -1305,8 +1324,9 @@ describe('NewDraftComponent', () => {
       expect().nothing();
     }));
 
-    it('leaves when a build is already active on entry', fakeAsync(() => {
+    it('leaves without setting up the steps when a build is already active on entry', fakeAsync(() => {
       const env = new TestEnvironment(testState, {
+        projects: [makeParatextProject({ projectId: 'draft-source-1-id', name: 'Draft Source 1', hasUpdate: true })],
         targetDraftInProgress: true,
         latestBuildState: BuildStates.Active
       });
@@ -1314,7 +1334,8 @@ describe('NewDraftComponent', () => {
 
       verify(mockedDialogService.message('draft_generation.draft_already_running')).once();
       verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
-      expect(env.component.abortMode).toBeNull();
+      expect(env.component.page).toEqual('loading');
+      expect(env.component.pendingProjects).toEqual([]);
     }));
 
     it('leaves when another user starts a draft while the wizard is loading', fakeAsync(() => {
@@ -1331,7 +1352,7 @@ describe('NewDraftComponent', () => {
 
       verify(mockedDialogService.message('draft_generation.draft_already_running')).once();
       verify(mockedRouter.navigate(deepEqual(['/projects', 'testProjectId', 'draft-generation']))).once();
-      expect(env.component.abortMode).toBeNull();
+      expect(env.component.page).toEqual('loading');
     }));
 
     it('stays on the loading page until the server says whether a build is active', fakeAsync(() => {

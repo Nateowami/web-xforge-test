@@ -28,7 +28,6 @@ import { UserService } from 'xforge-common/user.service';
 import { filterNullish, quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { hasStringProp } from '../../../../type-utils';
 import { ParatextProject } from '../../../core/models/paratext-project';
-import { SFProjectProfileDoc } from '../../../core/models/sf-project-profile-doc';
 import { ParatextService } from '../../../core/paratext.service';
 import { PermissionsService } from '../../../core/permissions.service';
 import { SFProjectService } from '../../../core/sf-project.service';
@@ -165,6 +164,14 @@ export class NewDraftComponent {
   }
 
   async init(): Promise<void> {
+    this.logicHandler.status$
+      .pipe(
+        filter(s => s === 'abort'),
+        take(1),
+        quietTakeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => this.handleAbort());
+
     // Fetching the Paratext project list (for pending-update detection) doesn't depend on the project doc, so start it
     // now to overlap with the init work below. The fetch is best-effort: offline (or any failure) resolves to
     // undefined and detection is simply skipped.
@@ -174,18 +181,21 @@ export class NewDraftComponent {
       this.userService.getCurrentUser().then(doc => (this.currentUserDoc = doc)),
       firstValueFrom(this.logicHandler.status$.pipe(filter(status => status === 'input' || status === 'abort')))
     ]);
-    if (status === 'abort') {
-      this.handleAbort();
-      return;
-    }
+    if (status === 'abort') return;
     this.initData = {
       projectId: await firstValueFrom(this.activatedProjectService.projectId$.pipe(filterNullish()))
     };
 
     this.initTrainingDataFiles(this.initData.projectId);
     // The logic handler only reaches 'input' once the project doc has loaded, so this resolves at once
-    const projectWatcher = this.watchInvolvedProjects(
-      await firstValueFrom(this.activatedProjectService.projectDoc$.pipe(filterNullish()))
+    const targetDoc = await firstValueFrom(this.activatedProjectService.projectDoc$.pipe(filterNullish()));
+    this.projectWatcher = new NewDraftProjectWatcher(
+      targetDoc,
+      mode => this.logicHandler.abort(mode),
+      this.projectService,
+      this.draftGenerationService,
+      this.errorReportingService,
+      this.destroyRef
     );
 
     const sources = this.logicHandler.sources;
@@ -210,7 +220,8 @@ export class NewDraftComponent {
       }
     }
 
-    const [projects] = await Promise.all([projectsPromise, projectWatcher.initialCheck]);
+    const [projects] = await Promise.all([projectsPromise, this.projectWatcher.initialCheck]);
+    if (this.abortMode != null) return;
     if (projects != null) {
       this.detectPendingUpdates(projects);
       this.detectMissingParentProjects(projects);
@@ -221,17 +232,11 @@ export class NewDraftComponent {
       this.page = 'preface';
       this.armSyncWatch();
     }
-    this.logicHandler.status$
-      .pipe(
-        filter(s => s === 'abort'),
-        take(1),
-        quietTakeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe(() => this.handleAbort());
   }
 
   /**
    * Anticipated failures (no_access, config_changed, project_syncing) show a blocking abort screen.
+   * A draft started elsewhere leads to the draft generation page, which shows its progress.
    * Unanticipated failures go to the app-wide error handler and navigate back so the user isn't stranded.
    */
   private handleAbort(): void {
@@ -240,7 +245,11 @@ export class NewDraftComponent {
       this.page = 'abort';
       return;
     }
-    this.errorHandler.handleError(this.logicHandler.initError);
+    if (mode === 'draft_started') {
+      void this.dialogService.message('draft_generation.draft_already_running');
+    } else {
+      this.errorHandler.handleError(this.logicHandler.initError);
+    }
     this.goBack();
   }
 
@@ -366,6 +375,7 @@ export class NewDraftComponent {
     this.page = 'loading';
     try {
       await this.logicHandler.reload();
+      if (this.abortMode != null) return;
       this.page = 'preface';
       this.armSyncWatch();
     } catch (error) {
@@ -377,32 +387,7 @@ export class NewDraftComponent {
   }
 
   /**
-   * Leaves the wizard when an involved project changes underneath it (see {@link NewDraftProjectWatcher}). A sync aborts
-   * with 'project_syncing'. A draft started elsewhere, including one already running when the wizard is opened, leads to
-   * the draft generation page, which shows its progress.
-   */
-  private watchInvolvedProjects(targetDoc: SFProjectProfileDoc): NewDraftProjectWatcher {
-    const projectWatcher = new NewDraftProjectWatcher(
-      targetDoc,
-      this.projectService,
-      this.draftGenerationService,
-      this.errorReportingService,
-      this.destroyRef
-    );
-    this.projectWatcher = projectWatcher;
-    projectWatcher.leave$.pipe(take(1), quietTakeUntilDestroyed(this.destroyRef)).subscribe(reason => {
-      if (reason === 'project_syncing') {
-        this.logicHandler.abort('project_syncing');
-        return;
-      }
-      void this.dialogService.message('draft_generation.draft_already_running');
-      this.goBack();
-    });
-    return projectWatcher;
-  }
-
-  /**
-   * Starts treating syncs of involved projects as a reason to leave. Called at "lock-in" when the user leaves the
+   * Starts treating syncs of involved projects as a reason to abort. Called at "lock-in" when the user leaves the
    * pre-step (or immediately if there was none), as the pre-step lets the user sync projects in place.
    */
   private armSyncWatch(): void {
