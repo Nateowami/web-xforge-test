@@ -3,7 +3,7 @@ import { ActivatedRouteSnapshot, NavigationEnd, Params, Router } from '@angular/
 import { OtJson0Op } from 'ot-json0';
 import { Json0OpBuilder } from 'realtime-server/lib/esm/common/utils/json0-op-builder';
 import { Answer } from 'realtime-server/lib/esm/scriptureforge/models/answer';
-import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
+import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { SFProjectRole } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-role';
 import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { Chapter, TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
@@ -68,6 +68,8 @@ describe('ResumeCheckingService', () => {
     when(mockActivatedProjectService.projectId).thenReturn('project01');
     when(mockActivatedProjectService.projectId$).thenReturn(of('project01'));
     when(mockActivatedProjectService.changes$).thenReturn(activatedProjectChange$);
+    when(mockActivatedProjectService.projectDoc$).thenReturn(activatedProjectChange$);
+    when(mockActivatedProjectService.projectDoc).thenCall(() => activatedProjectChange$.value);
 
     when(mockRouter.routerState).thenReturn({ snapshot: { root: {} as any } } as any);
     when(mockRouter.events).thenReturn(routerEvents$);
@@ -82,10 +84,10 @@ describe('ResumeCheckingService', () => {
 
     activatedProjectChange$.next({
       id: 'project01',
-      data: {
-        userRoles: { user01: SFProjectRole.ParatextAdministrator } as any,
+      data: createTestProjectProfile({
+        userRoles: { user01: SFProjectRole.ParatextAdministrator },
         texts: [{ bookNum: 40, chapters: [{ number: 1 } as Chapter, { number: 2 } as Chapter] } as TextInfo]
-      } as SFProjectProfile
+      })
     } as SFProjectProfileDoc);
 
     setUpQuestions(answeredQuestion, unansweredQuestion);
@@ -196,7 +198,7 @@ describe('ResumeCheckingService', () => {
       snapshot: {
         root: {
           firstChild: {
-            params: { projectId: 'project01', bookId: 'MRK', chapter: '23' } as Params
+            params: { projectId: 'project01', bookId: 'MAT', chapter: '23' } as Params
           } as ActivatedRouteSnapshot
         }
       }
@@ -208,7 +210,7 @@ describe('ResumeCheckingService', () => {
     expect(opsSets[0].path).toContain('puc.selectedTask');
     expect(opsSets[0].value).toEqual('checking');
     expect(opsSets[1].path).toContain('puc.selectedBookNum');
-    expect(opsSets[1].value).toEqual(41);
+    expect(opsSets[1].value).toEqual(40);
     expect(opsSets[2].path).toContain('puc.selectedChapterNum');
     expect(opsSets[2].value).toEqual(23);
     expect(opsSets[3].path).toContain('puc.selectedSegment');

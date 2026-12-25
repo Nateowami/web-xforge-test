@@ -39,18 +39,20 @@ export class ActivatedBookChapterService {
       map(doc => doc?.data),
       filterNullish()
     ),
-    this.activatedProjectUserConfig.projectUserConfig$.pipe(filterNullish())
+    this.activatedProjectUserConfig.projectUserConfigDoc$.pipe(
+      filterNullish(),
+      filter(doc => doc.data != null)
+    )
   ]).pipe(
-    switchMap(([{ bookId, chapter }, projectProfile, projectUserConfig]) => {
+    switchMap(([{ bookId, chapter }, projectProfile, projectUserConfigDoc]) => {
       if (bookId == null) {
         return of(undefined);
       }
 
       const bookNum = Canon.bookIdToNumber(bookId);
 
-      if (chapter == null && bookNum === projectUserConfig.selectedBookNum) {
-        chapter = projectUserConfig.selectedChapterNum;
-      }
+      // Resolve a route without a chapter the same way as the editor, which opens the last chapter viewed in the book
+      chapter ??= projectUserConfigDoc.lastChapterNum(bookNum);
 
       const textInfo: TextInfo | undefined = projectProfile.texts.find(t => t.bookNum === bookNum);
       chapter ??= textInfo?.chapters[0]?.number;
