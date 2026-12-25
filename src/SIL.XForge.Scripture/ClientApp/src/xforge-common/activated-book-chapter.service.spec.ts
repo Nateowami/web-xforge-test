@@ -255,6 +255,19 @@ describe('ActivatedBookChapterService', () => {
       expect(results.length).toBe(1);
     }));
 
+    it('should fall back to first chapter when the last chapter viewed does not exist', fakeAsync(() => {
+      const env = new TestEnvironment();
+      const results: Array<RouteBookChapter | undefined> = [];
+      env.projectChanges$.next(env.createProfileDoc(env.createTestProjectProfile()));
+      env.setUserConfig({ lastChapterNumByBook: { [env.testBookNum]: 99 } });
+      env.service.activatedBookChapter$.subscribe(value => results.push(value));
+
+      env.emitRouteChange(env.testBookId);
+      tick();
+
+      expect(results).toEqual([{ bookId: env.testBookId, chapter: 1 }]);
+    }));
+
     it('should omit chapter when a non-existent chapter is specified', fakeAsync(() => {
       const env = new TestEnvironment();
       let emittedValue: RouteBookChapter | undefined;

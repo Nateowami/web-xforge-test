@@ -155,6 +155,7 @@ describe('ResumeTranslateService', () => {
   it('should update user config when currentParams$ changes', fakeAsync(async () => {
     const userConfigDoc = mock(SFProjectUserConfigDoc);
     when(userConfigDoc.id).thenReturn('project01:user01');
+    when(userConfigDoc.data).thenReturn(createTestProjectUserConfig({ projectRef: 'project01', ownerRef: 'user01' }));
     const opsSets: { path: string; value: any }[] = [];
     when(userConfigDoc.submitJson0Op(anything())).thenCall((fn: (op: Json0OpBuilder<SFProjectUserConfig>) => void) => {
       fn({
@@ -205,20 +206,38 @@ describe('ResumeTranslateService', () => {
       expect(env.config.lastChapterNumByBook).toEqual({ 40: 2, 41: 3 });
     }));
 
-    it('does not remember a chapter for a book opened for the first time without one', fakeAsync(() => {
+    it('records the first chapter for a book opened for the first time without one', fakeAsync(() => {
       const env = new TestEnvironment();
       env.navigate('translate', { projectId: 'project01', bookId: 'MAT' });
       expect(env.config.selectedChapterNum).toBe(1);
-      expect(env.config.lastChapterNumByBook).toBeUndefined();
+      expect(env.config.lastChapterNumByBook).toEqual({ 40: 1 });
     }));
 
-    it('ignores community checking', fakeAsync(() => {
-      const env = new TestEnvironment({ lastChapterNumByBook: { 40: 2 } });
-      env.navigate('checking', { projectId: 'project01', bookId: 'MAT', chapter: '3' });
-      expect(env.config.selectedChapterNum).toBe(3);
-      env.navigate('checking', { projectId: 'project01', bookId: 'MAT' });
+    it('records the first chapter when the remembered chapter does not exist', fakeAsync(() => {
+      const env = new TestEnvironment({
+        selectedBookNum: 41,
+        selectedChapterNum: 1,
+        lastChapterNumByBook: { 40: 999 }
+      });
+      env.navigate('translate', { projectId: 'project01', bookId: 'MAT' });
+      expect(env.config.selectedBookNum).toBe(40);
       expect(env.config.selectedChapterNum).toBe(1);
-      expect(env.config.lastChapterNumByBook).toEqual({ 40: 2 });
+      expect(env.config.lastChapterNumByBook).toEqual({ 40: 1 });
+    }));
+
+    it('ignores routes of other tasks', fakeAsync(() => {
+      const savedLocation: Partial<SFProjectUserConfig> = {
+        selectedTask: 'translate',
+        selectedBookNum: 41,
+        selectedChapterNum: 1,
+        lastChapterNumByBook: { 40: 2 }
+      };
+      const env = new TestEnvironment(savedLocation);
+      for (const task of ['checking', 'draft-generation/format']) {
+        env.navigate(task, { projectId: 'project01', bookId: 'MAT', chapter: '3' });
+        env.loadConfig();
+        expect(env.config).toEqual(jasmine.objectContaining(savedLocation));
+      }
     }));
 
     it('records the route of a page load once the config has loaded', fakeAsync(() => {
@@ -238,13 +257,6 @@ describe('ResumeTranslateService', () => {
       env.setRoute('translate', { projectId: 'project01', bookId: 'MAT' });
       env.loadConfig();
       expect(env.config.selectedBookNum).toBe(40);
-      expect(env.config.selectedChapterNum).toBe(2);
-    }));
-
-    it('leaves the location alone on a community checking page load without a chapter', fakeAsync(() => {
-      const env = new TestEnvironment({ selectedBookNum: 40, selectedChapterNum: 2 });
-      env.setRoute('checking', { projectId: 'project01', bookId: 'MAT' });
-      env.loadConfig();
       expect(env.config.selectedChapterNum).toBe(2);
     }));
 
@@ -356,7 +368,7 @@ describe('ResumeTranslateService', () => {
       tick();
     }
 
-    setRoute(task: 'translate' | 'checking', params: Params): void {
+    setRoute(task: string, params: Params): void {
       const segments: string[] = [task, ...Object.values(params)];
       when(mockRouter.url).thenReturn(`/projects/${params['projectId']}/${task}`);
       when(mockRouter.routerState).thenReturn({
@@ -364,7 +376,7 @@ describe('ResumeTranslateService', () => {
       } as any);
     }
 
-    navigate(task: 'translate' | 'checking', params: Params): void {
+    navigate(task: string, params: Params): void {
       this.setRoute(task, params);
       routerEvents$.next(new NavigationEnd(-1, '', ''));
       tick();

@@ -140,7 +140,7 @@ import { DraftOptionsService } from '../draft-generation/draft-options.service';
 import { EditorDraftComponent } from './editor-draft/editor-draft.component';
 import { EditorHistoryComponent } from './editor-history/editor-history.component';
 import { EditorHistoryService } from './editor-history/editor-history.service';
-import { getEditorBooks, getEditorChapters } from './editor-location';
+import { getEditorBooks, getEditorChapters, resolveEditorChapter } from './editor-location';
 import { EditorResourceComponent } from './editor-resource/editor-resource.component';
 import { LynxInsightStateService } from './lynx/insights/lynx-insight-state.service';
 import { LynxInsightsPanelComponent } from './lynx/insights/lynx-insights-panel/lynx-insights-panel.component';
@@ -1760,17 +1760,17 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
   }
 
   private async loadProjectUserConfig(bookNum: number, chapterFromUrl?: number): Promise<void> {
-    let chapter: number =
-      chapterFromUrl ?? this.projectDoc?.data?.texts.find(t => t.bookNum === bookNum)?.chapters[0].number ?? 1;
-
-    // Without a chapter in the route, return to the chapter the user last viewed in this book
-    const lastChapter: number | undefined =
-      chapterFromUrl == null ? this.projectUserConfigDoc?.lastChapterNum(bookNum) : undefined;
-    if (lastChapter != null && this.chapters.includes(lastChapter)) {
-      chapter = lastChapter;
+    if (this.projectDoc?.data == null) {
+      return;
     }
 
-    if (!this.chapters.includes(chapter)) {
+    const chapter: number | undefined = resolveEditorChapter(
+      this.projectDoc.data,
+      this.projectUserConfigDoc,
+      bookNum,
+      chapterFromUrl
+    );
+    if (chapter == null) {
       this.loadingFinished();
       this.chapter = this.chapters[0] ?? 1;
       return;
