@@ -20,7 +20,8 @@ import { NewDraftAbortMode } from './new-draft-logic-handler';
  *
  * Starting a draft turns the flag on and then syncs the projects, so `abort` must ignore calls after the first.
  *
- * Nothing is reported while this user's own build request is in flight (see {@link setOwnBuildRequestInFlight}).
+ * While this user's own build request is in flight, nothing is reported until it fails (see
+ * {@link setOwnBuildRequestInFlight}).
  */
 export class NewDraftProjectWatcher {
   /**
@@ -35,6 +36,8 @@ export class NewDraftProjectWatcher {
 
   private syncWatchArmed = false;
   private ownBuildRequestInFlight = false;
+  /** What would have been reported if this user's own build request had not been in flight. */
+  private readonly unreportedModes = new Set<NewDraftAbortMode>();
 
   constructor(
     private readonly targetDoc: SFProjectProfileDoc,
@@ -62,12 +65,25 @@ export class NewDraftProjectWatcher {
   }
 
   /**
-   * Call with true just before this user sends a build request, and with false if the request fails. Changes made in
-   * between are never reported, as the request itself marks a draft in progress and starts syncs. Changes after a failed
-   * request are reported again.
+   * Call with true just before this user sends a build request, and with false if the request is rejected and the user
+   * stays in the wizard. Changes made in between are held back, as an accepted request itself marks a draft in progress
+   * and starts syncs. A rejected request has changed nothing, so the held back changes were made by someone else and are
+   * reported then.
    */
   setOwnBuildRequestInFlight(inFlight: boolean): void {
     this.ownBuildRequestInFlight = inFlight;
+    if (!inFlight) this.reportHeldBackChanges();
+  }
+
+  private reportHeldBackChanges(): void {
+    // A draft start that has since failed or been cancelled leaves no draft to show. A sync matters even if it has
+    // finished, as it can have changed the available books and chapters.
+    if (this.unreportedModes.has('draft_started') && isDraftInProgress(this.targetDoc.data)) {
+      this.abort('draft_started');
+    } else if (this.unreportedModes.has('project_syncing')) {
+      this.abort('project_syncing');
+    }
+    this.unreportedModes.clear();
   }
 
   private async checkForActiveBuild(): Promise<void> {
@@ -94,7 +110,10 @@ export class NewDraftProjectWatcher {
     this.abortWhenTurnedOn(projectDoc, isSFProjectSyncing, 'project_syncing');
   }
 
-  /** Aborts with `mode` when a remote change turns `isOn` from false to true, except by this user's own build request. */
+  /**
+   * Aborts with `mode` when a remote change turns `isOn` from false to true, or records `mode` for later if this user's
+   * own build request is in flight.
+   */
   private abortWhenTurnedOn(
     projectDoc: SFProjectProfileDoc,
     isOn: (project: SFProjectProfile) => boolean,
@@ -105,7 +124,12 @@ export class NewDraftProjectWatcher {
       if (projectDoc.data == null) return;
       const turnedOn: boolean = !wasOn && isOn(projectDoc.data);
       wasOn = isOn(projectDoc.data);
-      if (turnedOn && !this.ownBuildRequestInFlight) this.abort(mode);
+      if (!turnedOn) return;
+      if (this.ownBuildRequestInFlight) {
+        this.unreportedModes.add(mode);
+      } else {
+        this.abort(mode);
+      }
     });
   }
 }
