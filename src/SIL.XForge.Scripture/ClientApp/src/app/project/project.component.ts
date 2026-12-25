@@ -5,7 +5,7 @@ import { User } from 'realtime-server/lib/esm/common/models/user';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { from, lastValueFrom, Observable } from 'rxjs';
-import { distinctUntilChanged, filter, first, map, switchMap, timeout } from 'rxjs/operators';
+import { distinctUntilChanged, filter, first, map, switchMap, tap, timeout } from 'rxjs/operators';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { UserDoc } from 'xforge-common/models/user-doc';
 import { NoticeService } from 'xforge-common/notice.service';
@@ -78,6 +78,11 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
         switchMap(projectId =>
           from(this.isProjectFound(userDoc, projectId)).pipe(map(found => ({ projectId, found })))
         ),
+        // Before ignoring repeated results, since a repeated check also shows the loading bar. If the project is found,
+        // navigateToProject() finishes loading.
+        tap(({ found }) => {
+          if (!found) this.loadingFinished();
+        }),
         distinctUntilChanged((a, b) => a.projectId === b.projectId && a.found === b.found),
         quietTakeUntilDestroyed(this.destroyRef)
       )
@@ -93,6 +98,7 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
     // The user doc can lag behind the server just after the user was added to the project (e.g. when joining with a
     // share link), so bring it up to date before deciding that the project does not exist
     if (!this.isUserOnProject(userDoc.data, projectId) && this.onlineStatusService.isOnline) {
+      this.loadingStarted();
       try {
         // Don't wait indefinitely if the connection has stalled. Ops the fetch brings in later still trigger a recheck.
         await lastValueFrom(from(userDoc.onlineFetch()).pipe(timeout(USER_DOC_FETCH_TIMEOUT_MS)), {
