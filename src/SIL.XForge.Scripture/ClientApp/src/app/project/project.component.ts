@@ -98,13 +98,13 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
     );
   }
 
-  /** Emits once when the user doc is up to date, or when it could not be updated and the local copy has to do. */
+  /** Fetches the user doc from the server. Emits once when finished, even if the fetch fails or times out. */
   private refreshUserDoc(userDoc: UserDoc): Observable<void> {
     return defer(() => {
       this.loadingStarted();
       return userDoc.onlineFetch();
     }).pipe(
-      // Don't wait indefinitely if the connection has stalled. Ops the fetch brings in later still trigger a recheck.
+      // Don't wait indefinitely if the connection has stalled. Changes that arrive later still trigger another check.
       timeout(USER_DOC_FETCH_TIMEOUT_MS),
       catchError(() => of(undefined)),
       finalize(() => this.loadingFinished())

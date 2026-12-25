@@ -22,7 +22,7 @@ describe('RealtimeService', () => {
       const service: RealtimeService = TestBed.inject(RealtimeService);
       const doc: UserDoc = service.get<UserDoc>(UserDoc.COLLECTION, 'user01');
       const adapter = doc.adapter as MemoryRealtimeDocAdapter;
-      // The doc is only awaited from the server when it is not yet loaded
+      // Make the doc appear not loaded, since subscribing to a loaded doc does not wait for the server
       adapter.type = undefined;
       const adapterSubscribe = spyOn(adapter, 'subscribe').and.callFake(async () => {
         // As with ShareDB, the doc emits an event at the time the subscribe fails
