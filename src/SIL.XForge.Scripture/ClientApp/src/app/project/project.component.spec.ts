@@ -259,12 +259,41 @@ describe('ProjectComponent', () => {
 
     // An unrelated change to the user doc
     const userDoc: UserDoc = env.realtimeService.get<UserDoc>(UserDoc.COLLECTION, 'user01');
+    let finishFetch: () => void = () => {};
+    spyOn(userDoc, 'onlineFetch').and.returnValue(new Promise<void>(resolve => (finishFetch = resolve)));
     void userDoc.submitJson0Op(op => op.set<string>(u => u.displayName, 'New name'), false);
-    expect(env.component.isLoadingData).toBe(true);
     tick();
+    expect(env.component.isLoadingData).toBe(true);
 
+    // SUT
+    finishFetch();
+    tick();
     expect(env.component.projectNotFound).toBe(true);
     expect(env.component.isLoadingData).toBe(false);
+    env.fixture.destroy();
+  }));
+
+  it('stops loading when fetching the user doc restores a project that was found before', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setProjectData({ memberProjectIdSuffixes: [1] });
+    env.fixture.detectChanges();
+    tick();
+    verify(mockedRouter.navigate(anything(), anything())).once();
+
+    const userDoc: UserDoc = env.realtimeService.get<UserDoc>(UserDoc.COLLECTION, 'user01');
+    const onlineFetch = spyOn(userDoc, 'onlineFetch').and.callFake(async () => {
+      expect(env.component.isLoadingData).toBe(true);
+      await Promise.resolve();
+      void userDoc.submitJson0Op(op => op.set(u => u.sites, { sf: { projects: ['project1'] } }), false);
+    });
+
+    // SUT
+    void userDoc.submitJson0Op(op => op.set(u => u.sites, { sf: { projects: [] } }), false);
+    tick();
+    expect(onlineFetch).toHaveBeenCalledTimes(1);
+    expect(env.component.isLoadingData).toBe(false);
+    expect(env.component.projectNotFound).toBe(false);
+    verify(mockedRouter.navigate(anything(), anything())).once();
     env.fixture.destroy();
   }));
 

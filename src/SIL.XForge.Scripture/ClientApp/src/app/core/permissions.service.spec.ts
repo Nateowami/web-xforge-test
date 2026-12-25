@@ -158,6 +158,14 @@ describe('PermissionsService', () => {
     expect(await env.service.isUserOnProject('project01')).toBe(false);
   }));
 
+  it('considers user not on project if user doc has no data for the site', fakeAsync(async () => {
+    const env = new TestEnvironment();
+    env.setupUserData('user03', null);
+    env.setCurrentUser('user03');
+
+    expect(await env.service.isUserOnProject('project01')).toBe(false);
+  }));
+
   it('checks the project doc to determine if user has a Paratext role on the project', fakeAsync(async () => {
     const env = new TestEnvironment();
     expect(await env.service.userHasParatextRoleOnProject('project01')).toBe(true);
@@ -348,15 +356,11 @@ class TestEnvironment {
     when(mockedUserService.getCurrentUser()).thenCall(() => this.realtimeService.subscribe(UserDoc.COLLECTION, userId));
   }
 
-  setupUserData(userId: string = 'user01', projects: string[] = ['project01']): void {
+  setupUserData(userId: string = 'user01', projects: string[] | null = ['project01']): void {
     this.realtimeService.addSnapshot<User>(UserDoc.COLLECTION, {
       id: userId,
       data: createTestUser({
-        sites: {
-          sf: {
-            projects
-          }
-        }
+        sites: projects == null ? {} : { sf: { projects } }
       })
     });
   }

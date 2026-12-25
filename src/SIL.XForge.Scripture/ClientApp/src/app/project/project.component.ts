@@ -1,18 +1,16 @@
 import { Component, DestroyRef, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Canon } from '@sillsdev/scripture';
-import { User } from 'realtime-server/lib/esm/common/models/user';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
-import { from, lastValueFrom, Observable } from 'rxjs';
-import { distinctUntilChanged, filter, first, map, switchMap, tap, timeout } from 'rxjs/operators';
+import { defer, lastValueFrom, Observable, of } from 'rxjs';
+import { catchError, distinctUntilChanged, filter, finalize, first, map, switchMap, timeout } from 'rxjs/operators';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { UserDoc } from 'xforge-common/models/user-doc';
 import { NoticeService } from 'xforge-common/notice.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { UserService } from 'xforge-common/user.service';
 import { quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
-import { environment } from '../../environments/environment';
 import { ResumeCheckingService } from '../checking/checking/resume-checking.service';
 import { PermissionsService } from '../core/permissions.service';
 import { SFProjectService } from '../core/sf-project.service';
@@ -75,14 +73,7 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
       .pipe(
         // Fetching the user doc during a check can bring in remote changes that trigger another check. To navigate to
         // the project only once, drop superseded checks and ignore repeated results.
-        switchMap(projectId =>
-          from(this.isProjectFound(userDoc, projectId)).pipe(map(found => ({ projectId, found })))
-        ),
-        // Before ignoring repeated results, since a repeated check also shows the loading bar. If the project is found,
-        // navigateToProject() finishes loading.
-        tap(({ found }) => {
-          if (!found) this.loadingFinished();
-        }),
+        switchMap(projectId => this.isProjectFound(userDoc, projectId).pipe(map(found => ({ projectId, found })))),
         distinctUntilChanged((a, b) => a.projectId === b.projectId && a.found === b.found),
         quietTakeUntilDestroyed(this.destroyRef)
       )
@@ -94,25 +85,28 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
       });
   }
 
-  private async isProjectFound(userDoc: UserDoc, projectId: string): Promise<boolean> {
-    // The user doc can lag behind the server just after the user was added to the project (e.g. when joining with a
-    // share link), so bring it up to date before deciding that the project does not exist
-    if (!this.isUserOnProject(userDoc.data, projectId) && this.onlineStatusService.isOnline) {
-      this.loadingStarted();
-      try {
-        // Don't wait indefinitely if the connection has stalled. Ops the fetch brings in later still trigger a recheck.
-        await lastValueFrom(from(userDoc.onlineFetch()).pipe(timeout(USER_DOC_FETCH_TIMEOUT_MS)), {
-          defaultValue: undefined
-        });
-      } catch {
-        // Decide using the local copy of the user doc
-      }
-    }
-    return this.isUserOnProject(userDoc.data, projectId);
+  private isProjectFound(userDoc: UserDoc, projectId: string): Observable<boolean> {
+    return defer(() => this.permissions.isUserOnProject(projectId)).pipe(
+      switchMap(isOnProject => {
+        if (isOnProject || !this.onlineStatusService.isOnline) return of(isOnProject);
+        // The user doc can lag behind the server just after the user was added to the project (e.g. when joining with a
+        // share link), so bring it up to date before deciding that the project does not exist
+        return this.refreshUserDoc(userDoc).pipe(switchMap(() => this.permissions.isUserOnProject(projectId)));
+      })
+    );
   }
 
-  private isUserOnProject(user: User | undefined, projectId: string): boolean {
-    return user?.sites[environment.siteId]?.projects?.includes(projectId) ?? false;
+  /** Emits once when the user doc is up to date, or when it could not be updated and the local copy has to do. */
+  private refreshUserDoc(userDoc: UserDoc): Observable<void> {
+    return defer(() => {
+      this.loadingStarted();
+      return userDoc.onlineFetch();
+    }).pipe(
+      // Don't wait indefinitely if the connection has stalled. Ops the fetch brings in later still trigger a recheck.
+      timeout(USER_DOC_FETCH_TIMEOUT_MS),
+      catchError(() => of(undefined)),
+      finalize(() => this.loadingFinished())
+    );
   }
 
   private async navigateToProject(projectId: string): Promise<void> {
