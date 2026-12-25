@@ -82,22 +82,69 @@ describe('NewDraftProjectWatcher', () => {
     expect(env.abortModes).toEqual(['draft_started']);
   });
 
-  it('reports nothing while the own build request is in flight, and watches again once it fails', fakeAsync(() => {
+  it('reports nothing while the own build request is in flight', fakeAsync(() => {
     const env = new TestEnvironment();
     env.watcher.armSyncWatch([SOURCE_ID]);
     tick();
 
-    // This user's request marks the draft in progress and syncs the target, then fails, and the flag is cleared
     env.watcher.setOwnBuildRequestInFlight(true);
     env.target.setDraftInProgress(true);
     env.target.startSync();
-    env.target.setDraftInProgress(false);
+
+    expect(env.abortModes).toEqual([]);
+  }));
+
+  it('watches again after the own build request fails', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.watcher.armSyncWatch([SOURCE_ID]);
+    tick();
+
+    env.watcher.setOwnBuildRequestInFlight(true);
     env.watcher.setOwnBuildRequestInFlight(false);
     expect(env.abortModes).toEqual([]);
 
     env.source.startSync();
     env.target.setDraftInProgress(true);
     expect(env.abortModes).toEqual(['project_syncing', 'draft_started']);
+  }));
+
+  it('reports a draft start, not its sync, that was held back until the own build request failed', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.watcher.armSyncWatch([SOURCE_ID]);
+    tick();
+
+    env.watcher.setOwnBuildRequestInFlight(true);
+    env.target.setDraftInProgress(true);
+    env.target.startSync();
+    env.watcher.setOwnBuildRequestInFlight(false);
+
+    expect(env.abortModes).toEqual(['draft_started']);
+  }));
+
+  it('reports a held back sync when the own build request fails, even if the sync has finished', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.watcher.armSyncWatch([SOURCE_ID]);
+    tick();
+
+    env.watcher.setOwnBuildRequestInFlight(true);
+    env.source.startSync();
+    env.source.finishSync();
+    env.watcher.setOwnBuildRequestInFlight(false);
+
+    expect(env.abortModes).toEqual(['project_syncing']);
+  }));
+
+  it('does not report a held back draft start that is over when the own build request fails', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.watcher.armSyncWatch([SOURCE_ID]);
+    tick();
+
+    env.watcher.setOwnBuildRequestInFlight(true);
+    env.target.setDraftInProgress(true);
+    env.target.setDraftInProgress(false);
+    env.watcher.setOwnBuildRequestInFlight(false);
+
+    expect(env.abortModes).toEqual([]);
   }));
 
   it('only reports syncs once armed, and not for a project already syncing then', fakeAsync(() => {
@@ -133,6 +180,11 @@ class FakeProjectDoc {
 
   startSync(): void {
     this.data.sync.queuedCount = 1;
+    this.changes$.next();
+  }
+
+  finishSync(): void {
+    this.data.sync.queuedCount = 0;
     this.changes$.next();
   }
 }
