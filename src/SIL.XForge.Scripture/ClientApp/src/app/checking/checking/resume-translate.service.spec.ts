@@ -7,6 +7,7 @@ import {
   getSFProjectUserConfigDocId,
   SFProjectUserConfig
 } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
+import { createTestProject } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
 import { createTestProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config-test-data';
 import { Chapter, TextInfo } from 'realtime-server/lib/esm/scriptureforge/models/text-info';
 import { BehaviorSubject, Observable, of } from 'rxjs';
@@ -66,25 +67,28 @@ describe('ResumeTranslateService', () => {
     when(mockActivatedProjectService.projectId).thenReturn('project01');
     when(mockActivatedProjectService.projectId$).thenReturn(of('project01'));
     when(mockActivatedProjectService.changes$).thenReturn(activatedProjectChange$);
+    when(mockActivatedProjectService.projectDoc$).thenReturn(activatedProjectChange$);
+    when(mockActivatedProjectService.projectDoc).thenCall(() => activatedProjectChange$.value);
 
     when(mockRouter.routerState).thenReturn({ snapshot: { root: {} as any } } as any);
     when(mockRouter.events).thenReturn(routerEvents$);
 
     service = TestBed.inject(ResumeTranslateService);
 
-    const testSFProject = {
+    const testSFProject: SFProject = createTestProject({
       texts: [
         { bookNum: 41, chapters: [{ number: 1 } as Chapter, { number: 2 } as Chapter] } as TextInfo,
         { bookNum: 40, chapters: [{ number: 1 } as Chapter, { number: 2 } as Chapter] } as TextInfo
-      ]
-    } as SFProject;
+      ],
+      translateConfig: { draftConfig: { draftedScriptureRange: 'LUK' } }
+    });
 
     when(mockedProjectDoc.data).thenReturn(testSFProject);
     when(mockProjectService.getUserConfig(anything(), anything())).thenResolve({
       changes$: of([]) as Observable<OtJson0Op[]>,
       data: { selectedTask: 'checking', selectedBookNum: 40, selectedChapterNum: 2 } as SFProjectUserConfig
     } as SFProjectUserConfigDoc);
-    activatedProjectChange$.next({ data: testSFProject } as unknown as SFProjectProfileDoc);
+    activatedProjectChange$.next({ id: 'project01', data: testSFProject } as unknown as SFProjectProfileDoc);
     await service['updateProjectUserConfig']('project01');
   });
 
@@ -167,7 +171,7 @@ describe('ResumeTranslateService', () => {
       snapshot: {
         root: {
           firstChild: {
-            params: { projectId: 'project01', bookId: 'MRK', chapter: '23' } as Params
+            params: { projectId: 'project01', bookId: 'MRK', chapter: '13' } as Params
           } as ActivatedRouteSnapshot
         }
       }
@@ -181,11 +185,11 @@ describe('ResumeTranslateService', () => {
     expect(opsSets[1].path).toContain('puc.selectedBookNum');
     expect(opsSets[1].value).toEqual(41);
     expect(opsSets[2].path).toContain('puc.selectedChapterNum');
-    expect(opsSets[2].value).toEqual(23);
+    expect(opsSets[2].value).toEqual(13);
     expect(opsSets[3].path).toContain('puc.selectedSegment');
     expect(opsSets[3].value).toEqual('');
     expect(opsSets[4].path).toContain('puc.lastChapterNumByBook');
-    expect(opsSets[4].value).toEqual({ 41: 23 });
+    expect(opsSets[4].value).toEqual({ 41: 13 });
   }));
 
   describe('last chapter viewed in each book', () => {
@@ -242,6 +246,48 @@ describe('ResumeTranslateService', () => {
       env.setRoute('checking', { projectId: 'project01', bookId: 'MAT' });
       env.loadConfig();
       expect(env.config.selectedChapterNum).toBe(2);
+    }));
+
+    it('records the route of a page load when the project loads after the config', fakeAsync(() => {
+      const env = new TestEnvironment({ selectedBookNum: 41, selectedChapterNum: 1 });
+      const projectDoc: SFProjectProfileDoc = activatedProjectChange$.value;
+      activatedProjectChange$.next({} as SFProjectProfileDoc);
+      env.setRoute('translate', { projectId: 'project01', bookId: 'MAT', chapter: '2' });
+      env.loadConfig();
+      expect(env.config.selectedBookNum).toBe(41);
+
+      activatedProjectChange$.next(projectDoc);
+      tick();
+      expect(env.config.selectedBookNum).toBe(40);
+      expect(env.config.lastChapterNumByBook).toEqual({ 40: 2 });
+    }));
+
+    it('keeps the location when the route is for a book or chapter that does not exist', fakeAsync(() => {
+      const savedLocation: Partial<SFProjectUserConfig> = {
+        selectedBookNum: 40,
+        selectedChapterNum: 2,
+        selectedSegment: 'verse_2_5',
+        lastChapterNumByBook: { 40: 2 }
+      };
+      const env = new TestEnvironment(savedLocation);
+      for (const [bookId, chapter] of [
+        ['EXO', '1'],
+        ['MAT', '999']
+      ]) {
+        env.setRoute('translate', { projectId: 'project01', bookId: bookId, chapter: chapter });
+        env.loadConfig();
+        expect(env.config).toEqual(jasmine.objectContaining(savedLocation));
+
+        env.navigate('translate', { projectId: 'project01', bookId: bookId, chapter: chapter });
+        expect(env.config).toEqual(jasmine.objectContaining(savedLocation));
+      }
+    }));
+
+    it('records a drafted book that is not in the project yet', fakeAsync(() => {
+      const env = new TestEnvironment();
+      env.navigate('translate', { projectId: 'project01', bookId: 'LUK', chapter: '3' });
+      expect(env.config.selectedBookNum).toBe(42);
+      expect(env.config.lastChapterNumByBook).toEqual({ 42: 3 });
     }));
 
     it('does not record a route of another project', fakeAsync(() => {

@@ -3,13 +3,25 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Params, Router } from '@angular/router';
 import { Canon } from '@sillsdev/scripture';
 import { getSFProjectUserConfigDocId } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
-import { BehaviorSubject, distinctUntilChanged, filter, map, merge, Observable, of, shareReplay } from 'rxjs';
+import {
+  BehaviorSubject,
+  combineLatest,
+  distinctUntilChanged,
+  filter,
+  map,
+  merge,
+  Observable,
+  of,
+  shareReplay
+} from 'rxjs';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { UserService } from 'xforge-common/user.service';
 import { filterNullish, quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
+import { SFProjectProfileDoc } from '../../core/models/sf-project-profile-doc';
 import { SFProjectUserConfigDoc } from '../../core/models/sf-project-user-config-doc';
 import { SFProjectService } from '../../core/sf-project.service';
+import { getEditorBooks, getEditorChapters } from '../../translate/editor/editor-location';
 
 /**
  * The base class for resuming the different workflows. Listens to changes in the URL and tracks the last viewed book,
@@ -60,6 +72,18 @@ export abstract class ResumeBaseService {
     this.currentParams$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(async params => {
       await this.recordLocation(params);
     });
+
+    // On a page load or project change, the route is known before the project and config docs, so record it once both
+    // have arrived. A Community Checking route without a chapter is left alone, since the page is choosing its chapter
+    // from the location already in the config.
+    combineLatest([this.activatedProjectService.projectDoc$, this.projectUserConfigDoc$])
+      .pipe(quietTakeUntilDestroyed(this.destroyRef))
+      .subscribe(async () => {
+        const params: Params | undefined = this.router.routerState.snapshot.root.firstChild?.params;
+        if (params != null && (params['chapter'] != null || this.router.url.includes('translate'))) {
+          await this.recordLocation(params);
+        }
+      });
   }
 
   private async updateProjectUserConfig(projectId: string | undefined): Promise<void> {
@@ -67,14 +91,6 @@ export abstract class ResumeBaseService {
     if (projectId != null) {
       this.projectUserConfigDoc = await this.projectService.getUserConfig(projectId, this.userService.currentUserId);
       this.projectUserConfigDoc$.next(this.projectUserConfigDoc);
-
-      // On a page load or project change, the route is known before the config doc, so record it now. A Community
-      // Checking route without a chapter is left alone, since the page is choosing its chapter from the location
-      // already in the config.
-      const params: Params | undefined = this.router.routerState.snapshot.root.firstChild?.params;
-      if (params != null && (params['chapter'] != null || this.router.url.includes('translate'))) {
-        await this.recordLocation(params);
-      }
     }
   }
 
@@ -87,11 +103,13 @@ export abstract class ResumeBaseService {
       routeBookId != null && routeBookId !== 'all' ? Canon.bookIdToNumber(routeBookId) : undefined;
 
     const configDoc: SFProjectUserConfigDoc | undefined = this.projectUserConfigDoc$.value;
-    // Just after a project change, the config doc is still the previous project's
-    const isConfigForRoute: boolean =
+    const projectDoc: SFProjectProfileDoc | undefined = this.activatedProjectService.projectDoc;
+    // Just after a project change, the docs are still the previous project's
+    const areDocsForRoute: boolean =
+      projectDoc?.id === params['projectId'] &&
       configDoc?.id === getSFProjectUserConfigDocId(params['projectId'], this.userService.currentUserId);
 
-    if (routeBookNum && configDoc != null && isConfigForRoute) {
+    if (routeBookNum && configDoc != null && projectDoc?.data != null && areDocsForRoute) {
       let selectedTask: string | undefined = undefined;
       let chapterNum: number | undefined = routeChapterNum;
       if (this.router.url.includes('checking')) {
@@ -102,6 +120,14 @@ export abstract class ResumeBaseService {
         chapterNum ??= configDoc.lastChapterNum(routeBookNum);
       }
       const newChapterNum: number = chapterNum ?? 1;
+      // Keep the current location if the route is for a book or chapter that does not exist, such as an outdated link
+      if (
+        !getEditorBooks(projectDoc.data).includes(routeBookNum) ||
+        !getEditorChapters(projectDoc.data, routeBookNum).includes(newChapterNum)
+      ) {
+        return;
+      }
+
       const isNewLocation: boolean =
         configDoc.data?.selectedBookNum !== routeBookNum || configDoc.data?.selectedChapterNum !== newChapterNum;
       await configDoc.submitJson0Op(op => {
