@@ -3,12 +3,19 @@ import { ActivationEnd, Router } from '@angular/router';
 import { Canon } from '@sillsdev/scripture';
 import { SFProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project';
 import { createTestProjectProfile } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-test-data';
-import { SFProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
+import {
+  getSFProjectUserConfigDocId,
+  SFProjectUserConfig
+} from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config';
 import { createTestProjectUserConfig } from 'realtime-server/lib/esm/scriptureforge/models/sf-project-user-config-test-data';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { mock, when } from 'ts-mockito';
+import { provideTestRealtime } from 'xforge-common/test-realtime-providers';
+import { TestRealtimeService } from 'xforge-common/test-realtime.service';
 import { configureTestingModule } from 'xforge-common/test-utils';
 import { SFProjectProfileDoc } from '../app/core/models/sf-project-profile-doc';
+import { SFProjectUserConfigDoc } from '../app/core/models/sf-project-user-config-doc';
+import { SF_TYPE_REGISTRY } from '../app/core/models/sf-type-registry';
 import { ActivatedBookChapterService, RouteBookChapter } from './activated-book-chapter.service';
 import { ActivatedProjectUserConfigService } from './activated-project-user-config.service';
 import { ActivatedProjectService } from './activated-project.service';
@@ -20,6 +27,7 @@ describe('ActivatedBookChapterService', () => {
 
   configureTestingModule(() => ({
     providers: [
+      provideTestRealtime(SF_TYPE_REGISTRY),
       ActivatedBookChapterService,
       { provide: Router, useMock: mockRouter },
       { provide: ActivatedProjectService, useMock: mockActivatedProjectService },
@@ -30,7 +38,7 @@ describe('ActivatedBookChapterService', () => {
   class TestEnvironment {
     readonly routerEvents$ = new Subject<any>();
     readonly projectChanges$ = new BehaviorSubject<SFProjectProfileDoc | undefined>(undefined);
-    readonly projectUserConfig$ = new BehaviorSubject<SFProjectUserConfig | undefined>(undefined);
+    readonly projectUserConfigDoc$ = new BehaviorSubject<SFProjectUserConfigDoc | undefined>(undefined);
 
     readonly testBookId = 'MAT';
     readonly testChapter = 2;
@@ -41,7 +49,7 @@ describe('ActivatedBookChapterService', () => {
     constructor() {
       when(mockRouter.events).thenReturn(this.routerEvents$);
       when(mockActivatedProjectService.changes$).thenReturn(this.projectChanges$);
-      when(mockActivatedProjectUserConfigService.projectUserConfig$).thenReturn(this.projectUserConfig$);
+      when(mockActivatedProjectUserConfigService.projectUserConfigDoc$).thenReturn(this.projectUserConfigDoc$);
 
       this.service = TestBed.inject(ActivatedBookChapterService);
     }
@@ -77,15 +85,24 @@ describe('ActivatedBookChapterService', () => {
       } as SFProjectProfileDoc;
     }
 
+    setUserConfig(config: Partial<SFProjectUserConfig>): void {
+      const realtimeService: TestRealtimeService = TestBed.inject(TestRealtimeService);
+      const id: string = getSFProjectUserConfigDocId('project01', 'user01');
+      realtimeService.addSnapshot<SFProjectUserConfig>(SFProjectUserConfigDoc.COLLECTION, {
+        id: id,
+        data: createTestProjectUserConfig({ projectRef: 'project01', ownerRef: 'user01', ...config })
+      });
+      const doc = realtimeService.get<SFProjectUserConfigDoc>(SFProjectUserConfigDoc.COLLECTION, id);
+      void doc.subscribe();
+      tick();
+      this.projectUserConfigDoc$.next(doc);
+    }
+
     setupData(): void {
       const profile = this.createTestProjectProfile();
-      const userConfig = createTestProjectUserConfig({
-        selectedBookNum: this.testBookNum,
-        selectedChapterNum: 3
-      });
 
       this.projectChanges$.next(this.createProfileDoc(profile));
-      this.projectUserConfig$.next(userConfig);
+      this.setUserConfig({ selectedBookNum: this.testBookNum, selectedChapterNum: 3 });
     }
 
     emitRouteChange(bookId: string | null = null, chapter: number | null = null): void {
@@ -196,12 +213,11 @@ describe('ActivatedBookChapterService', () => {
 
       // Setup with config that doesn't match book
       const profile = env.createTestProjectProfile();
-      const userConfig = createTestProjectUserConfig({
+      env.projectChanges$.next(env.createProfileDoc(profile));
+      env.setUserConfig({
         selectedBookNum: Canon.bookIdToNumber('MRK'), // Different book
         selectedChapterNum: 1
       });
-      env.projectChanges$.next(env.createProfileDoc(profile));
-      env.projectUserConfig$.next(userConfig);
 
       // Set route params without chapter
       env.emitRouteChange(env.testBookId);
@@ -212,6 +228,31 @@ describe('ActivatedBookChapterService', () => {
       tick();
 
       expect(emittedValue).toEqual({ bookId: env.testBookId, chapter: 1 });
+    }));
+
+    it('should emit only the last chapter viewed in the book when the route has no chapter', fakeAsync(() => {
+      const env = new TestEnvironment();
+      const results: Array<RouteBookChapter | undefined> = [];
+      env.projectChanges$.next(env.createProfileDoc(env.createTestProjectProfile()));
+      env.setUserConfig({
+        selectedBookNum: Canon.bookIdToNumber('MRK'),
+        selectedChapterNum: 1,
+        lastChapterNumByBook: { [env.testBookNum]: 2 }
+      });
+      env.service.activatedBookChapter$.subscribe(value => results.push(value));
+
+      env.emitRouteChange(env.testBookId);
+      tick();
+      expect(results).toEqual([{ bookId: env.testBookId, chapter: 2 }]);
+
+      // The current location is recorded after the route is activated
+      void env.projectUserConfigDoc$.value!.submitJson0Op(op => {
+        op.set(puc => puc.selectedBookNum!, env.testBookNum);
+        op.set<number>(puc => puc.selectedChapterNum!, 2);
+      });
+      env.projectUserConfigDoc$.next(env.projectUserConfigDoc$.value);
+      tick();
+      expect(results.length).toBe(1);
     }));
 
     it('should omit chapter when a non-existent chapter is specified', fakeAsync(() => {
