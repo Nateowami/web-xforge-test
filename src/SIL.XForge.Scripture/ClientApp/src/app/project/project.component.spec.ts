@@ -233,9 +233,11 @@ describe('ProjectComponent', () => {
     tick();
     env.fixture.detectChanges();
     expect(env.pageNotFound).toBeNull();
+    expect(env.component.isLoadingData).toBe(true);
 
     tick(USER_DOC_FETCH_TIMEOUT_MS);
     env.fixture.detectChanges();
+    expect(env.component.isLoadingData).toBe(false);
     expect(env.component.projectNotFound).toBe(true);
     expect(env.pageNotFound).not.toBeNull();
 
@@ -244,6 +246,25 @@ describe('ProjectComponent', () => {
     env.fixture.detectChanges();
     verify(mockedRouter.navigate(deepEqual(['projects', 'project1', 'translate', 'MAT']), anything())).once();
     expect(env.pageNotFound).toBeNull();
+    env.fixture.destroy();
+  }));
+
+  it('stops loading when a repeated check still does not find the project', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setProjectData({ memberProjectIdSuffixes: [] });
+    env.fixture.detectChanges();
+    tick();
+    expect(env.component.projectNotFound).toBe(true);
+    expect(env.component.isLoadingData).toBe(false);
+
+    // An unrelated change to the user doc
+    const userDoc: UserDoc = env.realtimeService.get<UserDoc>(UserDoc.COLLECTION, 'user01');
+    void userDoc.submitJson0Op(op => op.set<string>(u => u.displayName, 'New name'), false);
+    expect(env.component.isLoadingData).toBe(true);
+    tick();
+
+    expect(env.component.projectNotFound).toBe(true);
+    expect(env.component.isLoadingData).toBe(false);
     env.fixture.destroy();
   }));
 
