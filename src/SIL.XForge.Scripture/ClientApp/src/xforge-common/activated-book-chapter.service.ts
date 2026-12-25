@@ -15,6 +15,7 @@ import {
   shareReplay,
   switchMap
 } from 'rxjs';
+import { resolveEditorChapter } from '../app/translate/editor/editor-location';
 import { ActivatedProjectUserConfigService } from './activated-project-user-config.service';
 import { ActivatedProjectService } from './activated-project.service';
 import { filterNullish } from './util/rxjs-util';
@@ -51,13 +52,10 @@ export class ActivatedBookChapterService {
 
       const bookNum = Canon.bookIdToNumber(bookId);
 
-      // Resolve a route without a chapter the same way as the editor, which opens the last chapter viewed in the book
-      chapter ??= projectUserConfigDoc.lastChapterNum(bookNum);
+      chapter = resolveEditorChapter(projectProfile, projectUserConfigDoc, bookNum, chapter);
 
+      // emit undefined for the chapter if the project does not have it, since the editor can open chapters it lacks
       const textInfo: TextInfo | undefined = projectProfile.texts.find(t => t.bookNum === bookNum);
-      chapter ??= textInfo?.chapters[0]?.number;
-
-      // emit undefined for the chapter if the chapter does not exist
       if (textInfo?.chapters.find(c => c.number === chapter) == null) {
         chapter = undefined;
       }
