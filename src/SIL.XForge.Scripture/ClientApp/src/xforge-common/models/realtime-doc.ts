@@ -42,7 +42,12 @@ export abstract class RealtimeDoc<T = any, Ops = any, P = any> {
     this.updateOfflineDataSub = merge(this.adapter.remoteChanges$, this.adapter.idle$, this.adapter.create$).subscribe(
       async () => {
         if (this.subscribePromise != null) {
-          await this.subscribePromise;
+          try {
+            await this.subscribePromise;
+          } catch {
+            // The caller of subscribe() handles the failure. There is nothing to store.
+            return;
+          }
         }
         void this.updateOfflineData();
       }
@@ -111,7 +116,11 @@ export abstract class RealtimeDoc<T = any, Ops = any, P = any> {
    * @returns {Promise<void>} Resolves when successfully subscribed to remote changes.
    */
   async subscribe(): Promise<void> {
-    this.subscribePromise ??= this.subscribeToChanges();
+    this.subscribePromise ??= this.subscribeToChanges().catch((error: unknown) => {
+      // Let a later call try again, since the user may have been given access in the meantime (e.g. joined the project)
+      this.subscribePromise = undefined;
+      throw error;
+    });
     return this.subscribePromise;
   }
 

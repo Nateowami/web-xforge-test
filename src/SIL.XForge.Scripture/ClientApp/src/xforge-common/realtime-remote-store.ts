@@ -81,3 +81,11 @@ export interface RealtimeQueryAdapter {
    */
   destroy(): void;
 }
+
+/**
+ * Whether the realtime server refused to let the user read a doc, e.g. the profile of a project the user is not on.
+ * The server reports this with a generic error code, so it can only be identified by the message.
+ */
+export function isReadDeniedError(error: unknown): boolean {
+  return error instanceof Error && error.message.startsWith('403: Permission denied (read)');
+}
