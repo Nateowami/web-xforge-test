@@ -73,7 +73,9 @@ export class ProjectComponent extends DataLoadingComponent implements OnInit {
       .pipe(
         // Fetching the user doc during a check can bring in remote changes that trigger another check. To navigate to
         // the project only once, drop superseded checks and ignore repeated results.
-        switchMap(projectId => this.isProjectFound(userDoc, projectId).pipe(map(found => ({ projectId, found })))),
+        switchMap(projectId =>
+          this.isProjectFound(userDoc, projectId).pipe(map(found => ({ projectId: projectId, found: found })))
+        ),
         distinctUntilChanged((a, b) => a.projectId === b.projectId && a.found === b.found),
         quietTakeUntilDestroyed(this.destroyRef)
       )
