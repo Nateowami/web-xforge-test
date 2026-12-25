@@ -52,7 +52,7 @@ class TestEnvironment {
   readonly component: PageNotFoundComponent;
 
   constructor() {
-    // Return a simple UrlTree-like object. Stubbed per test because mocks are reset after each test.
+    // Return a simple UrlTree-like object
     when(mockedRouter.createUrlTree(anything(), anything())).thenReturn({
       toString: () => '/projects'
     } as UrlTree);
