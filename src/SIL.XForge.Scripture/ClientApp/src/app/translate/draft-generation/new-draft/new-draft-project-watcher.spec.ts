@@ -8,7 +8,8 @@ import { SFProjectService } from '../../../core/sf-project.service';
 import { BuildDto } from '../../../machine-api/build-dto';
 import { BuildStates } from '../../../machine-api/build-states';
 import { DraftGenerationService } from '../draft-generation.service';
-import { NewDraftLeaveReason, NewDraftProjectWatcher } from './new-draft-project-watcher';
+import { NewDraftAbortMode } from './new-draft-logic-handler';
+import { NewDraftProjectWatcher } from './new-draft-project-watcher';
 
 describe('NewDraftProjectWatcher', () => {
   it('reports the draft in progress flag turning on as a draft start', () => {
@@ -16,10 +17,10 @@ describe('NewDraftProjectWatcher', () => {
 
     env.target.setDraftInProgress(true);
 
-    expect(env.reasons).toEqual(['draft_started']);
+    expect(env.abortModes).toEqual(['draft_started']);
   });
 
-  it('reports only the draft start, and completes, when the sync that starting a draft causes follows', fakeAsync(() => {
+  it('reports a draft start before the syncs that it causes', fakeAsync(() => {
     const env = new TestEnvironment();
     env.watcher.armSyncWatch([SOURCE_ID]);
     tick();
@@ -29,18 +30,16 @@ describe('NewDraftProjectWatcher', () => {
     env.target.startSync();
     env.source.startSync();
 
-    expect(env.reasons).toEqual(['draft_started']);
-    expect(env.completed).toBeTrue();
+    expect(env.abortModes).toEqual(['draft_started', 'project_syncing', 'project_syncing']);
   }));
 
   it('reports a draft start when the flag is already on and the server has an active build', fakeAsync(() => {
     const env = new TestEnvironment({ draftInProgress: true });
-    expect(env.reasons).toEqual([]);
+    expect(env.abortModes).toEqual([]);
 
     env.respondToBuildRequest(BuildStates.Queued);
 
-    expect(env.reasons).toEqual(['draft_started']);
-    expect(env.completed).toBeTrue();
+    expect(env.abortModes).toEqual(['draft_started']);
     expect(env.initialCheckDone).toBeTrue();
   }));
 
@@ -50,18 +49,8 @@ describe('NewDraftProjectWatcher', () => {
     env.target.setDraftInProgress(false);
     env.respondToBuildRequest(BuildStates.Active);
 
-    expect(env.reasons).toEqual([]);
+    expect(env.abortModes).toEqual([]);
     expect(env.initialCheckDone).toBeTrue();
-  }));
-
-  it('reports a draft start once when it is seen both as a change and in the reply from the server', fakeAsync(() => {
-    const env = new TestEnvironment({ draftInProgress: true });
-
-    env.target.setDraftInProgress(false);
-    env.target.setDraftInProgress(true);
-    env.respondToBuildRequest(BuildStates.Queued);
-
-    expect(env.reasons).toEqual(['draft_started']);
   }));
 
   it('does not ask the server about a build when the flag is off', fakeAsync(() => {
@@ -81,8 +70,7 @@ describe('NewDraftProjectWatcher', () => {
     env.target.setDraftInProgress(true);
     env.source.startSync();
 
-    expect(env.reasons).toEqual(['project_syncing']);
-    expect(env.completed).toBeFalse();
+    expect(env.abortModes).toEqual(['project_syncing']);
   }));
 
   it('reports a draft start when a stale flag is cleared and then set again', () => {
@@ -91,7 +79,7 @@ describe('NewDraftProjectWatcher', () => {
     env.target.setDraftInProgress(false);
     env.target.setDraftInProgress(true);
 
-    expect(env.reasons).toEqual(['draft_started']);
+    expect(env.abortModes).toEqual(['draft_started']);
   });
 
   it('reports nothing while the own build request is in flight, and watches again once it fails', fakeAsync(() => {
@@ -105,28 +93,26 @@ describe('NewDraftProjectWatcher', () => {
     env.target.startSync();
     env.target.setDraftInProgress(false);
     env.watcher.setOwnBuildRequestInFlight(false);
-    expect(env.reasons).toEqual([]);
-    expect(env.completed).toBeFalse();
+    expect(env.abortModes).toEqual([]);
 
     env.source.startSync();
     env.target.setDraftInProgress(true);
-    expect(env.reasons).toEqual(['project_syncing', 'draft_started']);
-    expect(env.completed).toBeTrue();
+    expect(env.abortModes).toEqual(['project_syncing', 'draft_started']);
   }));
 
   it('only reports syncs once armed, and not for a project already syncing then', fakeAsync(() => {
     const env = new TestEnvironment({ targetSyncing: true });
 
     env.target.startSync();
-    expect(env.reasons).toEqual([]);
+    expect(env.abortModes).toEqual([]);
 
     env.watcher.armSyncWatch([SOURCE_ID]);
     tick();
     env.target.startSync();
-    expect(env.reasons).toEqual([]);
+    expect(env.abortModes).toEqual([]);
 
     env.source.startSync();
-    expect(env.reasons).toEqual(['project_syncing']);
+    expect(env.abortModes).toEqual(['project_syncing']);
   }));
 });
 
@@ -155,9 +141,8 @@ class TestEnvironment {
   readonly target = new FakeProjectDoc();
   readonly source = new FakeProjectDoc();
   readonly watcher: NewDraftProjectWatcher;
-  readonly reasons: NewDraftLeaveReason[] = [];
+  readonly abortModes: NewDraftAbortMode[] = [];
   readonly mockedDraftGenerationService = mock(DraftGenerationService);
-  completed = false;
   initialCheckDone = false;
   private readonly buildResponse$ = new Subject<BuildDto | undefined>();
 
@@ -172,15 +157,12 @@ class TestEnvironment {
 
     this.watcher = new NewDraftProjectWatcher(
       this.target.doc,
+      mode => this.abortModes.push(mode),
       instance(mockedProjectService),
       instance(this.mockedDraftGenerationService),
       instance(mock(ErrorReportingService)),
       destroyRef
     );
-    this.watcher.leave$.subscribe({
-      next: reason => this.reasons.push(reason),
-      complete: () => (this.completed = true)
-    });
     void this.watcher.initialCheck.then(() => (this.initialCheckDone = true));
   }
 
