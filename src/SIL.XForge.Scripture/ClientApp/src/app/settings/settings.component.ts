@@ -343,8 +343,8 @@ export class SettingsComponent extends DataLoadingComponent implements OnInit {
       return;
     }
     // Text that does not match a project or resource has no value, just like an empty box. Keep the saved source until
-    // the user selects another one or clears the box, rather than unsetting it as soon as they start typing. A disabled
-    // control, such as when the connection is lost, is neither valid nor invalid, so check that it is not valid.
+    // the user selects another one or clears the box, rather than unsetting it as soon as they start typing. Check
+    // `!valid` rather than `invalid`, because a disabled control (e.g. when offline) is neither valid nor invalid.
     if (!this.sourceParatextId.valid) {
       newValue = { ...newValue, sourceParatextId: this.previousFormValues.sourceParatextId };
     }
