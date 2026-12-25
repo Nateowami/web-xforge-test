@@ -99,7 +99,6 @@ import { BuildDto } from '../../machine-api/build-dto';
 import { BookChapterChooserComponent } from '../../shared/book-chapter-chooser/book-chapter-chooser.component';
 import { CopyrightBannerComponent } from '../../shared/copyright-banner/copyright-banner.component';
 import { NoticeComponent } from '../../shared/notice/notice.component';
-import { expectedBookChapters } from '../../shared/progress-service/progress.service';
 import {
   FlatTabInfo,
   TabAddRequestService,
@@ -123,7 +122,6 @@ import {
   TextComponent
 } from '../../shared/text/text.component';
 import {
-  booksFromScriptureRange,
   canInsertNote,
   formatFontSizeToRems,
   getUnsupportedTags,
@@ -142,6 +140,7 @@ import { DraftOptionsService } from '../draft-generation/draft-options.service';
 import { EditorDraftComponent } from './editor-draft/editor-draft.component';
 import { EditorHistoryComponent } from './editor-history/editor-history.component';
 import { EditorHistoryService } from './editor-history/editor-history.service';
+import { getEditorBooks, getEditorChapters } from './editor-location';
 import { EditorResourceComponent } from './editor-resource/editor-resource.component';
 import { LynxInsightStateService } from './lynx/insights/lynx-insight-state.service';
 import { LynxInsightsPanelComponent } from './lynx/insights/lynx-insights-panel/lynx-insights-panel.component';
@@ -754,11 +753,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
           return;
         }
 
-        const projectTexts: number[] = this.projectDoc.data.texts.map(t => t.bookNum);
-        const draftedBooks: number[] = booksFromScriptureRange(
-          this.projectDoc.data.translateConfig.draftConfig?.draftedScriptureRange
-        );
-        this.books = Array.from(new Set([...projectTexts, ...draftedBooks])).sort((a, b) => a - b);
+        this.books = getEditorBooks(this.projectDoc.data);
         if (!this.books.includes(bookNum)) {
           // The URL is for a book that is not in the project (or is not a valid book ID at all)
           this.loadingFinished();
@@ -767,11 +762,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
         }
         this.text = this.projectDoc.data.texts.find(t => t.bookNum === bookNum);
 
-        const allChapters: number = Math.max(
-          this.text?.chapters[this.text.chapters.length - 1]?.number ?? 1,
-          expectedBookChapters(Canon.bookNumberToId(bookNum))
-        );
-        this.chapters = Array.from({ length: allChapters }, (_, i) => i + 1);
+        this.chapters = getEditorChapters(this.projectDoc.data, bookNum);
 
         this.updateVerseNumber();
 
