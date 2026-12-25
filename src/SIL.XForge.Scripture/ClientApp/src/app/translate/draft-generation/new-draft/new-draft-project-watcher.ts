@@ -67,8 +67,8 @@ export class NewDraftProjectWatcher {
   /**
    * Call with true just before this user sends a build request, and with false if the request is rejected and the user
    * stays in the wizard. Changes made in between are held back, as an accepted request itself marks a draft in progress
-   * and starts syncs. A rejected request has changed nothing, so the held back changes were made by someone else and are
-   * reported then.
+   * and starts syncs. A request is normally rejected before it changes anything, so when that happens, the held back
+   * changes are taken to be someone else's and are reported.
    */
   setOwnBuildRequestInFlight(inFlight: boolean): void {
     this.ownBuildRequestInFlight = inFlight;
@@ -96,7 +96,6 @@ export class NewDraftProjectWatcher {
 
   private async watchSource(projectId: string): Promise<void> {
     try {
-      // Profile docs carry the sync status
       this.watchForSync(await this.projectService.getProfile(projectId));
     } catch (error) {
       this.errorReportingService.silentError(
