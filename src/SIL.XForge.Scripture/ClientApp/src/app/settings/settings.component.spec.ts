@@ -296,6 +296,30 @@ describe('SettingsComponent', () => {
         expect(env.statusDone(env.basedOnStatus)).not.toBeNull();
       }));
 
+      it('should keep the saved source when the connection drops while the Based On text is invalid', fakeAsync(() => {
+        const env = new TestEnvironment();
+        env.setupProject();
+        env.wait();
+        env.wait();
+        env.typeBasedOnText('not a real project');
+
+        // Going offline and online disables and enables the form, which emits its value each time
+        // SUT 1
+        env.onlineStatus = false;
+        expect(env.component.form.disabled).toBe(true);
+        env.onlineStatus = true;
+        expect(env.component.form.enabled).toBe(true);
+        verify(mockedSFProjectService.onlineUpdateSettings(anything(), anything())).never();
+        expect(env.statusNone(env.basedOnStatus)).toBe(true);
+
+        // The saved source is still known, so clearing the box unsets it
+        // SUT 2
+        env.typeBasedOnText('');
+        verify(
+          mockedSFProjectService.onlineUpdateSettings('project01', deepEqual({ sourceParatextId: 'unset' }))
+        ).once();
+      }));
+
       it('should display Based On project even if user is not a member', fakeAsync(() => {
         const env = new TestEnvironment();
         env.setupProject();
