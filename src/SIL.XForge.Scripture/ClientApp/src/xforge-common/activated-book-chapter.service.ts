@@ -54,7 +54,7 @@ export class ActivatedBookChapterService {
 
       chapter = resolveEditorChapter(projectProfile, projectUserConfigDoc, bookNum, chapter);
 
-      // emit undefined for the chapter if the project does not have it, since the editor can open chapters it lacks
+      // The editor can open chapters that are not in the project. Emit undefined for the chapter in that case.
       const textInfo: TextInfo | undefined = projectProfile.texts.find(t => t.bookNum === bookNum);
       if (textInfo?.chapters.find(c => c.number === chapter) == null) {
         chapter = undefined;
