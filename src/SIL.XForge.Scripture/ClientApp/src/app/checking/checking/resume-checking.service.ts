@@ -23,6 +23,7 @@ import { UserService } from 'xforge-common/user.service';
 import { areStringArraysEqual } from 'xforge-common/util/string-util';
 import { QuestionDoc } from '../../core/models/question-doc';
 import { SFProjectProfileDoc } from '../../core/models/sf-project-profile-doc';
+import { SFProjectUserConfigDoc } from '../../core/models/sf-project-user-config-doc';
 import { SFProjectService } from '../../core/sf-project.service';
 import { CheckingQuestionsService } from './checking-questions.service';
 import { ResumeBaseService } from './resume-base.service';
@@ -44,6 +45,8 @@ export class ResumeCheckingService extends ResumeBaseService {
    */
   readonly resumeLink$: Observable<string[] | undefined> = this.createLink();
 
+  protected readonly task = 'checking';
+
   constructor(
     private readonly questionService: CheckingQuestionsService,
     router: Router,
@@ -54,6 +57,14 @@ export class ResumeCheckingService extends ResumeBaseService {
     destroyRef: DestroyRef
   ) {
     super(router, userService, activatedProjectService, onlineStatusService, projectService, destroyRef);
+  }
+
+  protected async recordBookRoute(
+    configDoc: SFProjectUserConfigDoc,
+    bookNum: number,
+    routeChapterNum: number | undefined
+  ): Promise<void> {
+    await this.submitLocation(configDoc, bookNum, routeChapterNum ?? 1);
   }
 
   private createLink(): Observable<string[] | undefined> {
