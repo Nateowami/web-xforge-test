@@ -14,9 +14,11 @@ import {
   race,
   switchMap,
   takeWhile,
+  tap,
   timer
 } from 'rxjs';
-import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
+import { CommandError, CommandErrorCode, isNetworkError } from 'xforge-common/command.service';
+import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { SFProjectService } from '../../core/sf-project.service';
 import {
   DraftApplyJobStatus,
@@ -36,6 +38,12 @@ export const DRAFT_APPLY_STATUS_POLL_INTERVAL_MS = 5000;
  * silently drops the requests, SignalR can take minutes to give up.
  */
 export const DRAFT_APPLY_LISTENING_TIMEOUT_MS = 5000;
+
+/**
+ * How many times in a row the server can fail to give the status before giving up. This is only for errors that waiting
+ * for the connection to recover would not fix.
+ */
+export const DRAFT_APPLY_MAX_STATUS_FAILURES = 5;
 
 /** Progress in applying a draft. The last update has the final state. */
 export interface DraftApplyUpdate {
@@ -60,6 +68,7 @@ export class DraftApplyOutcomeUnknownError extends Error {}
 export class DraftApplyService {
   constructor(
     private readonly draftNotificationService: DraftNotificationService,
+    private readonly onlineStatusService: OnlineStatusService,
     private readonly projectService: SFProjectService
   ) {}
 
@@ -71,19 +80,42 @@ export class DraftApplyService {
    * @param startJob Asks the server to apply the draft, and returns the identifier of the background job.
    */
   applyDraft$(projectId: string, startJob: () => Promise<string>): Observable<DraftApplyUpdate> {
-    const notifications$: Observable<DraftApplyUpdate> = this.draftNotificationService
-      .draftApplyProgress$(projectId)
-      .pipe(map(state => ({ state })));
-    const outcome$: Observable<DraftApplyUpdate> = defer(() => this.startJob(projectId, startJob)).pipe(
-      switchMap(jobId =>
-        interval(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS).pipe(exhaustMap(() => this.getJobStatus(jobId)))
-      ),
-      // The state is only set once the job has finished
-      mergeMap(jobStatus => (jobStatus?.state == null ? EMPTY : of({ state: jobStatus.state, jobStatus: jobStatus })))
-    );
+    return defer(() => {
+      let statusFailures = 0;
 
-    // Notifications are subscribed to first, so that none are missed. Whichever source has the final state first wins.
-    return merge(notifications$, outcome$).pipe(takeWhile(update => !isDraftApplyFinished(update.state), true));
+      const notifications$: Observable<DraftApplyUpdate> = this.draftNotificationService
+        .draftApplyProgress$(projectId)
+        .pipe(
+          // While notifications arrive, the final one can be expected to as well, so there is no need to give up
+          tap(() => (statusFailures = 0)),
+          map(state => ({ state }))
+        );
+
+      const getJobStatus = async (jobId: string): Promise<DraftApplyJobStatus | undefined> => {
+        try {
+          const jobStatus: DraftApplyJobStatus | undefined =
+            await this.projectService.onlineGetApplyPreTranslationStatus(jobId);
+          statusFailures = 0;
+          return jobStatus;
+        } catch (err) {
+          if (this.isConnectionProblem(err)) return undefined;
+          statusFailures++;
+          if (this.isRefusal(err) || statusFailures >= DRAFT_APPLY_MAX_STATUS_FAILURES) {
+            throw new DraftApplyOutcomeUnknownError(err instanceof Error ? err.message : undefined);
+          }
+          return undefined;
+        }
+      };
+
+      const outcome$: Observable<DraftApplyUpdate> = defer(() => this.startJob(projectId, startJob)).pipe(
+        switchMap(jobId => interval(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS).pipe(exhaustMap(() => getJobStatus(jobId)))),
+        // The state is only set once the job has finished
+        mergeMap(jobStatus => (jobStatus?.state == null ? EMPTY : of({ state: jobStatus.state, jobStatus: jobStatus })))
+      );
+
+      // Notifications are subscribed to first, so that none are missed. Whichever source has the final state first wins.
+      return merge(notifications$, outcome$).pipe(takeWhile(update => !isDraftApplyFinished(update.state), true));
+    });
   }
 
   /** Starts the job once listening for notifications, or without them if that takes too long. */
@@ -94,20 +126,15 @@ export class DraftApplyService {
     return await startJob();
   }
 
-  /** Gets the status of the job, or undefined if it could not be retrieved this time. */
-  private async getJobStatus(jobId: string): Promise<DraftApplyJobStatus | undefined> {
-    try {
-      return await this.projectService.onlineGetApplyPreTranslationStatus(jobId);
-    } catch (err) {
-      if (
-        err instanceof CommandError &&
-        (err.code === CommandErrorCode.Forbidden || err.code === CommandErrorCode.NotFound)
-      ) {
-        // Asking again would fail the same way
-        throw new DraftApplyOutcomeUnknownError(err.message);
-      }
-      // Network errors and the like are temporary
-      return undefined;
-    }
+  /** Whether the server could not be reached, in which case it can be asked again once the connection recovers. */
+  private isConnectionProblem(err: unknown): boolean {
+    return isNetworkError(err) || !this.onlineStatusService.isOnline;
+  }
+
+  /** Whether the server will not give the status of the job, so that asking again would fail the same way. */
+  private isRefusal(err: unknown): boolean {
+    return (
+      err instanceof CommandError && (err.code === CommandErrorCode.Forbidden || err.code === CommandErrorCode.NotFound)
+    );
   }
 }
