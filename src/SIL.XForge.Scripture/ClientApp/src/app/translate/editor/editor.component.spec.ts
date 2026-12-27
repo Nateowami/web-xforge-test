@@ -83,6 +83,7 @@ import { SFProjectService } from '../../core/sf-project.service';
 import { TextDocService } from '../../core/text-doc.service';
 import { BuildDto } from '../../machine-api/build-dto';
 import { BuildStates } from '../../machine-api/build-states';
+import { BookChapterChooserComponent } from '../../shared/book-chapter-chooser/book-chapter-chooser.component';
 import { CopyrightBannerComponent } from '../../shared/copyright-banner/copyright-banner.component';
 import { provideCustomIcons } from '../../shared/custom-icons';
 import {
@@ -3953,6 +3954,47 @@ describe('EditorComponent', () => {
         expect(addTab).not.toHaveBeenCalled();
         env.dispose();
       }));
+
+      for (const { action, changeTabs } of [
+        {
+          action: 'closed',
+          changeTabs: (env: TestEnvironment) => env.component.tabState.removeTab('source', 1)
+        },
+        {
+          action: 'moved to the other tab group',
+          changeTabs: (env: TestEnvironment) =>
+            env.component.tabState.moveTab({ groupId: 'source', index: 1 }, { groupId: 'target', index: 1 })
+        }
+      ]) {
+        it(`should enable the book and chapter if the draft tab is ${action} while a draft is being applied`, fakeAsync(() => {
+          const env = new TestEnvironment();
+          when(mockedPermissionsService.canAccessDrafts(anything(), anything())).thenReturn(true);
+          when(mockedSFProjectService.hasDraft(anything(), anything(), anything())).thenReturn(true);
+          // Offline, a draft tab that replaces the moved one does not load, so does not report its own state
+          env.testOnlineStatusService.setIsOnline(false);
+          env.routeWithParams({ projectId: 'project01', bookId: 'LUK', chapter: '1' });
+          env.wait();
+          expect(env.component.tabState.getTabGroup('source')?.tabs[1].type).toEqual('draft');
+
+          const draftComponent: EditorDraftComponent = env.fixture.debugElement.query(
+            By.directive(EditorDraftComponent)
+          ).componentInstance;
+          draftComponent.draftCheckState = 'draft-applying';
+          env.wait();
+          const chooser: BookChapterChooserComponent = env.fixture.debugElement.query(
+            By.directive(BookChapterChooserComponent)
+          ).componentInstance;
+          expect(chooser.bookSelectDisabled).toBe(true);
+          expect(chooser.chapterSelectDisabled).toBe(true);
+
+          // SUT
+          changeTabs(env);
+          env.wait();
+          expect(chooser.bookSelectDisabled).toBe(false);
+          expect(chooser.chapterSelectDisabled).toBe(false);
+          env.dispose();
+        }));
+      }
 
       it('should add only one draft tab when changing chapter while the last build is being fetched', fakeAsync(() => {
         const env = new TestEnvironment();
