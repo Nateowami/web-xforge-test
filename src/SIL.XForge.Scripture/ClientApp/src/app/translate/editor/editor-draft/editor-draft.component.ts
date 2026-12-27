@@ -418,11 +418,12 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
     const scriptureRange: string = Canon.bookNumberToId(textDocId.bookNum) + ' ' + textDocId.chapterNum;
     const timestamp = new Date(this.selectedRevision.timestamp);
 
+    // This is deliberately not ended when the component is destroyed. The draft is still applied if the user closes the tab
+    // or leaves the editor, so the user still has to be told if that fails. It ends once the outcome is known.
     this.draftApplyService
       .applyDraft$(projectId, () =>
         this.projectService.onlineApplyPreTranslationToProject(projectId, scriptureRange, projectId, timestamp)
       )
-      .pipe(quietTakeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ state }) => this.updateDraftApplyState(textDocId, state),
         error: (err: unknown) => this.handleApplyDraftError(textDocId, err)
