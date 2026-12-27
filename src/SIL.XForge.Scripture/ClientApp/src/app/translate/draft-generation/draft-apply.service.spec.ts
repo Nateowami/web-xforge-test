@@ -2,10 +2,12 @@ import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { anything, mock, verify, when } from 'ts-mockito';
 import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
+import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { configureTestingModule } from 'xforge-common/test-utils';
 import { SFProjectService } from '../../core/sf-project.service';
 import {
   DRAFT_APPLY_LISTENING_TIMEOUT_MS,
+  DRAFT_APPLY_MAX_STATUS_FAILURES,
   DRAFT_APPLY_STATUS_POLL_INTERVAL_MS,
   DraftApplyOutcomeUnknownError,
   DraftApplyService,
@@ -19,12 +21,14 @@ import {
 import { DraftNotificationService } from './draft-notification.service';
 
 const mockDraftNotificationService = mock(DraftNotificationService);
+const mockOnlineStatusService = mock(OnlineStatusService);
 const mockProjectService = mock(SFProjectService);
 
 describe('DraftApplyService', () => {
   configureTestingModule(() => ({
     providers: [
       { provide: DraftNotificationService, useMock: mockDraftNotificationService },
+      { provide: OnlineStatusService, useMock: mockOnlineStatusService },
       { provide: SFProjectService, useMock: mockProjectService }
     ]
   }));
@@ -132,23 +136,73 @@ describe('DraftApplyService', () => {
     env.verifyStatusChecks(0);
   }));
 
-  it('keeps asking after a temporary error', fakeAsync(() => {
+  it('stops with an unknown outcome if the server keeps failing to give the status', fakeAsync(() => {
     const env = new TestEnvironment();
-    when(mockProjectService.onlineGetApplyPreTranslationStatus('job01'))
-      .thenReject(new CommandError(CommandErrorCode.Other, '504 Gateway Timeout'))
-      .thenResolve(env.finishedStatus);
+    env.rejectStatusChecks(CommandErrorCode.InternalError, 'Internal error');
     env.applyDraft();
 
-    tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
+    env.waitForStatusChecks(DRAFT_APPLY_MAX_STATUS_FAILURES - 1);
     expect(env.error).toBeUndefined();
-    tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
+
+    env.waitForStatusChecks(1);
+    expect(env.error).toBeInstanceOf(DraftApplyOutcomeUnknownError);
+    env.waitForStatusChecks(2);
+    env.verifyStatusChecks(DRAFT_APPLY_MAX_STATUS_FAILURES);
+  }));
+
+  it('only gives up on failures in a row', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.rejectStatusChecks(CommandErrorCode.InternalError, 'Internal error');
+    env.applyDraft();
+    env.waitForStatusChecks(DRAFT_APPLY_MAX_STATUS_FAILURES - 1);
+
+    env.resolveStatusChecks(env.unfinishedStatus);
+    env.waitForStatusChecks(1);
+    env.rejectStatusChecks(CommandErrorCode.InternalError, 'Internal error');
+    env.waitForStatusChecks(DRAFT_APPLY_MAX_STATUS_FAILURES - 1);
+    expect(env.error).toBeUndefined();
+
+    env.resolveStatusChecks(env.finishedStatus);
+    env.waitForStatusChecks(1);
+    expect(env.completed).toBe(true);
+  }));
+
+  it('does not give up while notifications arrive', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.rejectStatusChecks(CommandErrorCode.InternalError, 'Internal error');
+    env.applyDraft();
+
+    env.waitForStatusChecks(DRAFT_APPLY_MAX_STATUS_FAILURES - 1);
+    env.notifications$.next(env.chapterState);
+    env.waitForStatusChecks(DRAFT_APPLY_MAX_STATUS_FAILURES - 1);
+    env.notifications$.next(env.finalState);
+
+    expect(env.error).toBeUndefined();
+    expect(env.completed).toBe(true);
+  }));
+
+  it('keeps asking for as long as the server cannot be reached', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.rejectStatusChecks(CommandErrorCode.Other, '504 Gateway Timeout');
+    env.applyDraft();
+    env.waitForStatusChecks(DRAFT_APPLY_MAX_STATUS_FAILURES * 2);
+
+    // Without the service worker, requests made while offline do not fail with a 504
+    when(mockOnlineStatusService.isOnline).thenReturn(false);
+    env.rejectStatusChecks(CommandErrorCode.Other, '0 Unknown Error');
+    env.waitForStatusChecks(DRAFT_APPLY_MAX_STATUS_FAILURES * 2);
+    expect(env.error).toBeUndefined();
+
+    when(mockOnlineStatusService.isOnline).thenReturn(true);
+    env.resolveStatusChecks(env.finishedStatus);
+    env.waitForStatusChecks(1);
     expect(env.completed).toBe(true);
   }));
 
   for (const code of [CommandErrorCode.Forbidden, CommandErrorCode.NotFound]) {
     it(`stops with an unknown outcome if the server responds with ${CommandErrorCode[code]}`, fakeAsync(() => {
       const env = new TestEnvironment();
-      when(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).thenReject(new CommandError(code, 'No'));
+      env.rejectStatusChecks(code, 'No');
       env.applyDraft();
 
       tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS * 3);
@@ -174,6 +228,7 @@ class TestEnvironment {
     totalChapters: 0,
     status: DraftApplyStatus.Successful
   };
+  readonly unfinishedStatus: DraftApplyJobStatus = { finished: false, applied: [], failures: [] };
   readonly finishedStatus: DraftApplyJobStatus = {
     finished: true,
     state: this.finalState,
@@ -188,11 +243,8 @@ class TestEnvironment {
   constructor() {
     when(mockDraftNotificationService.draftApplyProgress$('project01')).thenReturn(this.notifications$);
     when(mockDraftNotificationService.whenListening('project01')).thenResolve();
-    when(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).thenResolve({
-      finished: false,
-      applied: [],
-      failures: []
-    });
+    when(mockOnlineStatusService.isOnline).thenReturn(true);
+    this.resolveStatusChecks(this.unfinishedStatus);
   }
 
   applyDraft(): void {
@@ -204,6 +256,18 @@ class TestEnvironment {
         error: (error: unknown) => (this.error = error)
       });
     tick();
+  }
+
+  resolveStatusChecks(status: DraftApplyJobStatus): void {
+    when(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).thenResolve(status);
+  }
+
+  rejectStatusChecks(code: CommandErrorCode, message: string): void {
+    when(mockProjectService.onlineGetApplyPreTranslationStatus('job01')).thenReject(new CommandError(code, message));
+  }
+
+  waitForStatusChecks(count: number): void {
+    tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS * count);
   }
 
   verifyStatusChecks(count: number): void {

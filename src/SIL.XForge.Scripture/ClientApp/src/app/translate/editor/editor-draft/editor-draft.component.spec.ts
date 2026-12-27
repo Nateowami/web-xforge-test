@@ -964,6 +964,65 @@ describe('EditorDraftComponent', () => {
       flush();
     }));
 
+    it('should show an error if the draft cannot be applied after the tab is closed', fakeAsync(() => {
+      when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), anything())).thenReturn(
+        of(draftHistory)
+      );
+      when(mockActivatedProjectService.changes$).thenReturn(
+        of({ data: createTestProjectProfile() } as SFProjectProfileDoc)
+      );
+      spyOn<any>(component, 'getTargetOps').and.returnValue(of([]));
+      fixture.detectChanges();
+      tick(EDITOR_READY_TIMEOUT);
+
+      let rejectRequest!: (error: unknown) => void;
+      when(
+        mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
+      ).thenReturn(new Promise((_, reject) => (rejectRequest = reject)));
+      component.applyDraft();
+      tick();
+
+      // SUT
+      fixture.destroy();
+      rejectRequest(new CommandError(CommandErrorCode.Other, 'Unknown error'));
+      tick();
+      verify(mockNoticeService.showError(anything())).once();
+      verify(mockErrorReportingService.silentError(anything(), anything())).once();
+      flush();
+    }));
+
+    it('should reload the chapter once the draft is applied, after the tab is closed', fakeAsync(() => {
+      when(mockDraftGenerationService.getGeneratedDraftHistory(anything(), anything(), anything())).thenReturn(
+        of(draftHistory)
+      );
+      when(mockActivatedProjectService.changes$).thenReturn(
+        of({ data: createTestProjectProfile() } as SFProjectProfileDoc)
+      );
+      spyOn<any>(component, 'getTargetOps').and.returnValue(of([]));
+      fixture.detectChanges();
+      tick(EDITOR_READY_TIMEOUT);
+
+      when(
+        mockSFProjectService.onlineApplyPreTranslationToProject(anything(), anything(), anything(), anything())
+      ).thenResolve('job01');
+      when(mockSFProjectService.onlineGetApplyPreTranslationStatus('job01')).thenResolve({
+        finished: true,
+        state: { bookNum: 0, chapterNum: 0, totalChapters: 0, status: DraftApplyStatus.Successful },
+        applied: ['GEN 1'],
+        failures: []
+      });
+      component.applyDraft();
+      tick();
+
+      // SUT
+      fixture.destroy();
+      tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS * 2);
+      verify(mockTextDocService.notifyChanges(anything())).once();
+      // Nothing is left running once the outcome is known
+      verify(mockSFProjectService.onlineGetApplyPreTranslationStatus('job01')).once();
+      flush();
+    }));
+
     it('should show snackbar if applying a draft fails', fakeAsync(() => {
       const testProjectDoc: SFProjectProfileDoc = {
         data: createTestProjectProfile()
