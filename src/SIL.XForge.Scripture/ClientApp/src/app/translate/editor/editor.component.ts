@@ -845,6 +845,18 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
       )
       .subscribe();
 
+    // The draft tab's component is destroyed when the tab is closed, and replaced when the tab moves to another tab group.
+    // It can then no longer report that applying a draft has ended, which would leave the book and chapter disabled.
+    this.tabState.tabs$
+      .pipe(
+        map(tabs => tabs.find(tab => tab.type === 'draft')),
+        distinctUntilChanged(
+          (previous, current) => previous?.id === current?.id && previous?.groupId === current?.groupId
+        ),
+        quietTakeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => (this.isApplyDraftInProgress = false));
+
     // Throttle bursts of sync scroll requests
     this.syncScrollRequested$
       .pipe(
