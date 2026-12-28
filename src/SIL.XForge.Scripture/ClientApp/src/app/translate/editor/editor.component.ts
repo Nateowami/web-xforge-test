@@ -139,6 +139,7 @@ import {
 import { BiblicalTermsComponent } from '../biblical-terms/biblical-terms.component';
 import { DraftGenerationService } from '../draft-generation/draft-generation.service';
 import { DraftOptionsService } from '../draft-generation/draft-options.service';
+import { ChapterDraftApplyService } from './editor-draft/chapter-draft-apply.service';
 import { EditorDraftComponent } from './editor-draft/editor-draft.component';
 import { EditorHistoryComponent } from './editor-history/editor-history.component';
 import { EditorHistoryService } from './editor-history/editor-history.service';
@@ -257,7 +258,6 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
   multiCursorViewers: MultiCursorViewer[] = [];
   target: TextComponent | undefined;
   draftTimestamp?: Date;
-  isApplyDraftInProgress: boolean = false;
   lynxInsightsEnabled = false;
   lynxAutoCorrectionsEnabled = false;
   readonly issueEmail = environment.issueEmail;
@@ -332,6 +332,7 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
     private readonly editorTabFactory: EditorTabFactoryService,
     private readonly editorTabPersistenceService: EditorTabPersistenceService,
     private readonly textDocService: TextDocService,
+    private readonly chapterDraftApplyService: ChapterDraftApplyService,
     private readonly draftGenerationService: DraftGenerationService,
     private readonly draftOptionsService: DraftOptionsService,
     private readonly destroyRef: DestroyRef,
@@ -412,6 +413,16 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
 
   get defaultShareRole(): SFProjectRole {
     return SF_DEFAULT_TRANSLATE_SHARE_ROLE;
+  }
+
+  /**
+   * Whether to keep the user on the current chapter because its draft is being applied. Not while offline, as the outcome
+   * will not be known until the connection is back, and the user should still be able to work on other chapters.
+   */
+  get isApplyDraftInProgress(): boolean {
+    if (this.projectId == null || this.bookNum == null || this.chapter == null) return false;
+    const textDocId = new TextDocId(this.projectId, this.bookNum, this.chapter);
+    return this.onlineStatusService.isOnline && this.chapterDraftApplyService.isApplying(textDocId);
   }
 
   get canShowSourceTab(): boolean {
@@ -844,18 +855,6 @@ export class EditorComponent extends DataLoadingComponent implements OnDestroy, 
         })
       )
       .subscribe();
-
-    // The draft tab's component is destroyed when the tab is closed, and replaced when the tab moves to another tab group.
-    // It can then no longer report that applying a draft has ended, which would leave the book and chapter disabled.
-    this.tabState.tabs$
-      .pipe(
-        map(tabs => tabs.find(tab => tab.type === 'draft')),
-        distinctUntilChanged(
-          (previous, current) => previous?.id === current?.id && previous?.groupId === current?.groupId
-        ),
-        quietTakeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe(() => (this.isApplyDraftInProgress = false));
 
     // Throttle bursts of sync scroll requests
     this.syncScrollRequested$

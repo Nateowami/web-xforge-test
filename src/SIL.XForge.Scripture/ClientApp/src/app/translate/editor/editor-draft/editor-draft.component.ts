@@ -1,5 +1,5 @@
 import { AsyncPipe, NgClass } from '@angular/common';
-import { AfterViewInit, Component, DestroyRef, EventEmitter, Input, OnChanges, Output, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, Input, OnChanges, ViewChild } from '@angular/core';
 import { MatOption } from '@angular/material/autocomplete';
 import { MatButton } from '@angular/material/button';
 import { MatFormField } from '@angular/material/form-field';
@@ -34,12 +34,9 @@ import {
   throttleTime
 } from 'rxjs';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
-import { CommandError, CommandErrorCode, isNetworkError } from 'xforge-common/command.service';
 import { DialogService } from 'xforge-common/dialog.service';
-import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { I18nService } from 'xforge-common/i18n.service';
 import { Locale } from 'xforge-common/models/i18n-locale';
-import { NoticeService } from 'xforge-common/notice.service';
 import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { filterNullish, quietTakeUntilDestroyed } from 'xforge-common/util/rxjs-util';
 import { isString } from '../../../../type-utils';
@@ -47,27 +44,21 @@ import { TextDocId } from '../../../core/models/text-doc';
 import { Revision } from '../../../core/paratext.service';
 import { ProjectNotificationService } from '../../../core/project-notification.service';
 import { SFProjectService } from '../../../core/sf-project.service';
-import { TextDocService } from '../../../core/text-doc.service';
 import { BuildDto } from '../../../machine-api/build-dto';
 import { BuildStates } from '../../../machine-api/build-states';
 import { NoticeComponent } from '../../../shared/notice/notice.component';
 import { TextComponent } from '../../../shared/text/text.component';
 import { DisplayConfidenceComponent } from '../../draft-generation/build-confidences/display-confidence.component';
-import { DraftApplyOutcomeUnknownError, DraftApplyService } from '../../draft-generation/draft-apply.service';
 import { DraftGenerationService } from '../../draft-generation/draft-generation.service';
 import { DraftHandlingService } from '../../draft-generation/draft-handling.service';
-import {
-  DraftApplyState,
-  DraftApplyStatus,
-  isDraftApplyFinished
-} from '../../draft-generation/draft-import-wizard/draft-import-wizard.component';
 import { DraftOptionsService } from '../../draft-generation/draft-options.service';
 import { DraftPreviewBooksComponent } from '../../draft-generation/draft-preview-books/draft-preview-books.component';
 import { hasLowConfidence } from '../../draft-generation/draft-utils';
 import { DraftingEngineService } from '../../draft-generation/drafting-engine/drafting-engine.service';
 import { HistoryRevisionFormatPipe } from '../editor-history/history-chooser/history-revision-format.pipe';
+import { ChapterDraftApplyService } from './chapter-draft-apply.service';
 
-type DraftCheckState = 'draft-unknown' | 'draft-present' | 'draft-empty' | 'draft-applying';
+type DraftCheckState = 'draft-unknown' | 'draft-present' | 'draft-empty';
 
 @Component({
   selector: 'app-editor-draft',
@@ -101,8 +92,6 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   @Input() fontSize?: string;
   @Input() timestamp?: Date;
 
-  @Output() applyInProgress: EventEmitter<boolean> = new EventEmitter();
-
   @ViewChild(TextComponent) draftText!: TextComponent;
 
   inputChanged$ = new BehaviorSubject<TextDocId | undefined>(this.textDocId);
@@ -110,11 +99,11 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
   generateDraftUrl?: string;
   targetProject?: SFProjectProfile;
   textDocId?: TextDocId;
+  draftCheckState: DraftCheckState = 'draft-unknown';
   canSelectDraft = false;
   isDraftApplied = false;
   userAppliedDraft = false;
 
-  private _draftCheckState: DraftCheckState = 'draft-unknown';
   private selectedRevisionSubject = new BehaviorSubject<Revision | undefined>(undefined);
   private selectedRevision$ = this.selectedRevisionSubject.asObservable();
 
@@ -143,20 +132,17 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
 
   constructor(
     private readonly activatedProjectService: ActivatedProjectService,
+    private readonly chapterDraftApplyService: ChapterDraftApplyService,
     private readonly destroyRef: DestroyRef,
     private readonly dialogService: DialogService,
-    private readonly draftApplyService: DraftApplyService,
     private readonly draftGenerationService: DraftGenerationService,
     private readonly draftHandlingService: DraftHandlingService,
     private readonly draftOptionsService: DraftOptionsService,
     protected readonly draftingEngines: DraftingEngineService,
-    private readonly errorReportingService: ErrorReportingService,
     private readonly i18n: I18nService,
     private readonly projectService: SFProjectService,
     readonly onlineStatusService: OnlineStatusService,
-    private readonly noticeService: NoticeService,
     private readonly router: Router,
-    private readonly textDocService: TextDocService,
     projectNotificationService: ProjectNotificationService
   ) {
     // When build notifications are received, reload the build history
@@ -168,15 +154,20 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
         quietTakeUntilDestroyed(this.destroyRef)
       )
       .subscribe(projectId => this.refreshBuildHistory(projectId));
+
+    this.chapterDraftApplyService.finished$
+      .pipe(
+        filter(({ textDocId }) => this.isCurrentChapter(textDocId)),
+        quietTakeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ successful }) => {
+        this.isDraftApplied = successful;
+        this.userAppliedDraft = successful;
+      });
   }
 
-  get draftCheckState(): DraftCheckState {
-    return this._draftCheckState;
-  }
-
-  set draftCheckState(value: DraftCheckState) {
-    this.applyInProgress.emit(value === 'draft-applying');
-    this._draftCheckState = value;
+  get isApplyingDraft(): boolean {
+    return this.textDocId != null && this.chapterDraftApplyService.isApplying(this.textDocId);
   }
 
   get bookId(): string {
@@ -409,78 +400,11 @@ export class EditorDraftComponent implements AfterViewInit, OnChanges {
       }
     }
 
-    // Immediately update the UI when the draft is applied (disable the button) rather than waiting on the network
-    this.draftCheckState = 'draft-applying';
-
-    // The user can move to another chapter before the outcome is known, so keep track of which chapter this is for
-    const textDocId: TextDocId = this.textDocId;
-    const projectId: string = textDocId.projectId;
-    const scriptureRange: string = Canon.bookNumberToId(textDocId.bookNum) + ' ' + textDocId.chapterNum;
-    const timestamp = new Date(this.selectedRevision.timestamp);
-
-    // This is deliberately not ended when the component is destroyed. The draft is still applied if the user closes the tab
-    // or leaves the editor, so the user still has to be told if that fails. It ends once the outcome is known.
-    this.draftApplyService
-      .applyDraft$(projectId, () =>
-        this.projectService.onlineApplyPreTranslationToProject(projectId, scriptureRange, projectId, timestamp)
-      )
-      .subscribe({
-        next: ({ state }) => this.updateDraftApplyState(textDocId, state),
-        error: (err: unknown) => this.handleApplyDraftError(textDocId, err)
-      });
-  }
-
-  /**
-   * Handler for progress in applying a draft, which comes from SignalR notifications or from asking the server.
-   *
-   * @param textDocId The chapter that the draft is being applied to, which may no longer be the current chapter.
-   * @param draftApplyState The draft apply state from the backend.
-   */
-  updateDraftApplyState(textDocId: TextDocId, draftApplyState: DraftApplyState): void {
-    const isFinished: boolean = isDraftApplyFinished(draftApplyState);
-    if (isFinished) void this.textDocService.notifyChanges(textDocId);
-    if (!this.isCurrentChapter(textDocId)) return;
-    if (isFinished) {
-      this.draftCheckState = 'draft-present';
-      this.isDraftApplied = draftApplyState.status === DraftApplyStatus.Successful;
-      this.userAppliedDraft = this.isDraftApplied;
-    } else {
-      // Ensure that the UI reflects that a draft is being applied
-      this.draftCheckState = 'draft-applying';
-    }
+    this.chapterDraftApplyService.applyDraft(this.textDocId, new Date(this.selectedRevision.timestamp));
   }
 
   private isCurrentChapter(textDocId: TextDocId): boolean {
     return textDocId.toString() === this.textDocId?.toString();
-  }
-
-  private handleApplyDraftError(textDocId: TextDocId, err: unknown): void {
-    if (this.isCurrentChapter(textDocId) && this.draftCheckState === 'draft-applying') {
-      this.draftCheckState = 'draft-present';
-    }
-
-    if (err instanceof DraftApplyOutcomeUnknownError) {
-      // The draft may have been applied, so reload the chapter as if it was, and let the user check it
-      void this.textDocService.notifyChanges(textDocId);
-      this.noticeService.show(
-        this.i18n.translateStatic('editor_draft_tab.apply_outcome_unknown', {
-          bookChapterName: this.i18n.localizeBookChapter(textDocId.bookNum, textDocId.chapterNum)
-        })
-      );
-      return;
-    }
-
-    if (err instanceof CommandError && err.code === CommandErrorCode.Forbidden) {
-      this.noticeService.showError(this.i18n.translateStatic('editor_draft_tab.permission_error'));
-    } else {
-      this.noticeService.showError(this.i18n.translateStatic('editor_draft_tab.error_applying_draft'));
-      if (!isNetworkError(err)) {
-        this.errorReportingService.silentError(
-          'Error applying a draft to a chapter',
-          ErrorReportingService.normalizeError(err)
-        );
-      }
-    }
   }
 
   private refreshBuildHistory(projectId: string): void {
