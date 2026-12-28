@@ -7,11 +7,12 @@
 
 .dialog-container {
   max-width: 560px;
-  // Keep the title and buttons on screen by shrinking the dialog content, however many lines they wrap to.
+  // When the dialog would be taller than the screen, shrink its content so that the title and buttons stay visible.
   display: flex;
   flex-direction: column;
-  // 100vh ignores a mobile browser's address bar, which would push the buttons off screen, so it is only the fallback for
-  // browsers without dvh. A percentage has no effect here because Material's dialog elements have no definite height.
+  // dvh leaves room for a mobile browser's address bar, which could otherwise push the buttons off screen. vh is the
+  // fallback for browsers without dvh. A percentage has no effect here because Material's dialog elements have no
+  // definite height.
   max-height: 100vh;
   max-height: 100dvh;
 }
@@ -58,7 +59,7 @@ app-text {
 }
 
 // On short viewports (e.g. a phone in landscape) the max-height of app-text above approaches zero, hiding the text.
-// Instead, let the text fill whatever the chapter picker and a two-line selection preview leave of the dialog content.
+// Instead, let the text fill the dialog content around the chapter picker and a selection preview cut to two lines.
 @media (max-height: 35rem) {
   app-text {
     max-height: none;
