@@ -104,6 +104,7 @@ import { DraftGenerationService } from '../draft-generation/draft-generation.ser
 import { DraftNotificationService } from '../draft-generation/draft-notification.service';
 import { DraftOptionsService } from '../draft-generation/draft-options.service';
 import { DraftPreviewBooksComponent } from '../draft-generation/draft-preview-books/draft-preview-books.component';
+import { ChapterDraftApplyService } from './editor-draft/chapter-draft-apply.service';
 import { EditorDraftComponent } from './editor-draft/editor-draft.component';
 import { HistoryRevisionFormatPipe } from './editor-history/history-chooser/history-revision-format.pipe';
 import { EditorComponent } from './editor.component';
@@ -3955,46 +3956,34 @@ describe('EditorComponent', () => {
         env.dispose();
       }));
 
-      for (const { action, changeTabs } of [
-        {
-          action: 'closed',
-          changeTabs: (env: TestEnvironment) => env.component.tabState.removeTab('source', 1)
-        },
-        {
-          action: 'moved to the other tab group',
-          changeTabs: (env: TestEnvironment) =>
-            env.component.tabState.moveTab({ groupId: 'source', index: 1 }, { groupId: 'target', index: 1 })
-        }
-      ]) {
-        it(`should enable the book and chapter if the draft tab is ${action} while a draft is being applied`, fakeAsync(() => {
-          const env = new TestEnvironment();
-          when(mockedPermissionsService.canAccessDrafts(anything(), anything())).thenReturn(true);
-          when(mockedSFProjectService.hasDraft(anything(), anything(), anything())).thenReturn(true);
-          // Offline, a draft tab that replaces the moved one does not load, so does not report its own state
-          env.testOnlineStatusService.setIsOnline(false);
-          env.routeWithParams({ projectId: 'project01', bookId: 'LUK', chapter: '1' });
-          env.wait();
-          expect(env.component.tabState.getTabGroup('source')?.tabs[1].type).toEqual('draft');
+      it('should disable the book and chapter while the draft of the current chapter is being applied', fakeAsync(() => {
+        const env = new TestEnvironment();
+        const isApplying: jasmine.Spy = spyOn(TestBed.inject(ChapterDraftApplyService), 'isApplying');
+        isApplying.and.callFake(textDocId => textDocId.toString() === 'project01:LUK:1:target');
+        env.routeWithParams({ projectId: 'project01', bookId: 'LUK', chapter: '1' });
+        env.wait();
+        const chooser: BookChapterChooserComponent = env.fixture.debugElement.query(
+          By.directive(BookChapterChooserComponent)
+        ).componentInstance;
+        expect(chooser.bookSelectDisabled).toBe(true);
+        expect(chooser.chapterSelectDisabled).toBe(true);
 
-          const draftComponent: EditorDraftComponent = env.fixture.debugElement.query(
-            By.directive(EditorDraftComponent)
-          ).componentInstance;
-          draftComponent.draftCheckState = 'draft-applying';
-          env.wait();
-          const chooser: BookChapterChooserComponent = env.fixture.debugElement.query(
-            By.directive(BookChapterChooserComponent)
-          ).componentInstance;
-          expect(chooser.bookSelectDisabled).toBe(true);
-          expect(chooser.chapterSelectDisabled).toBe(true);
+        // The outcome cannot be known while offline, so the user is not kept waiting for it
+        env.testOnlineStatusService.setIsOnline(false);
+        env.wait();
+        expect(chooser.bookSelectDisabled).toBe(false);
+        expect(chooser.chapterSelectDisabled).toBe(false);
 
-          // SUT
-          changeTabs(env);
-          env.wait();
-          expect(chooser.bookSelectDisabled).toBe(false);
-          expect(chooser.chapterSelectDisabled).toBe(false);
-          env.dispose();
-        }));
-      }
+        env.testOnlineStatusService.setIsOnline(true);
+        env.wait();
+        expect(chooser.chapterSelectDisabled).toBe(true);
+
+        isApplying.and.returnValue(false);
+        env.wait();
+        expect(chooser.bookSelectDisabled).toBe(false);
+        expect(chooser.chapterSelectDisabled).toBe(false);
+        env.dispose();
+      }));
 
       it('should add only one draft tab when changing chapter while the last build is being fetched', fakeAsync(() => {
         const env = new TestEnvironment();
