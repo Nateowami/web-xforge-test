@@ -48,8 +48,8 @@ export const DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS = 1000;
 export const DRAFT_APPLY_LISTENING_TIMEOUT_MS = 5000;
 
 /**
- * How many times in a row the server can fail to give the status before giving up. This is only for errors that waiting
- * for the connection to recover would not fix.
+ * How many times in a row the server can fail to give the status before giving up. Failures to reach the server are not
+ * counted, as the server can be asked again once the connection recovers.
  */
 export const DRAFT_APPLY_MAX_STATUS_FAILURES = 5;
 

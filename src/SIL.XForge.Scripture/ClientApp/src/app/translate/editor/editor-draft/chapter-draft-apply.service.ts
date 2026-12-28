@@ -41,7 +41,10 @@ export class ChapterDraftApplyService {
     private readonly textDocService: TextDocService
   ) {}
 
-  /** Emits when the server has finished applying a draft. Does not emit if it could not start, or the outcome is unknown. */
+  /**
+   * Emits when the server has finished applying a draft, successfully or not. Does not emit if applying it could not be
+   * started, or if the outcome is unknown.
+   */
   get finished$(): Observable<ChapterDraftApplyResult> {
     return this._finished$;
   }
@@ -72,8 +75,9 @@ export class ChapterDraftApplyService {
       .subscribe({
         next: ({ state }) => {
           const successful: boolean = state.status === DraftApplyStatus.Successful;
-          // The server reports any exception itself. The notice names the chapter, as the user may have moved to another one.
           if (!successful) {
+            // The notice names the chapter, as the user may have moved to another one. The failure is not reported to
+            // errorReportingService, because the server reports any exception itself.
             this.noticeService.showError(
               this.i18n.translateStatic('editor_draft_tab.error_applying_draft_to_chapter', {
                 bookChapterName: this.i18n.localizeBookChapter(textDocId.bookNum, textDocId.chapterNum)
