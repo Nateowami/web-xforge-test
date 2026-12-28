@@ -420,7 +420,9 @@ describe('TextChooserDialogComponent', () => {
     const lineHeight = parseFloat(window.getComputedStyle(selectionPreview).lineHeight);
     expect(lineHeight).toBeGreaterThan(0);
     expect(scriptureText.offsetHeight).toBeGreaterThanOrEqual(4 * lineHeight);
+    // The preview has room for two lines, with no margin above them that would cut off the second.
     expect(selectionPreview.offsetHeight).toBeGreaterThanOrEqual(2 * lineHeight);
+    expect(window.getComputedStyle(selectionPreview.querySelector('p')!).marginTop).toBe('0px');
     // Nothing is scrolled out of view, and the error is outside of the part that could scroll.
     expect(dialogContent.scrollHeight).toBeLessThanOrEqual(dialogContent.clientHeight);
     expect(env.errorMessage).not.toBeNull();
