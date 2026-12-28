@@ -10,7 +10,10 @@
   // Keep the title and buttons on screen by shrinking the dialog content, however many lines they wrap to.
   display: flex;
   flex-direction: column;
+  // 100vh ignores a mobile browser's address bar, which would push the buttons off screen, so it is only the fallback for
+  // browsers without dvh. A percentage has no effect here because Material's dialog elements have no definite height.
   max-height: 100vh;
+  max-height: 100dvh;
 }
 
 .select-chapter {
@@ -65,6 +68,9 @@ app-text {
   .selection-preview {
     height: 3em;
     margin-top: 0.5em;
+    > p {
+      margin-top: 0;
+    }
   }
 }
 
