@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
-import { anything, mock, verify, when } from 'ts-mockito';
+import { anything, deepEqual, mock, verify, when } from 'ts-mockito';
 import { CommandError, CommandErrorCode } from 'xforge-common/command.service';
 import { ErrorReportingService } from 'xforge-common/error-reporting.service';
 import { I18nService } from 'xforge-common/i18n.service';
@@ -69,6 +69,7 @@ describe('ChapterDraftApplyService', () => {
     expect(env.service.isApplying(env.chapter)).toBe(false);
     expect(env.results).toEqual([{ textDocId: env.chapter, successful: true }]);
     verify(mockTextDocService.notifyChanges(env.chapter)).once();
+    verify(mockNoticeService.showError(anything())).never();
   });
 
   it('reports that applying the draft was not successful', () => {
@@ -79,6 +80,9 @@ describe('ChapterDraftApplyService', () => {
 
     expect(env.service.isApplying(env.chapter)).toBe(false);
     expect(env.results).toEqual([{ textDocId: env.chapter, successful: false }]);
+    verify(mockNoticeService.showError('Failed: Genesis 2')).once();
+    // The server has already reported the cause
+    verify(mockErrorReportingService.silentError(anything(), anything())).never();
   });
 
   it('asks the user to check the chapter if the outcome is unknown', () => {
@@ -139,6 +143,13 @@ class TestEnvironment {
 
   constructor() {
     when(mockDraftApplyService.applyDraft$('project01', anything())).thenReturn(this.updates$);
+    when(mockI18nService.localizeBookChapter(1, 2)).thenReturn('Genesis 2');
+    when(
+      mockI18nService.translateStatic(
+        'editor_draft_tab.error_applying_draft_to_chapter',
+        deepEqual({ bookChapterName: 'Genesis 2' })
+      )
+    ).thenReturn('Failed: Genesis 2');
     this.service = TestBed.inject(ChapterDraftApplyService);
     this.service.finished$.subscribe(result => this.results.push(result));
   }

@@ -71,8 +71,17 @@ export class ChapterDraftApplyService {
       )
       .subscribe({
         next: ({ state }) => {
+          const successful: boolean = state.status === DraftApplyStatus.Successful;
+          // The server has already reported the cause, and the user may have moved to another chapter
+          if (!successful) {
+            this.noticeService.showError(
+              this.i18n.translateStatic('editor_draft_tab.error_applying_draft_to_chapter', {
+                bookChapterName: this.i18n.localizeBookChapter(textDocId.bookNum, textDocId.chapterNum)
+              })
+            );
+          }
           void this.textDocService.notifyChanges(textDocId);
-          this._finished$.next({ textDocId: textDocId, successful: state.status === DraftApplyStatus.Successful });
+          this._finished$.next({ textDocId: textDocId, successful: successful });
         },
         error: (err: unknown) => this.handleError(textDocId, err)
       });
