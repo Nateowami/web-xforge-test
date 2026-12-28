@@ -6,6 +6,7 @@ import { OnlineStatusService } from 'xforge-common/online-status.service';
 import { configureTestingModule } from 'xforge-common/test-utils';
 import { SFProjectService } from '../../core/sf-project.service';
 import {
+  DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS,
   DRAFT_APPLY_LISTENING_TIMEOUT_MS,
   DRAFT_APPLY_MAX_STATUS_FAILURES,
   DRAFT_APPLY_STATUS_POLL_INTERVAL_MS,
@@ -33,17 +34,53 @@ describe('DraftApplyService', () => {
     ]
   }));
 
-  it('emits notifications and completes with the final one, without asking the server', fakeAsync(() => {
+  it('emits notifications, and asks the server how the job ended once the final one arrives', fakeAsync(() => {
     const env = new TestEnvironment();
     env.applyDraft();
 
     env.notifications$.next(env.chapterState);
-    env.notifications$.next(env.finalState);
-    tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS * 2);
+    expect(env.updates).toEqual([{ state: env.chapterState }]);
 
-    expect(env.updates).toEqual([{ state: env.chapterState }, { state: env.finalState }]);
+    env.finishJob();
+    expect(env.updates).toEqual([
+      { state: env.chapterState },
+      { state: env.finalState, jobStatus: env.finishedStatus }
+    ]);
     expect(env.completed).toBe(true);
-    env.verifyStatusChecks(0);
+    env.verifyStatusChecks(1);
+  }));
+
+  it('keeps following the job when the final notification is from another job', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.applyDraft();
+
+    env.notifications$.next(env.finalState);
+    tick(DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS);
+    env.verifyStatusChecks(1);
+    expect(env.updates).toEqual([]);
+    expect(env.completed).toBe(false);
+
+    // The outcome is that of this job, not of the one that was successful
+    env.notifications$.next(env.chapterState);
+    env.finishJob({ ...env.finishedStatus, state: { ...env.finalState, status: DraftApplyStatus.Failed } });
+    expect(env.updates.map(update => update.state.status)).toEqual([
+      DraftApplyStatus.Successful,
+      DraftApplyStatus.Failed
+    ]);
+    expect(env.completed).toBe(true);
+  }));
+
+  it('uses a final notification that arrives before the identifier of the job', fakeAsync(() => {
+    const env = new TestEnvironment();
+    let returnJobId!: (jobId: string) => void;
+    env.startJob.and.returnValue(new Promise(resolve => (returnJobId = resolve)));
+    env.applyDraft();
+    env.finishJob();
+    expect(env.completed).toBe(false);
+
+    returnJobId('job01');
+    tick(DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS);
+    expect(env.completed).toBe(true);
   }));
 
   it('starts the job only once listening for notifications', fakeAsync(() => {
@@ -59,7 +96,7 @@ describe('DraftApplyService', () => {
     startListening();
     tick();
     expect(env.startJob).toHaveBeenCalledTimes(1);
-    env.notifications$.next(env.finalState);
+    env.finishJob();
   }));
 
   it('starts the job without notifications if listening for them takes too long', fakeAsync(() => {
@@ -76,9 +113,9 @@ describe('DraftApplyService', () => {
     env.verifyStatusChecks(1);
 
     // A notification that arrives after all is still used
-    env.notifications$.next(env.finalState);
-    expect(env.updates).toEqual([{ state: env.finalState }]);
+    env.finishJob();
     expect(env.completed).toBe(true);
+    env.verifyStatusChecks(2);
   }));
 
   it('errors if the job cannot be started', fakeAsync(() => {
@@ -125,15 +162,18 @@ describe('DraftApplyService', () => {
     expect(env.completed).toBe(true);
   }));
 
-  it('stops asking the server once the final notification arrives', fakeAsync(() => {
+  it('stops asking the server once the job is known to have ended after the final notification', fakeAsync(() => {
     const env = new TestEnvironment();
     env.applyDraft();
+    env.waitForStatusChecks(1);
+    env.verifyStatusChecks(1);
 
-    env.notifications$.next(env.finalState);
+    env.finishJob();
+    env.verifyStatusChecks(2);
+    expect(env.completed).toBe(true);
+
     tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS * 2);
-
-    expect(env.updates).toEqual([{ state: env.finalState }]);
-    env.verifyStatusChecks(0);
+    env.verifyStatusChecks(2);
   }));
 
   it('stops with an unknown outcome if the server keeps failing to give the status', fakeAsync(() => {
@@ -175,7 +215,7 @@ describe('DraftApplyService', () => {
     env.waitForStatusChecks(DRAFT_APPLY_MAX_STATUS_FAILURES - 1);
     env.notifications$.next(env.chapterState);
     env.waitForStatusChecks(DRAFT_APPLY_MAX_STATUS_FAILURES - 1);
-    env.notifications$.next(env.finalState);
+    env.finishJob();
 
     expect(env.error).toBeUndefined();
     expect(env.completed).toBe(true);
@@ -256,6 +296,13 @@ class TestEnvironment {
         error: (error: unknown) => (this.error = error)
       });
     tick();
+  }
+
+  /** Has the job send its final notification, and then end with the specified status. */
+  finishJob(status: DraftApplyJobStatus = this.finishedStatus): void {
+    this.notifications$.next(this.finalState);
+    this.resolveStatusChecks(status);
+    tick(DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS);
   }
 
   resolveStatusChecks(status: DraftApplyJobStatus): void {

@@ -33,7 +33,7 @@ import {
   ProgressService,
   ProjectProgress
 } from '../../../shared/progress-service/progress.service';
-import { DRAFT_APPLY_STATUS_POLL_INTERVAL_MS } from '../draft-apply.service';
+import { DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS, DRAFT_APPLY_STATUS_POLL_INTERVAL_MS } from '../draft-apply.service';
 import { DraftNotificationService } from '../draft-notification.service';
 import {
   DraftApplyJobStatus,
@@ -370,7 +370,7 @@ describe('DraftImportWizardComponent', () => {
     verify(mockMatDialogRef.close(true)).once();
   }));
 
-  describe('when notifications are missed', () => {
+  describe('when notifications are missed or from another job', () => {
     const finalState = (status: DraftApplyStatus, message?: string): DraftApplyState => ({
       bookNum: 0,
       chapterNum: 0,
@@ -462,20 +462,20 @@ describe('DraftImportWizardComponent', () => {
       expect(env.component.importComplete).toBe(true);
     }));
 
-    it('does not check the job status if the final notification was received', fakeAsync(() => {
-      const env = startImport({
-        finished: true,
-        state: finalState(DraftApplyStatus.Failed),
-        applied: [],
-        failures: []
-      });
-
-      env.importDraft();
-      tick(DRAFT_APPLY_STATUS_POLL_INTERVAL_MS);
+    it('uses only the outcome of its own job when another job fails to apply the same chapter', fakeAsync(() => {
+      const env = startImport({ finished: false, applied: [], failures: [] });
+      env.notify({ bookNum: 1, chapterNum: 30, totalChapters: 0, status: DraftApplyStatus.Failed });
+      env.notify(finalState(DraftApplyStatus.Failed));
+      tick(DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS);
       env.wait();
+      expect(env.component.isImporting).toBe(true);
 
+      // SUT
+      env.importDraft(['GEN 30', 'GEN 31', 'GEN 32']);
       expect(env.component.importComplete).toBe(true);
       expect(env.component.importError).toBeUndefined();
+      expect(env.component.importProgress[0].completedChapters).toEqual([30, 31, 32]);
+      expect(env.component.importProgress[0].failedChapters).toEqual([]);
     }));
   });
 
@@ -802,19 +802,32 @@ class TestEnvironment {
     this.wait();
   }
 
-  importDraft(): void {
+  notify(state: DraftApplyState): void {
+    this.draftApplyProgress$.next(state);
+    this.wait();
+  }
+
+  importDraft(applied: string[] = []): void {
     // Ensure that the draft import was started
     verify(
       mockProjectService.onlineApplyPreTranslationToProject('project01', anything(), anything(), anything())
     ).once();
 
-    // Have the backend notify that the draft is imported
-    this.draftApplyProgress$.next({
+    // Have the backend notify that a draft is imported, and say that it was this one
+    const state: DraftApplyState = {
       bookNum: 0,
       chapterNum: 0,
       status: DraftApplyStatus.Successful,
       totalChapters: 0
+    };
+    when(mockProjectService.onlineGetApplyPreTranslationStatus(anything())).thenResolve({
+      finished: true,
+      state: state,
+      applied: applied,
+      failures: []
     });
+    this.notify(state);
+    tick(DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS);
     this.wait();
   }
 

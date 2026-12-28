@@ -72,7 +72,7 @@ export class ChapterDraftApplyService {
       .subscribe({
         next: ({ state }) => {
           const successful: boolean = state.status === DraftApplyStatus.Successful;
-          // The server has already reported the cause, and the user may have moved to another chapter
+          // The server reports any exception itself. The notice names the chapter, as the user may have moved to another one.
           if (!successful) {
             this.noticeService.showError(
               this.i18n.translateStatic('editor_draft_tab.error_applying_draft_to_chapter', {

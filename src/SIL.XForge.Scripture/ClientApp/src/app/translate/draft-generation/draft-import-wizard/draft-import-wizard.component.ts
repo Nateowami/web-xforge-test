@@ -845,7 +845,7 @@ export class DraftImportWizardComponent implements OnInit {
       .pipe(quietTakeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ state, jobStatus }) => {
-          if (jobStatus != null) this.replayMissedChapters(sourceProjectId, jobStatus);
+          if (jobStatus != null) this.setChaptersFromJobStatus(jobStatus);
           this.updateDraftApplyState(sourceProjectId, state);
         },
         error: (error: unknown) => this.handleImportError(error)
@@ -867,39 +867,24 @@ export class DraftImportWizardComponent implements OnInit {
   }
 
   /**
-   * Replays the chapter notifications that could have been missed for a finished job, so that the completed and failed
-   * chapters are correct.
-   *
-   * @param projectId The project identifier.
-   * @param status The status of the finished job.
+   * Corrects the completed and failed chapters once the job has finished. Notifications could have been missed, or have
+   * been from another job that is applying a draft of the same project.
    */
-  private replayMissedChapters(projectId: string, status: DraftApplyJobStatus): void {
+  private setChaptersFromJobStatus(status: DraftApplyJobStatus): void {
     if (status.state?.status !== DraftApplyStatus.Successful) return;
 
     for (const progress of this.importProgress) {
-      for (const failure of status.failures) {
-        const [bookId, chapter] = failure.split(' ');
-        const chapterNum: number = chapter == null ? 0 : +chapter;
-        if (bookId === progress.bookId && !progress.failedChapters.some(c => c.chapterNum === chapterNum)) {
-          this.updateDraftApplyState(projectId, {
-            bookNum: progress.bookNum,
-            chapterNum,
-            totalChapters: 0,
-            status: DraftApplyStatus.Failed
-          });
-        }
-      }
-      for (const applied of status.applied) {
-        const [bookId, chapter] = applied.split(' ');
-        if (bookId === progress.bookId && chapter != null) {
-          this.updateDraftApplyState(projectId, {
-            bookNum: progress.bookNum,
-            chapterNum: +chapter,
-            totalChapters: 0,
-            status: DraftApplyStatus.Successful
-          });
-        }
-      }
+      // A book without a chapter number means the whole book, which is chapter 0
+      const chaptersInBook = (booksAndChapters: string[]): number[] =>
+        booksAndChapters
+          .map(bookAndChapter => bookAndChapter.split(' '))
+          .filter(([bookId]) => bookId === progress.bookId)
+          .map(([_, chapter]) => (chapter == null ? 0 : +chapter));
+
+      progress.completedChapters = chaptersInBook(status.applied);
+      progress.failedChapters = chaptersInBook(status.failures).map(
+        chapterNum => progress.failedChapters.find(c => c.chapterNum === chapterNum) ?? { chapterNum: chapterNum }
+      );
     }
   }
 
