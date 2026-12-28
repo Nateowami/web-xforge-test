@@ -35,6 +35,7 @@ import { BuildDto, ServalBuildDiagnostic, ServalDiagnosticCode } from '../../../
 import { BuildStates } from '../../../machine-api/build-states';
 import { provideQuillRegistrations } from '../../../shared/text/quill-editor-registration/quill-providers';
 import { EDITOR_READY_TIMEOUT } from '../../../shared/text/text.component';
+import { DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS } from '../../draft-generation/draft-apply.service';
 import { DraftGenerationService } from '../../draft-generation/draft-generation.service';
 import { DraftHandlingService } from '../../draft-generation/draft-handling.service';
 import {
@@ -147,6 +148,13 @@ describe('EditorDraftComponent', () => {
         totalChapters: 0,
         status: DraftApplyStatus.Successful
       });
+    });
+
+    when(mockSFProjectService.onlineGetApplyPreTranslationStatus(anything())).thenResolve({
+      finished: true,
+      state: { bookNum: 0, chapterNum: 0, totalChapters: 0, status: DraftApplyStatus.Successful },
+      applied: ['GEN 1'],
+      failures: []
     });
 
     testOnlineStatus = TestBed.inject(OnlineStatusService) as TestOnlineStatusService;
@@ -654,7 +662,7 @@ describe('EditorDraftComponent', () => {
       component.draftText.editor?.setContents(draftDelta);
 
       component.applyDraft();
-      tick(EDITOR_READY_TIMEOUT);
+      tick(DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS);
 
       verify(mockDialogService.confirm(anything(), anything())).once();
       expect(component.isDraftApplied).toBe(true);
@@ -677,7 +685,7 @@ describe('EditorDraftComponent', () => {
       component.draftText.editor?.setContents(draftDelta);
 
       component.applyDraft();
-      tick(EDITOR_READY_TIMEOUT);
+      tick(DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS);
 
       verify(mockDialogService.confirm(anything(), anything())).never();
       expect(component.isDraftApplied).toBe(true);
@@ -708,7 +716,7 @@ describe('EditorDraftComponent', () => {
       component.draftText.editor?.setContents(draftDelta);
 
       component.applyDraft();
-      tick();
+      tick(DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS);
 
       expect(draftDelta.ops).toEqual(component['draftDelta']!.ops);
       verify(
@@ -756,6 +764,7 @@ describe('EditorDraftComponent', () => {
       expect(component.isApplyingDraft).toBe(true);
 
       draftApplyProgress$.next({ bookNum: 0, chapterNum: 0, totalChapters: 0, status: DraftApplyStatus.Successful });
+      tick(DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS);
       expect(component.isApplyingDraft).toBe(false);
       flush();
     }));
@@ -815,6 +824,7 @@ describe('EditorDraftComponent', () => {
       expect(fixture.nativeElement.querySelector('mat-progress-bar')).not.toBeNull();
 
       draftApplyProgress$.next({ bookNum: 0, chapterNum: 0, totalChapters: 0, status: DraftApplyStatus.Successful });
+      tick(DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS);
       fixture.detectChanges();
       expect(applyButton.disabled).toBe(false);
       expect(fixture.nativeElement.querySelector('mat-progress-bar')).toBeNull();
@@ -848,6 +858,7 @@ describe('EditorDraftComponent', () => {
 
       // SUT
       draftApplyProgress$.next({ bookNum: 0, chapterNum: 0, totalChapters: 0, status: DraftApplyStatus.Successful });
+      tick(DRAFT_APPLY_FINAL_NOTIFICATION_DELAY_MS);
       expect(component.isDraftApplied).toBe(false);
       expect(component.userAppliedDraft).toBe(false);
       flush();
