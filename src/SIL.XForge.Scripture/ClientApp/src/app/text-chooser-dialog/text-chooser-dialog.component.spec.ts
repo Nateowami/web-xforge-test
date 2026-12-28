@@ -48,6 +48,8 @@ describe('TextChooserDialogComponent', () => {
     await firstValueFrom(quillService.getQuill());
   });
 
+  afterEach(() => TestEnvironment.setViewportHeight(''));
+
   it('allows switching chapters', fakeAsync(() => {
     const env = new TestEnvironment();
     expect(env.headingText).toEqual('Matthew 1');
@@ -405,6 +407,26 @@ describe('TextChooserDialogComponent', () => {
     expect(selectionPreview.offsetHeight).toBeGreaterThanOrEqual(3 * lineHeight);
     env.closeDialog();
   }));
+
+  it('fits the text, selection preview and error on a phone in landscape', fakeAsync(() => {
+    TestEnvironment.setViewportHeight('360px');
+    const env = new TestEnvironment();
+    env.selection = '';
+    env.click(env.saveButton);
+
+    const scriptureText = env.select('app-text') as HTMLElement;
+    const selectionPreview = env.select('.selection-preview') as HTMLElement;
+    const dialogContent = env.select('mat-dialog-content') as HTMLElement;
+    const lineHeight = parseFloat(window.getComputedStyle(selectionPreview).lineHeight);
+    expect(lineHeight).toBeGreaterThan(0);
+    expect(scriptureText.offsetHeight).toBeGreaterThanOrEqual(4 * lineHeight);
+    expect(selectionPreview.offsetHeight).toBeGreaterThanOrEqual(2 * lineHeight);
+    // Nothing is scrolled out of view, and the error is outside of the part that could scroll.
+    expect(dialogContent.scrollHeight).toBeLessThanOrEqual(dialogContent.clientHeight);
+    expect(env.errorMessage).not.toBeNull();
+    expect(dialogContent.contains(env.errorMessage)).toBe(false);
+    env.closeDialog();
+  }));
 });
 
 interface SimpleRange {
@@ -437,6 +459,11 @@ class TestEnvironment {
     return TestEnvironment.delta!.filter(
       op => op.attributes != null && op.attributes.segment === 'verse_1_' + verseNumber
     )[0].insert!.length as number;
+  }
+
+  /** Resizes the iframe that Karma runs the tests in, so that vh units and media queries respond. '' restores it. */
+  static setViewportHeight(height: string): void {
+    (window.frameElement as HTMLElement).style.height = height;
   }
 
   readonly fixture: ComponentFixture<ChildViewContainerComponent>;

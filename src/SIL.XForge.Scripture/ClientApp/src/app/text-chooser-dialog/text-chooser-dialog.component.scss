@@ -7,6 +7,10 @@
 
 .dialog-container {
   max-width: 560px;
+  // Keep the title and buttons on screen by shrinking the dialog content, however many lines they wrap to.
+  display: flex;
+  flex-direction: column;
+  max-height: 100vh;
 }
 
 .select-chapter {
@@ -26,9 +30,6 @@ app-text {
   display: block;
   overflow-y: scroll;
   max-height: calc(100vh - 25rem);
-  // On short viewports (e.g. a phone in landscape) the max-height above goes to zero, and flex shrinking would squeeze
-  // the text further. min-height wins over both.
-  min-height: 10rem;
 }
 
 .selection-reference {
@@ -47,8 +48,24 @@ app-text {
 }
 
 .error-message {
+  // Line up with the dialog content's padding
+  padding: 0 24px;
   color: var(--sf-error-color);
   font-size: 0.85em;
+}
+
+// On short viewports (e.g. a phone in landscape) the max-height of app-text above approaches zero, hiding the text.
+// Instead, let the text fill whatever the chapter picker and a two-line selection preview leave of the dialog content.
+@media (max-height: 35rem) {
+  app-text {
+    max-height: none;
+    min-height: 4rem;
+  }
+
+  .selection-preview {
+    height: 3em;
+    margin-top: 0.5em;
+  }
 }
 
 :host ::ng-deep app-text quill-editor > .ql-container > .ql-editor {

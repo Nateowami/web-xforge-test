@@ -19,10 +19,10 @@
           <span class="selection-reference">{{ referenceForDisplay }}</span>
         </p>
       </div>
-      @if (showError) {
-        <span class="error-message">{{ t("select_text_error_message") }}</span>
-      }
     </mat-dialog-content>
+    @if (showError) {
+      <span class="error-message">{{ t("select_text_error_message") }}</span>
+    }
     <mat-dialog-actions align="end">
       <button mat-button type="button" id="cancel-button" [mat-dialog-close]="'close'">{{ t("cancel") }}</button>
       <button mat-flat-button color="primary" type="submit" cdkFocusInitial (click)="submit()">
