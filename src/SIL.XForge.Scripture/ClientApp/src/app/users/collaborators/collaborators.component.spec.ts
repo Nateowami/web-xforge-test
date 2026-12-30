@@ -371,6 +371,41 @@ describe('CollaboratorsComponent', () => {
     expect(env.offlineMessage).not.toBeNull();
   }));
 
+  it('should show a notice if the request to remove a user fails due to the network', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setupProjectData();
+    when(mockedProjectService.onlineRemoveUser(anything(), anything())).thenReject(
+      new CommandError(CommandErrorCode.Other, 'Error invoking removeUser: 504 Gateway Timeout')
+    );
+    env.fixture.detectChanges();
+    tick();
+    env.fixture.detectChanges();
+    env.clickElement(env.userRowMoreMenuElement(1, UserType.Paratext));
+
+    // SUT
+    env.clickElement(env.removeUserItemOnRow(1, UserType.Paratext));
+    verify(mockedProjectService.onlineRemoveUser(anything(), anything())).once();
+    verify(mockedNoticeService.showError(anything())).once();
+    expect().nothing();
+  }));
+
+  it('should not hide other errors when removing a user', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setupProjectData();
+    when(mockedProjectService.onlineRemoveUser(anything(), anything())).thenReject(
+      new CommandError(CommandErrorCode.Forbidden, 'Error invoking removeUser: Forbidden')
+    );
+    env.fixture.detectChanges();
+    tick();
+    env.fixture.detectChanges();
+    env.clickElement(env.userRowMoreMenuElement(1, UserType.Paratext));
+
+    // SUT
+    expect(() => env.clickElement(env.removeUserItemOnRow(1, UserType.Paratext))).toThrowError(/Forbidden/);
+    verify(mockedNoticeService.showError(anything())).never();
+    env.cleanup();
+  }));
+
   it('should disable collaborators if not connected', fakeAsync(() => {
     const env = new TestEnvironment(false);
     env.setupProjectData();
