@@ -14,6 +14,7 @@ import { isParatextRole, SFProjectRole } from 'realtime-server/lib/esm/scripture
 import { BehaviorSubject, combineLatest, distinctUntilChanged, filter, tap } from 'rxjs';
 import { ActivatedProjectService } from 'xforge-common/activated-project.service';
 import { AvatarComponent } from 'xforge-common/avatar/avatar.component';
+import { isNetworkError } from 'xforge-common/command.service';
 import { DataLoadingComponent } from 'xforge-common/data-loading-component';
 import { DialogService } from 'xforge-common/dialog.service';
 import { ExternalUrlService } from 'xforge-common/external-url.service';
@@ -194,7 +195,14 @@ export class CollaboratorsComponent extends DataLoadingComponent implements OnIn
       return;
     }
 
-    void this.projectService.onlineRemoveUser(this.projectId, row.id);
+    try {
+      await this.projectService.onlineRemoveUser(this.projectId, row.id);
+    } catch (error) {
+      if (!isNetworkError(error)) throw error;
+      // The app may not have noticed yet that the connection is gone, or it was lost during the request. In the latter
+      // case the user may have been removed, so don't say that they weren't.
+      this.noticeService.showError(this.i18n.translateStatic('exception_handling_service.network_request_failed'));
+    }
   }
 
   async uninviteProjectUser(emailToUninvite: string): Promise<void> {
