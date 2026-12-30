@@ -186,9 +186,15 @@ export class CollaboratorsComponent extends DataLoadingComponent implements OnIn
       this.i18n.translate('collaborators.confirm_remove_user', { user: row.user.displayName }),
       'collaborators.remove_user'
     );
-    if (confirmed) {
-      void this.projectService.onlineRemoveUser(this.projectId, row.id);
+    if (!confirmed) return;
+
+    // The connection may have been lost while the confirmation dialog was open
+    if (!this.isAppOnline) {
+      this.noticeService.show(this.i18n.translateStatic('app.action_not_available_offline'));
+      return;
     }
+
+    void this.projectService.onlineRemoveUser(this.projectId, row.id);
   }
 
   async uninviteProjectUser(emailToUninvite: string): Promise<void> {
