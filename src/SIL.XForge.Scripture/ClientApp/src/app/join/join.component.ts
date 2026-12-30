@@ -94,7 +94,9 @@ export class JoinComponent extends DataLoadingComponent {
     checkLinkSharing$.pipe(quietTakeUntilDestroyed(this.destroyRef)).subscribe(joining => {
       // Set locale only if not logged in
       if (this.authService.currentUserId == null) {
-        this.i18nService.setLocale(joining.locale);
+        // This component can be created while AppComponent is being checked for changes. Changing the locale at that point
+        // causes ExpressionChangedAfterItHasBeenCheckedError, so wait until change detection has finished.
+        queueMicrotask(() => this.i18nService.setLocale(joining.locale));
       }
       void this.initialize(joining.shareKey);
     });

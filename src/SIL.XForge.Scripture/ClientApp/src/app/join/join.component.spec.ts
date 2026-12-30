@@ -1,4 +1,4 @@
-import { DebugElement, ErrorHandler } from '@angular/core';
+import { Component, DebugElement, ErrorHandler } from '@angular/core';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -116,6 +116,23 @@ describe('JoinComponent', () => {
     new TestEnvironment({ isLoggedIn: true });
     verify(mockedI18nService.setLocale(anything())).never();
     expect().nothing();
+  }));
+
+  it('can change the locale when created while its parent is being checked for changes', fakeAsync(() => {
+    new TestEnvironment({ isLoggedIn: false, locale: 'fr' });
+    let localeCode = 'es';
+    when(mockedI18nService.localeCode).thenCall(() => localeCode);
+    when(mockedI18nService.setLocale(anything())).thenCall((tag: string) => (localeCode = tag));
+    const hostFixture: ComponentFixture<HostComponent> = TestBed.createComponent(HostComponent);
+    const localeElement: HTMLElement = hostFixture.nativeElement.querySelector('.locale');
+
+    // SUT
+    expect(() => hostFixture.detectChanges()).not.toThrow();
+    expect(localeElement.textContent).toBe('es');
+
+    tick();
+    hostFixture.detectChanges();
+    expect(localeElement.textContent).toBe('fr');
   }));
 
   describe('Anonymous', () => {
@@ -238,6 +255,19 @@ describe('JoinComponent', () => {
     }));
   });
 });
+
+/**
+ * Stands in for AppComponent, which displays the locale and creates the JoinComponent (via its router outlet) partway
+ * through its own change detection.
+ */
+@Component({
+  selector: 'app-host',
+  template: '<span class="locale">{{ i18n.localeCode }}</span>@if (true) {<app-join></app-join>}',
+  imports: [JoinComponent]
+})
+class HostComponent {
+  constructor(readonly i18n: I18nService) {}
+}
 
 interface TestEnvironmentConstructorArgs {
   isOnline?: boolean;
