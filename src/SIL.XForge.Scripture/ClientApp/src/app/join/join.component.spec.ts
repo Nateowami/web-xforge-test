@@ -257,8 +257,9 @@ describe('JoinComponent', () => {
 });
 
 /**
- * Stands in for AppComponent, which displays the locale and creates the JoinComponent (via its router outlet) partway
- * through its own change detection.
+ * Stands in for AppComponent, which displays the locale and then creates JoinComponent during its own change detection.
+ * The `@if` is what delays creating JoinComponent until change detection; without it, JoinComponent would be created
+ * along with the host.
  */
 @Component({
   selector: 'app-host',
