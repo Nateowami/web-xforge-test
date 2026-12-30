@@ -351,6 +351,26 @@ describe('CollaboratorsComponent', () => {
     expect().nothing();
   }));
 
+  it('should not remove user if connection is lost while confirming', fakeAsync(() => {
+    const env = new TestEnvironment();
+    env.setupProjectData();
+    when(mockedDialogService.confirm(anything(), anything())).thenCall(async () => {
+      env.testOnlineStatusService.setIsOnline(false);
+      return true;
+    });
+    env.fixture.detectChanges();
+    tick();
+    env.fixture.detectChanges();
+    env.clickElement(env.userRowMoreMenuElement(1, UserType.Paratext));
+
+    // SUT
+    env.clickElement(env.removeUserItemOnRow(1, UserType.Paratext));
+    verify(mockedDialogService.confirm(anything(), anything())).once();
+    verify(mockedProjectService.onlineRemoveUser(anything(), anything())).never();
+    verify(mockedNoticeService.show(anything())).once();
+    expect(env.offlineMessage).not.toBeNull();
+  }));
+
   it('should disable collaborators if not connected', fakeAsync(() => {
     const env = new TestEnvironment(false);
     env.setupProjectData();
